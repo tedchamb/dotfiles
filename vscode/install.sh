@@ -47,3 +47,4 @@ installExtensionFromGitHubRelease() {
 }
 
 installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix
+installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix
