@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
-# Installs VS Code extensions: the AI ones from the Marketplace, which VS Code then keeps
-# up to date, and mine that are not on the Marketplace, from the .vsix attached to their
-# latest GitHub release. Skips when VS Code is absent.
+# Installs VS Code extensions: Claude Code from the Marketplace, which VS Code then keeps up
+# to date, and mine that are not on the Marketplace, from the .vsix attached to their latest
+# GitHub release. Skips when VS Code is absent. An extension that fails to install gets a
+# warning, and doesn't stop ./install.sh.
 
 set -e
 
@@ -35,8 +36,8 @@ installExtensionFromGitHubRelease() {
     local latestTag
     latestTag=$(curl -fsSI --retry 5 -o /dev/null -w '%{redirect_url}' "https://github.com/$repo/releases/latest" | sed 's#.*/tag/##')
     if [[ -z "$latestTag" ]]; then
-        echo "Could not find the latest release of $repo"
-        return 1
+        echo "warning: couldn't find the latest release of $repo, so $extensionId wasn't installed or updated" >&2
+        return 0
     fi
     local latestVersion=${latestTag#v}
 
@@ -50,20 +51,22 @@ installExtensionFromGitHubRelease() {
     echo "Installing $extensionId $latestVersion from https://github.com/$repo/releases/tag/$latestTag"
     local tempDir
     tempDir=$(mktemp -d)
-    curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName"
-    "$codeCli" --install-extension "$tempDir/$assetName" --force
+    if ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
+        ! "$codeCli" --install-extension "$tempDir/$assetName" --force; then
+        echo "warning: couldn't install $extensionId $latestVersion" >&2
+    fi
     rm -rf "$tempDir"
 }
 
-# Claude Code, and GitHub Copilot's inline suggestions and chat.
-installedExtensions=$("$codeCli" --list-extensions 2>/dev/null)
-for extensionId in anthropic.claude-code GitHub.copilot GitHub.copilot-chat; do
-    if grep -qixF "$extensionId" <<< "$installedExtensions"; then
-        echo "$extensionId is already installed"
-    else
-        "$codeCli" --install-extension "$extensionId"
-    fi
-done
+# Claude Code. GitHub Copilot comes with VS Code: its Copilot Chat extension is built in, and
+# gives inline suggestions too. Installing it, or the older GitHub.copilot extension that
+# depends on it, from the Marketplace fails, because VS Code won't replace a built-in
+# extension with an older version. `code --list-extensions` doesn't list built-in ones.
+if "$codeCli" --list-extensions 2>/dev/null | grep -qixF anthropic.claude-code; then
+    echo "anthropic.claude-code is already installed"
+elif ! "$codeCli" --install-extension anthropic.claude-code; then
+    echo "warning: couldn't install the Claude Code extension, anthropic.claude-code" >&2
+fi
 
 installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix
 installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix
