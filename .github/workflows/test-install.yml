@@ -59,7 +59,8 @@ jobs:
         run: |
           set -x
           # ~/.gitconfig is a real file that includes the shared settings once
-          test -f ~/.gitconfig && test ! -L ~/.gitconfig
+          test -f ~/.gitconfig
+          test ! -L ~/.gitconfig
           test "$(git config --file ~/.gitconfig --get-all include.path | grep -cxF "$(pwd -P)/git/gitconfig.symlink")" = 1
           # the global ignore file is in effect
           git init -q "$RUNNER_TEMP/ignore-check"
@@ -80,7 +81,8 @@ jobs:
           cd "$RUNNER_TEMP" && printf 'one\ntwo\n' > a.txt && printf 'one\nthree\n' > b.txt
           { git diff --no-index a.txt b.txt || true; } > ab.diff
           PATH="$HOME/.local/bin:$PATH" sh -c "$(git config core.pager)" < ab.diff > delta.out
-          grep -q '│' delta.out && ! grep -q '^+three' delta.out
+          grep -q '│' delta.out
+          if grep -q '^+three' delta.out; then exit 1; fi
           PATH=/usr/bin:/bin sh -c "$(git config core.pager)" < ab.diff | grep -q '^+three'
           # git add -p gets the same lines back from delta --color-only
           test "$(PATH="$HOME/.local/bin:$PATH" sh -c "$(git config interactive.diffFilter)" < ab.diff | wc -l)" = "$(wc -l < ab.diff)"
@@ -91,7 +93,8 @@ jobs:
         run: |
           set -x
           # ~/.zshrc is a regular file that sources the shared settings once
-          test -f ~/.zshrc && test ! -L ~/.zshrc
+          test -f ~/.zshrc
+          test ! -L ~/.zshrc
           test "$(grep -cxF "source '$(pwd -P)/zsh/zshrc.symlink'" ~/.zshrc)" = 1
           # an interactive shell loads Oh My Zsh once, and the prompt settings
           zsh -i -o sourcetrace -c 'echo "MODE=$POWERLEVEL9K_MODE"' > "$RUNNER_TEMP/zsh.out" 2> "$RUNNER_TEMP/zsh.err" || { cat "$RUNNER_TEMP/zsh.err"; exit 1; }
@@ -125,3 +128,27 @@ jobs:
           test "$(pwsh -NoLogo -Command '(Get-Command logfmtpp).Source')" = "$HOME/.local/bin/logfmtpp"
           # and it runs
           printf 'level=info msg="hello from ci"\n' | ~/.local/bin/logfmtpp | grep -q 'hello from ci'
+
+      - name: Check shell tools
+        env:
+          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
+        run: |
+          set -x
+          # fzf and zoxide are linked from ~/.local/bin and run
+          for tool in fzf zoxide; do
+            test "$(readlink ~/.local/bin/$tool)" = "$(pwd -P)/$tool/bin/$tool"
+            ~/.local/bin/$tool --version
+          done
+          # zsh loads both plugins and zoxide's z, without errors when it has no terminal
+          zsh -i -c '(( ${+functions[_zsh_autosuggest_start]} && ${+functions[_zsh_highlight]} && ${+functions[z]} ))' 2> "$RUNNER_TEMP/zsh-tools.err"
+          if grep -E 'fzf|zoxide|autosuggest|highlight|zle' "$RUNNER_TEMP/zsh-tools.err"; then exit 1; fi
+          # in a terminal, which script(1) provides, Ctrl-R runs fzf's history search
+          echo "bindkey '^R' > '$RUNNER_TEMP/ctrl-r'" > "$RUNNER_TEMP/ctrl-r.zsh"
+          if [[ "$(uname -s)" == Darwin ]]; then
+            script -q /dev/null zsh -i "$RUNNER_TEMP/ctrl-r.zsh" < /dev/null > /dev/null
+          else
+            script -qec "zsh -i '$RUNNER_TEMP/ctrl-r.zsh'" /dev/null < /dev/null > /dev/null
+          fi
+          grep -q fzf-history-widget "$RUNNER_TEMP/ctrl-r"
+          # PowerShell has zoxide's z
+          pwsh -NoLogo -Command 'Get-Command z -ErrorAction Stop | Out-Null'

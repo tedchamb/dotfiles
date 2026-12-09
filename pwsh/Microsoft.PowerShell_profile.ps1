@@ -37,6 +37,12 @@
     }
 }
 
+# zoxide (zoxide/install.sh): `z dot` changes to the directory you've used most that matches
+# "dot", as in zsh.
+if (Get-Command zoxide -CommandType Application -ErrorAction Ignore) {
+    Invoke-Expression (& { (zoxide init powershell | Out-String) })
+}
+
 $cheatSheet = ""
 if ($env:CODESPACES -eq 'true') {
     # Start-Actions

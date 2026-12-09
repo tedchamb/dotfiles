@@ -42,6 +42,15 @@ if [ ! -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then
   REMOTE='https://github.com/ohmyzsh/ohmyzsh' sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" ""  --unattended --keep-zshrc
 fi
 
+# Plugins that zsh/zshrc.symlink loads: suggestions from history as you type, and commands
+# colored by whether they exist.
+for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+  pluginPath="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/$plugin"
+  if [[ ! -d "$pluginPath" ]]; then
+    git clone -q --depth=1 "https://github.com/zsh-users/$plugin" "$pluginPath"
+  fi
+done
+
 if [[ "$(uname -s)" == "Linux" ]]
 then
   # iTerm2 Shell Integration, for connecting from iTerm2
