@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Checks this machine's dotfiles setup, and says how to fix what's wrong. Run it as
-# `dotfiles doctor` in zsh or PowerShell, or as ./doctor.sh. It changes nothing, and
+# `dotfiles doctor` in zsh, bash or PowerShell, or as ./doctor.sh. It changes nothing, and
 # exits with an error if it finds a problem; warnings alone don't fail it.
 
 set -u
@@ -40,7 +40,7 @@ problem() {
 }
 plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %ss' "$1" "$2"; fi; }
 
-# Variables this machine sets in env.local; the zsh and PowerShell checks compare them.
+# Variables this machine sets in env.local; the zsh or bash and PowerShell checks compare them.
 envLocal="$HOME/.config/dotfiles/env.local"
 envLocalNames=''
 if [[ -r "$envLocal" ]]; then
@@ -51,6 +51,14 @@ envLocalValue() {
   sed -nE "s/^[[:space:]]*export[[:space:]]+$1=(.*)\$/\\1/p" "$envLocal" | tail -n 1 |
     sed -E "s/[[:space:]]+\$//; s/^'(.*)'\$/\\1/; s/^\"(.*)\"\$/\\1/"
 }
+
+# The shell new terminals start: zsh, or bash on Omarchy, which keeps its own bash setup.
+# shellcheck source=lib/system-packages.sh
+source "$repo/lib/system-packages.sh"
+# shellcheck source=lib/claude-homes.sh
+source "$repo/lib/claude-homes.sh"
+shellName=zsh
+if isOmarchy; then shellName=bash; fi
 
 # Start a new interactive zsh, as a new terminal tab does, and have it report what it loaded.
 # It writes the report to a file: Oh My Zsh prints window titles to stdout before each command.
@@ -67,13 +75,31 @@ EOF
   for name in $envLocalNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/zsh.out"
 } > "$tempDir/probe.zsh"
-zshProbe=''
-if command -v zsh > /dev/null; then
+# The same for bash, which reads ~/.bashrc as an interactive shell.
+{
+  echo '{'
+  cat <<'EOF'
+printf '%s\n' "z=$(declare -F z > /dev/null && echo 1 || echo 0)"
+printf '%s\n' "dotfiles=$(declare -F dotfiles > /dev/null && echo 1 || echo 0)"
+printf '%s\n' "gaWt=$(declare -f ga 2> /dev/null | grep -qw wt && echo 1 || echo 0)"
+case ":$PATH:" in *":$HOME/.local/bin:"*) echo localBin=1 ;; *) echo localBin=0 ;; esac
+printf '%s\n' "mise=${MISE_SHELL-}"
+printf '%s\n' "gonosumdb=${GONOSUMDB-}"
+for tool in delta fzf zoxide mise logfmtpp claude copilot gh; do printf '%s\n' "tool.$tool=$(type -P "$tool")"; done
+EOF
+  for name in $envLocalNames; do printf "printf '%%s\\\\n' \"env.%s=\${%s-}\"\n" "$name" "$name"; done
+  printf '} > %q\n' "$tempDir/bash.out"
+} > "$tempDir/probe.bash"
+shellProbe=''
+if [[ "$shellName" == zsh ]] && command -v zsh > /dev/null; then
   (cd "$HOME" && DISABLE_AUTO_UPDATE=true POWERLEVEL9K_DISABLE_GITSTATUS=true \
     zsh -i -o sourcetrace "$tempDir/probe.zsh" < /dev/null > /dev/null 2> "$tempDir/zsh.err")
-  zshProbe=$(cat "$tempDir/zsh.out" 2> /dev/null)
+  shellProbe=$(cat "$tempDir/zsh.out" 2> /dev/null)
+elif [[ "$shellName" == bash ]]; then
+  (cd "$HOME" && bash -i "$tempDir/probe.bash" < /dev/null > /dev/null 2> "$tempDir/bash.err")
+  shellProbe=$(cat "$tempDir/bash.out" 2> /dev/null)
 fi
-zshValue() { printf '%s\n' "$zshProbe" | sed -n "s/^$1=//p" | tail -n 1; }
+shellValue() { printf '%s\n' "$shellProbe" | sed -n "s/^$1=//p" | tail -n 1; }
 sourced() { grep -c "$1:1> <sourcetrace>" "$tempDir/zsh.err"; }
 
 section "Repo: $repo"
@@ -151,6 +177,9 @@ elif [[ "$(gitConfig core.pager)" == *delta* ]]; then
 else
   warn "core.pager is set to '$(gitConfig core.pager)' instead of delta" "remove core.pager from ~/.gitconfig"
 fi
+if [[ "$(gitConfig --bool filter.lfs.required)" == true ]] && ! command -v git-lfs > /dev/null; then
+  problem "git-lfs isn't installed, but the shared settings require its filter, so cloning a repo that uses Git LFS fails" "$reinstall"
+fi
 # Credential helpers from every scope, in order. An empty value clears the ones before it.
 helpers=$(gitConfig --get-all credential.helper | awk 'NF == 0 { list = ""; next } { list = list $0 "\n" } END { printf "%s", list }')
 gcm=$(command -v git-credential-manager || true)
@@ -224,115 +253,163 @@ else
   fi
 fi
 
-section "zsh"
-if [[ "$(uname -s)" != Darwin ]]; then
-  loginShell=$(getent passwd "${USER:-$(id -un)}" 2> /dev/null | cut -d: -f7)
-  loginShell=${loginShell:-${SHELL:-}}
-  if [[ "$loginShell" == */zsh ]]; then
-    ok "zsh is your login shell"
-  else
-    warn "Your login shell is ${loginShell:-unknown}, not zsh" "run: chsh -s \"\$(command -v zsh)\""
-  fi
-fi
-if [[ -L "$HOME/.zshrc" ]]; then
-  problem "Your ~/.zshrc is a symlink, so installers that add to it change this repo" "$reinstall"
+if [[ "$shellName" == bash ]]; then
+section "bash"
+loginShell=$(getent passwd "${USER:-$(id -un)}" 2> /dev/null | cut -d: -f7)
+loginShell=${loginShell:-${SHELL:-}}
+if [[ "$loginShell" == */bash ]]; then
+  ok "bash is your login shell, as Omarchy's setup expects"
 else
-  zshrcLoads=$(grep -cxF "source '$repo/zsh/zshrc.symlink'" "$HOME/.zshrc" 2> /dev/null)
-  if [[ "$zshrcLoads" == 1 ]]; then
-    ok "Your ~/.zshrc sources zsh/zshrc.symlink"
-  elif [[ "${zshrcLoads:-0}" == 0 ]]; then
-    problem "Your ~/.zshrc doesn't source zsh/zshrc.symlink" "$reinstall"
-  else
-    warn "Your ~/.zshrc sources zsh/zshrc.symlink $zshrcLoads times" "remove the extra source lines from ~/.zshrc"
-  fi
+  warn "Your login shell is ${loginShell:-unknown}, not bash, so Omarchy's shell setup doesn't load" "run: chsh -s /bin/bash"
 fi
-if [[ -n "$(git -C "$repo" status --porcelain -- zsh/zshrc.symlink)" ]]; then
-  warn "zsh/zshrc.symlink has uncommitted changes, maybe written by an installer" "move settings for this machine to ~/.zshrc, then run: git -C '$repo' checkout -- zsh/zshrc.symlink"
-fi
-if [[ "$(readlink "$HOME/.p10k.zsh")" == "$repo/p10k/p10k.zsh.symlink" ]]; then
-  ok "Your ~/.p10k.zsh links to p10k/p10k.zsh.symlink"
+bashrcLoads=$(grep -cxF "source '$repo/bash/dotfiles.bash'" "$HOME/.bashrc" 2> /dev/null)
+if [[ "$bashrcLoads" == 1 ]]; then
+  ok "Your ~/.bashrc sources bash/dotfiles.bash"
+elif [[ "${bashrcLoads:-0}" == 0 ]]; then
+  problem "Your ~/.bashrc doesn't source bash/dotfiles.bash" "$reinstall"
 else
-  problem "Your ~/.p10k.zsh doesn't link to p10k/p10k.zsh.symlink" "$reinstall"
+  warn "Your ~/.bashrc sources bash/dotfiles.bash $bashrcLoads times" "remove the extra source lines from ~/.bashrc"
 fi
-if [[ -z "$zshProbe" ]]; then
-  problem "a new zsh didn't start, or isn't installed" "$reinstall"
+if [[ -z "$shellProbe" ]]; then
+  problem "a new bash didn't start" "$reinstall"
 else
-  ohMyZshLoads=$(sourced /oh-my-zsh.sh)
-  if [[ "$ohMyZshLoads" == 1 ]]; then
-    ok "a new zsh loads Oh My Zsh once"
+  if [[ "$(shellValue dotfiles)" == 1 ]]; then
+    ok "a new bash has the dotfiles command"
   else
-    problem "a new zsh loads Oh My Zsh $ohMyZshLoads times" "$reinstall"
+    problem "a new bash doesn't have the dotfiles command" "$reinstall"
   fi
-  if [[ "$(zshValue promptMode)" == powerline ]]; then
-    ok "it loads the prompt settings"
+  if [[ "$(shellValue gaWt)" == 1 ]]; then
+    ok "Omarchy's ga and gd use wt, so there's one kind of worktree"
   else
-    problem "it doesn't load the prompt settings from ~/.p10k.zsh" "$reinstall"
+    warn "Omarchy's ga and gd make worktrees of their own kind, beside the repo, instead of using wt" "$reinstall"
   fi
-  for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
-    loads=$(sourced "/$plugin.zsh")
-    if [[ "$loads" == 1 ]]; then
-      ok "it loads $plugin"
-    elif [[ "$loads" == 0 ]]; then
-      problem "it doesn't load $plugin" "$reinstall"
-    else
-      problem "it loads $plugin $loads times" "$reinstall"
-    fi
-  done
-  if [[ "$(zshValue z)" == 1 ]]; then
+  if [[ "$(shellValue z)" == 1 ]]; then
     ok "it has zoxide's z"
   else
     problem "it doesn't have zoxide's z" "$reinstall"
   fi
-  # Shells without a terminal, like this one, always print gitstatus and job control errors.
-  # An error that doesn't name its file, as "file:line: message" does, is shown with the
-  # file zsh started loading last, as sourcetrace reports it.
-  zshErrors=$(sed $'s/\x1b\\[[0-9;]*m//g' "$tempDir/zsh.err" | awk '
-    / <sourcetrace>$/ { file = $0; sub(/^\+/, "", file); sub(/:[0-9]+> <sourcetrace>$/, "", file); next }
-    /^\+|^[[:space:]]*$|gitstatus|GITSTATUS_LOG_LEVEL|extra diagnostics on error|^[[:space:]]*exec zsh[[:space:]]*$|can.t change option: monitor/ { next }
-    /^[^ ]*:[0-9]+: / || file == "" { print "      " $0; next }
-    { printf "      %s (after zsh loaded %s)\n", $0, file }' | head -n 5)
-  if [[ -n "$zshErrors" ]]; then
-    problem "it printed errors as it started:"$'\n'"$zshErrors" "to see them all, run: zsh -i -c exit"
+  # A shell without a terminal, like this one, always says it has no job control.
+  bashErrors=$(sed $'s/\x1b\\[[0-9;]*m//g' "$tempDir/bash.err" |
+    grep -vE 'cannot set terminal process group|no job control in this shell|^[[:space:]]*$' |
+    sed 's/^/      /' | head -n 5)
+  if [[ -n "$bashErrors" ]]; then
+    problem "it printed errors as it started:"$'\n'"$bashErrors" "to see them all, run: bash -i -c exit"
   else
     ok "it starts without errors"
   fi
 fi
+else
+  section "zsh"
+  if [[ "$(uname -s)" != Darwin ]]; then
+    loginShell=$(getent passwd "${USER:-$(id -un)}" 2> /dev/null | cut -d: -f7)
+    loginShell=${loginShell:-${SHELL:-}}
+    if [[ "$loginShell" == */zsh ]]; then
+      ok "zsh is your login shell"
+    else
+      warn "Your login shell is ${loginShell:-unknown}, not zsh" "run: chsh -s \"\$(command -v zsh)\""
+    fi
+  fi
+  if [[ -L "$HOME/.zshrc" ]]; then
+    problem "Your ~/.zshrc is a symlink, so installers that add to it change this repo" "$reinstall"
+  else
+    zshrcLoads=$(grep -cxF "source '$repo/zsh/zshrc.symlink'" "$HOME/.zshrc" 2> /dev/null)
+    if [[ "$zshrcLoads" == 1 ]]; then
+      ok "Your ~/.zshrc sources zsh/zshrc.symlink"
+    elif [[ "${zshrcLoads:-0}" == 0 ]]; then
+      problem "Your ~/.zshrc doesn't source zsh/zshrc.symlink" "$reinstall"
+    else
+      warn "Your ~/.zshrc sources zsh/zshrc.symlink $zshrcLoads times" "remove the extra source lines from ~/.zshrc"
+    fi
+  fi
+  if [[ -n "$(git -C "$repo" status --porcelain -- zsh/zshrc.symlink)" ]]; then
+    warn "zsh/zshrc.symlink has uncommitted changes, maybe written by an installer" "move settings for this machine to ~/.zshrc, then run: git -C '$repo' checkout -- zsh/zshrc.symlink"
+  fi
+  if [[ "$(readlink "$HOME/.p10k.zsh")" == "$repo/p10k/p10k.zsh.symlink" ]]; then
+    ok "Your ~/.p10k.zsh links to p10k/p10k.zsh.symlink"
+  else
+    problem "Your ~/.p10k.zsh doesn't link to p10k/p10k.zsh.symlink" "$reinstall"
+  fi
+  if [[ -z "$shellProbe" ]]; then
+    problem "a new zsh didn't start, or isn't installed" "$reinstall"
+  else
+    ohMyZshLoads=$(sourced /oh-my-zsh.sh)
+    if [[ "$ohMyZshLoads" == 1 ]]; then
+      ok "a new zsh loads Oh My Zsh once"
+    else
+      problem "a new zsh loads Oh My Zsh $ohMyZshLoads times" "$reinstall"
+    fi
+    if [[ "$(shellValue promptMode)" == powerline ]]; then
+      ok "it loads the prompt settings"
+    else
+      problem "it doesn't load the prompt settings from ~/.p10k.zsh" "$reinstall"
+    fi
+    for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+      loads=$(sourced "/$plugin.zsh")
+      if [[ "$loads" == 1 ]]; then
+        ok "it loads $plugin"
+      elif [[ "$loads" == 0 ]]; then
+        problem "it doesn't load $plugin" "$reinstall"
+      else
+        problem "it loads $plugin $loads times" "$reinstall"
+      fi
+    done
+    if [[ "$(shellValue z)" == 1 ]]; then
+      ok "it has zoxide's z"
+    else
+      problem "it doesn't have zoxide's z" "$reinstall"
+    fi
+    # Shells without a terminal, like this one, always print gitstatus and job control errors.
+    # An error that doesn't name its file, as "file:line: message" does, is shown with the
+    # file zsh started loading last, as sourcetrace reports it.
+    zshErrors=$(sed $'s/\x1b\\[[0-9;]*m//g' "$tempDir/zsh.err" | awk '
+      / <sourcetrace>$/ { file = $0; sub(/^\+/, "", file); sub(/:[0-9]+> <sourcetrace>$/, "", file); next }
+      /^\+|^[[:space:]]*$|gitstatus|GITSTATUS_LOG_LEVEL|extra diagnostics on error|^[[:space:]]*exec zsh[[:space:]]*$|can.t change option: monitor/ { next }
+      /^[^ ]*:[0-9]+: / || file == "" { print "      " $0; next }
+      { printf "      %s (after zsh loaded %s)\n", $0, file }' | head -n 5)
+    if [[ -n "$zshErrors" ]]; then
+      problem "it printed errors as it started:"$'\n'"$zshErrors" "to see them all, run: zsh -i -c exit"
+    else
+      ok "it starts without errors"
+    fi
+  fi
+
+fi
 
 section "Tools"
-if [[ -n "$zshProbe" ]]; then
-  if [[ "$(zshValue localBin)" -gt 0 ]]; then
-    ok "zsh has ~/.local/bin on PATH"
+if [[ -n "$shellProbe" ]]; then
+  if [[ "$(shellValue localBin)" -gt 0 ]]; then
+    ok "$shellName has ~/.local/bin on PATH"
   else
-    problem "zsh doesn't add ~/.local/bin to PATH" "$reinstall"
+    problem "$shellName doesn't add ~/.local/bin to PATH" "$reinstall"
   fi
   # gh comes from gh/install.sh on Linux, and from brew/Brewfile on macOS.
   for tool in delta fzf zoxide mise gh; do
-    toolPath=$(zshValue "tool.$tool")
+    toolPath=$(shellValue "tool.$tool")
     if [[ -z "$toolPath" ]]; then
-      problem "$tool isn't on PATH in zsh" "$reinstall"
+      problem "$tool isn't on PATH in $shellName" "$reinstall"
     elif ! version=$("$toolPath" --version < /dev/null 2> /dev/null | head -n 1) || [[ -z "$version" ]]; then
       problem "$tool at $toolPath doesn't run" "$reinstall"
     else
       ok "$tool: $toolPath ($version)"
     fi
   done
-  # mise/install.sh installs mise, and zsh/zshrc.symlink activates it.
-  if [[ -n "$(zshValue tool.mise)" ]]; then
-    if [[ -n "$(zshValue mise)" ]]; then
-      ok "zsh activates mise, so a project's pinned Node.js, Python and Ruby come first on PATH"
+  # mise/install.sh installs mise, and zsh/zshrc.symlink, or Omarchy's bash setup, activates it.
+  if [[ -n "$(shellValue tool.mise)" ]]; then
+    if [[ -n "$(shellValue mise)" ]]; then
+      ok "$shellName activates mise, so a project's pinned Node.js, Python and Ruby come first on PATH"
     else
-      problem "zsh doesn't activate mise" "$reinstall"
+      problem "$shellName doesn't activate mise" "$reinstall"
     fi
   fi
-  fzfPath=$(zshValue tool.fzf)
-  if [[ -n "$fzfPath" ]] && ! "$fzfPath" --zsh < /dev/null > /dev/null 2>&1; then
+  fzfPath=$(shellValue tool.fzf)
+  if [[ "$shellName" == zsh && -n "$fzfPath" ]] && ! "$fzfPath" --zsh < /dev/null > /dev/null 2>&1; then
     warn "fzf at $fzfPath is older than 0.48, so zsh skips its key bindings" "remove it, then $reinstall"
   fi
-  logfmtppPath=$(zshValue tool.logfmtpp)
+  logfmtppPath=$(shellValue tool.logfmtpp)
   if [[ -z "$logfmtppPath" && "$(uname -s)/$(uname -m)" == Darwin/x86_64 ]]; then
-    warn "logfmtpp isn't on PATH in zsh; its releases have no build for Intel Macs"
+    warn "logfmtpp isn't on PATH in $shellName; its releases have no build for Intel Macs"
   elif [[ -z "$logfmtppPath" ]]; then
-    problem "logfmtpp isn't on PATH in zsh" "$reinstall"
+    problem "logfmtpp isn't on PATH in $shellName" "$reinstall"
   elif [[ "$(printf 'msg=doctor\n' | "$logfmtppPath" 2> /dev/null)" != *doctor* ]]; then
     problem "logfmtpp at $logfmtppPath doesn't run" "$reinstall"
   else
@@ -372,20 +449,31 @@ checkMiseTools() {
   fi
 }
 # The search tools, everywhere, and the default Node.js, Python and uv outside dev containers,
-# which mise/install.sh links and installs
-misePath=$([[ -n "$zshProbe" ]] && zshValue tool.mise)
+# which mise/install.sh links and installs; on Omarchy, Node.js and uv only
+# (mise/tools.omarchy.toml)
+misePath=$([[ -n "$shellProbe" ]] && shellValue tool.mise)
 if [[ -n "$misePath" ]]; then
   checkMiseTools search-tools.toml dotfiles-search-tools.toml "the search tools" ripgrep fd yq
   if [[ "${CODESPACES:-}" != true && "${REMOTE_CONTAINERS:-}" != true ]]; then
-    checkMiseTools tools.toml dotfiles-tools.toml "the default Node.js, Python and uv" node python uv
+    if isOmarchy; then
+      checkMiseTools tools.omarchy.toml dotfiles-tools.toml "the default Node.js and uv" node uv
+    else
+      checkMiseTools tools.toml dotfiles-tools.toml "the default Node.js, Python and uv" node python uv
+    fi
+  fi
+  # Omarchy puts mise's shims ahead of /usr/bin for the whole session, so a Python that mise
+  # uses everywhere replaces Arch's python3, which Omarchy's own scripts need.
+  if isOmarchy && miseGlobalPython=$(cd "$tempDir/no-repo" && "$misePath" current python < /dev/null 2> /dev/null) &&
+    [[ -n "$miseGlobalPython" ]]; then
+    warn "mise uses Python $miseGlobalPython outside projects, which replaces Arch's python3 that Omarchy's scripts need" "run: mise unuse --global python"
   fi
 fi
 
 section "AI tools"
-# ai/install.sh installs both agents. findTool prefers the path zsh finds.
+# ai/install.sh installs both agents. findTool prefers the path a new shell finds.
 findTool() {
   local found
-  found=$(zshValue "tool.$1")
+  found=$(shellValue "tool.$1")
   if [[ -z "$found" ]]; then found=$(command -v "$1" || true); fi
   printf '%s' "$found"
 }
@@ -479,9 +567,21 @@ if ! command -v jq > /dev/null 2>&1; then
 else
   if [[ -n "$claudePath" ]]; then
     # As mcp/install.sh adds them: a headersHelper path made absolute, quoted if need be.
-    mcpCheck "Claude Code" "$HOME/.claude.json" "$(jq -c --arg root "$repo" 'with_entries(
+    claudeServers=$(jq -c --arg root "$repo" 'with_entries(
       if .value.headersHelper then .value.headersHelper |= ($root + "/" + .
-        | if test("^[A-Za-z0-9_./-]+$") then . else @sh end) else . end)' "$repo/mcp/servers.json")"
+        | if test("^[A-Za-z0-9_./-]+$") then . else @sh end) else . end)' "$repo/mcp/servers.json")
+    mcpCheck "Claude Code" "$HOME/.claude.json" "$claudeServers"
+    # Each Claude account added in Omarchy has a config home of its own. Omarchy links its
+    # settings, instructions and skills to ~/.claude's, and mcp/install.sh adds the servers.
+    while IFS= read -r claudeHome; do
+      if [[ "$claudeHome" == "$HOME/.claude" ]]; then continue; fi
+      mcpCheck "Claude Code's account in $claudeHome" "$(claudeAccountFile "$claudeHome")" "$claudeServers"
+      for shared in settings.json CLAUDE.md skills; do
+        if [[ ! "$claudeHome/$shared" -ef "$HOME/.claude/$shared" ]]; then
+          warn "Claude Code's account in $claudeHome has its own $shared, so it doesn't get the shared one in ~/.claude" "move $claudeHome/$shared aside, then run: omarchy-agent-account-state link claude '$claudeHome'"
+        fi
+      done
+    done < <(claudeHomes)
     # GitHub's server signs in with gh's token, through mcp/github-headers.sh.
     if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$HOME/.claude.json" > /dev/null 2>&1 &&
       [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
@@ -548,7 +648,7 @@ for shortcut in ai-command git-ai-commit; do
   fi
 done
 if [[ -z "$missingShortcuts" ]]; then
-  ok "AI shortcuts: ai-command, git ai-commit, and Ctrl+X Ctrl+A in zsh and PowerShell"
+  ok "AI shortcuts: ai-command, git ai-commit, and Ctrl+X Ctrl+A in $shellName and PowerShell"
 else
   warn "AI shortcuts not linked from ~/.local/bin:$missingShortcuts" "$reinstall"
 fi
@@ -637,25 +737,36 @@ elif [[ "${envLoads:-0}" == 0 ]]; then
 else
   warn "Your ~/.profile sources env/env.sh $envLoads times" "remove the extra lines from ~/.profile"
 fi
+# On Omarchy, env/install.sh gives the desktop session the variables through uwsm.
+if isOmarchy; then
+  uwsmEnv="${XDG_CONFIG_HOME:-$HOME/.config}/uwsm/env.d/dotfiles"
+  if ! grep -qxF "$envLine" "$uwsmEnv" 2> /dev/null; then
+    problem "The desktop session doesn't get the variables in env/env.sh, since $uwsmEnv doesn't source it" "$reinstall"
+  elif ! systemctl --user show-environment 2> /dev/null | grep -qxF "DOTFILESPATH=$repo"; then
+    warn "$uwsmEnv gives the desktop session the variables, but this session started before it did" "log out and back in"
+  else
+    ok "The desktop session gets the variables, through $uwsmEnv"
+  fi
+fi
 if [[ ! -f "$envLocal" ]]; then
   problem "No ~/.config/dotfiles/env.local for this machine's variables" "$reinstall"
 else
   ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
 fi
-if [[ -n "$zshProbe" ]]; then
-  if [[ -n "$(zshValue gonosumdb)" ]]; then
-    ok "zsh gets the variables in env/env.sh"
+if [[ -n "$shellProbe" ]]; then
+  if [[ -n "$(shellValue gonosumdb)" ]]; then
+    ok "$shellName gets the variables in env/env.sh"
   else
-    problem "zsh doesn't get the variables in env/env.sh" "$reinstall"
+    problem "$shellName doesn't get the variables in env/env.sh" "$reinstall"
   fi
   missing=''
   for name in $envLocalNames; do
-    if [[ "$(zshValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
+    if [[ "$(shellValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
   done
   if [[ -n "$missing" ]]; then
-    problem "zsh doesn't get these variables from env.local:$missing" "use plain export NAME=value lines in env.local"
+    problem "$shellName doesn't get these variables from env.local:$missing" "use plain export NAME=value lines in env.local"
   elif [[ -n "$envLocalNames" ]]; then
-    ok "zsh gets the variables in env.local"
+    ok "$shellName gets the variables in env.local"
   fi
 fi
 
@@ -711,7 +822,7 @@ EOF
   else
     problem "it doesn't have zoxide's z" "$reinstall"
   fi
-  if [[ -n "$(zshValue tool.mise)" ]]; then
+  if [[ -n "$(shellValue tool.mise)" ]]; then
     if [[ -n "$(pwshValue mise)" ]]; then
       ok "it activates mise"
     else

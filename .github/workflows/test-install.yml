@@ -37,7 +37,7 @@ jobs:
           shellcheck --version
           # The bash and sh scripts. The zsh files (zsh/zshrc.symlink, p10k/p10k.zsh.symlink)
           # are left out: ShellCheck doesn't support zsh.
-          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit git/wt git/push-guard | xargs -0 shellcheck --external-sources
+          git ls-files -z -- '*.sh' '*/install.zsh' bash/dotfiles.bash ai/ai-command ai/git-ai-commit git/wt git/push-guard | xargs -0 shellcheck --external-sources
 
   install:
     strategy:

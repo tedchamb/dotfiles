@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Adds the shared MCP servers in mcp/servers.json to Claude Code and GitHub Copilot CLI, for
-# every project:
+# every project, and on Omarchy, to each Claude account's own config (lib/claude-homes.sh):
 #
 # - github: GitHub's MCP server, read-only. Claude Code signs in with gh's token, through
 #   mcp/github-headers.sh. Copilot CLI has this server built in, so it's left out there.
@@ -39,29 +39,41 @@ readServer() {
   fi
 }
 
-if command -v claude > /dev/null 2>&1; then
-  claudeConfig="$HOME/.claude.json"
+# shellcheck source=lib/claude-homes.sh
+source "$dotfilesPath/lib/claude-homes.sh"
+
+# addClaudeServers <config home>: adds the shared servers that home doesn't have yet.
+addClaudeServers() {
+  local home=$1 claudeConfig name wanted existing added=() where=""
+  claudeConfig=$(claudeAccountFile "$home")
+  if [[ "$home" != "$HOME/.claude" ]]; then where=" for the account in $home"; fi
   if [[ -s "$claudeConfig" ]] && ! jq -e 'type == "object"' "$claudeConfig" > /dev/null 2>&1; then
-    echo "warning: $claudeConfig isn't valid JSON, so Claude Code's MCP servers weren't added" >&2
-  else
-    added=()
-    for name in $(jq -r 'keys_unsorted[]' "$servers"); do
-      wanted=$(claudeServer "$name")
-      existing=$(readServer "$claudeConfig" "$name")
-      if [[ -z "$existing" ]]; then
-        if claude mcp add-json --scope user "$name" "$wanted" < /dev/null > /dev/null; then
-          added+=("$name")
-        else
-          echo "warning: couldn't add the $name MCP server to Claude Code" >&2
-        fi
-      elif [[ "$(jq -S . <<< "$existing")" != "$(jq -S . <<< "$wanted")" ]]; then
-        echo "Claude Code keeps its own $name MCP server, set in $claudeConfig"
-      fi
-    done
-    if (( ${#added[@]} )); then
-      echo "Claude Code now has the shared MCP servers: ${added[*]}"
-    fi
+    echo "warning: $claudeConfig isn't valid JSON, so Claude Code's MCP servers weren't added$where" >&2
+    return 0
   fi
+  for name in $(jq -r 'keys_unsorted[]' "$servers"); do
+    wanted=$(claudeServer "$name")
+    existing=$(readServer "$claudeConfig" "$name")
+    if [[ -z "$existing" ]]; then
+      if claudeIn "$home" mcp add-json --scope user "$name" "$wanted" < /dev/null > /dev/null; then
+        added+=("$name")
+      else
+        echo "warning: couldn't add the $name MCP server to Claude Code$where" >&2
+      fi
+    elif [[ "$(jq -S . <<< "$existing")" != "$(jq -S . <<< "$wanted")" ]]; then
+      echo "Claude Code keeps its own $name MCP server, set in $claudeConfig"
+    fi
+  done
+  if (( ${#added[@]} )); then
+    echo "Claude Code now has the shared MCP servers$where: ${added[*]}"
+  fi
+}
+
+# Every Claude Code config home: ~/.claude, and on Omarchy, each added account's.
+if command -v claude > /dev/null 2>&1; then
+  while IFS= read -r claudeHome; do
+    addClaudeServers "$claudeHome"
+  done < <(claudeHomes)
 fi
 
 # Copilot CLI has GitHub's server built in, so it gets the others.

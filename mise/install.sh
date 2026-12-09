@@ -59,6 +59,14 @@ installTools "the search tools, ripgrep, fd and yq" ripgrep fd yq
 if [[ "${CODESPACES:-}" == true || "${REMOTE_CONTAINERS:-}" == true ]]; then
   echo "Skipping the default Node.js, Python and uv: in a dev container, its own config chooses them"
 else
-  linkConfig tools.toml dotfiles-tools.toml
-  installTools "the default Node.js, Python and uv" node python uv
+  # On Omarchy, no default Python; see mise/tools.omarchy.toml.
+  # shellcheck source=lib/system-packages.sh
+  source "$scriptDir/../lib/system-packages.sh"
+  if isOmarchy; then
+    linkConfig tools.omarchy.toml dotfiles-tools.toml
+    installTools "the default Node.js and uv" node uv
+  else
+    linkConfig tools.toml dotfiles-tools.toml
+    installTools "the default Node.js, Python and uv" node python uv
+  fi
 fi

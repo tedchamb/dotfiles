@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
+# shellcheck source=./lib/system-packages.sh
+source "$DOTFILESPATH/lib/system-packages.sh"
+
 if ! command -v zsh &> /dev/null
 then
-  if [[ "$(uname -s)" == "Linux" ]]
-  then
-    sudo apt-get install -y zsh
-  fi
+  installSystemPackage zsh zsh
 fi
 
 # On macOS, only the explicit admin steps change the login shell.

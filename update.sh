@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Updates this machine's setup: pulls this repo, reruns ./install.sh, then runs the doctor.
-# Run `dotfiles update [--admin | --full]` in zsh or PowerShell, or run ./update.sh.
+# Run `dotfiles update [--admin | --full]` in zsh, bash or PowerShell, or run ./update.sh.
 # It pulls only on main with no uncommitted changes; otherwise it uses the repo as it is.
 #   --admin  Run only ./admin.sh (macOS login shell and worktree exclusions). No pull or reinstall.
 #   --full   Run the normal update, then the admin steps.
