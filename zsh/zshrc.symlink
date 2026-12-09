@@ -14,17 +14,17 @@ if [[ -r ~/.iterm2_shell_integration.zsh ]]; then
 fi
 
 # dotfiles: go to this repo. dotfiles doctor: check this machine's setup (doctor.sh).
+# dotfiles update: pull this repo, rerun ./install.sh, and run the doctor (update.sh).
 if (( ${+aliases[dotfiles]} )); then
   unalias dotfiles  # earlier versions defined an alias, which would hide the function
 fi
 function dotfiles {
   if (( $# == 0 )); then
     cd "$DOTFILESPATH"
-  elif [[ "$1" == doctor ]]; then
-    shift
-    "$DOTFILESPATH/doctor.sh" "$@"
+  elif [[ "$1" == doctor || "$1" == update ]]; then
+    "$DOTFILESPATH/$1.sh" "${@:2}"
   else
-    print -u2 "usage: dotfiles [doctor]"
+    print -u2 "usage: dotfiles [doctor | update]"
     return 2
   fi
 }
@@ -128,3 +128,59 @@ if (( ! ${+functions[_zsh_highlight]} )) && [[ -r "$zshPluginsPath/zsh-syntax-hi
   source "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
 fi
 unset zshPluginsPath
+
+# Once a day, a new shell checks in the background whether this repo's main has new commits
+# on GitHub. If it has, each new shell says so until you run `dotfiles update`. The check uses
+# HTTPS, which needs no sign-in for a public repo, so it never asks for your SSH key.
+
+# _dotfiles_read_ref <.git folder> <ref>: sets REPLY to the commit a ref points to. It reads
+# the files git keeps refs in, since starting git would slow every new shell.
+function _dotfiles_read_ref {
+  REPLY=''
+  if [[ -f "$1/$2" ]]; then
+    REPLY=$(< "$1/$2")
+  elif [[ -f "$1/packed-refs" ]]; then
+    local -a packedRefs=("${(@f)$(< "$1/packed-refs")}")
+    REPLY=${${packedRefs[(r)* $2]}%% *}
+  fi
+}
+function _dotfiles_update_check {
+  local repo=$DOTFILESPATH
+  # Only in a terminal, and for a clone on main: shells that scripts and the doctor start, and
+  # a branch you're working on, stay quiet.
+  if [[ -z "$repo" || ! -t 0 || ! -t 1 || ! -f "$repo/.git/HEAD" ]] ||
+    [[ "$(< "$repo/.git/HEAD")" != 'ref: refs/heads/main' ]]; then
+    return
+  fi
+  # Count the new commits only when main and origin/main differ.
+  local REPLY mainCommit behind
+  _dotfiles_read_ref "$repo/.git" refs/heads/main
+  mainCommit=$REPLY
+  _dotfiles_read_ref "$repo/.git" refs/remotes/origin/main
+  if [[ -z "$mainCommit" || "$REPLY" != "$mainCommit" ]]; then
+    behind=$(git -C "$repo" rev-list --count HEAD..origin/main 2> /dev/null)
+  fi
+  if (( behind == 1 )); then
+    print -P "%F{yellow}dotfiles:%f 1 new commit on GitHub. To get it, run: dotfiles update"
+  elif (( behind > 1 )); then
+    print -P "%F{yellow}dotfiles:%f $behind new commits on GitHub. To get them, run: dotfiles update"
+  fi
+  local stamp="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/update-check"
+  local -a checkedToday=("$stamp"(Nmh-24))
+  if (( ${#checkedToday} )) || ! mkdir -p "${stamp:h}" 2> /dev/null; then
+    return
+  fi
+  : >| "$stamp"
+  (
+    url=$(git -C "$repo" remote get-url origin) || exit
+    case "$url" in
+      git@github.com:*) url="https://github.com/${url#git@github.com:}" ;;
+      ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
+      https://*) ;;
+      *) exit ;;
+    esac
+    GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch --quiet --no-tags "$url" '+refs/heads/main:refs/remotes/origin/main'
+  ) < /dev/null &> /dev/null &!
+}
+_dotfiles_update_check
+unfunction _dotfiles_update_check _dotfiles_read_ref
