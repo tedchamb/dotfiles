@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   shellcheck:
-    runs-on: ubuntu-24.04-firewall
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-24.04-firewall, macos-latest ]
+        os: [ ubuntu-latest, macos-latest ]
 
     runs-on: ${{ matrix.os }}
 
@@ -479,7 +479,7 @@ jobs:
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its
     # ~/.zshrc loads Oh My Zsh itself, and it has its own versions of the tools.
-    runs-on: ubuntu-24.04-firewall
+    runs-on: ubuntu-latest
     env:
       IMAGE: mcr.microsoft.com/devcontainers/universal:latest
 
