@@ -270,6 +270,26 @@ if [[ -n "$zshProbe" ]]; then
   fi
 fi
 
+if [[ "$(uname -s)" == Darwin ]]; then
+  section "Homebrew"
+  brewCommand=$(command -v brew || true)
+  for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [[ -z "$brewCommand" && -x "$candidate" ]]; then brewCommand=$candidate; fi
+  done
+  if [[ -z "$brewCommand" ]]; then
+    warn "Homebrew isn't installed, so nothing in brew/Brewfile is" "install it from https://brew.sh, then $reinstall"
+  else
+    # Only what's missing: brew/install.sh doesn't upgrade, so outdated packages are fine.
+    brewMissing=$(HOMEBREW_NO_AUTO_UPDATE=1 "$brewCommand" bundle check --no-upgrade --verbose --file="$repo/brew/Brewfile" 2>&1 |
+      sed -nE 's/^→ (Formula|Cask|Tap) ([^ ]+) needs to be installed.*/\2/p' | tr '\n' ' ' | sed 's/ $//')
+    if [[ -n "$brewMissing" ]]; then
+      warn "missing from brew/Brewfile: $brewMissing" "$reinstall"
+    else
+      ok "everything in brew/Brewfile is installed"
+    fi
+  fi
+fi
+
 section "Environment variables"
 envLine="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
 envLoads=$(grep -cxF "$envLine" "$HOME/.profile" 2> /dev/null)

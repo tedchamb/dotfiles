@@ -20,12 +20,21 @@ only a rerun of `./install.sh`. It checks:
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
+- Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
 `./doctor.sh`, after it runs the installer.
+
+## Homebrew
+
+On macOS, `./install.sh` installs the Homebrew packages in `brew/Brewfile` that
+are missing: everyday command-line tools, such as git, gh, Go and Node, and a
+few apps, such as Git Credential Manager. It doesn't upgrade the ones already
+installed; run `brew upgrade` for that. Without Homebrew it skips this step;
+install it from [brew.sh](https://brew.sh) first.
 
 ## Environment variables
 
