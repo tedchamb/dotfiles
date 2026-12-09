@@ -197,8 +197,9 @@ jobs:
           EOF
           chmod +x stub/gh
           # wt done checks the merge, removes the worktree and branch, updates main, and goes
-          # back to the repo
-          test "$(cd "$worktree" && PATH="$RUNNER_TEMP/stub:$PATH" zsh -i -c 'wt done && pwd -P' 2> /dev/null | tail -n 1)" = "$repo"
+          # back to the repo. The stand-in gh goes first on PATH once the shell has started:
+          # Ubuntu's ~/.profile puts ~/.local/bin, with the real gh, first.
+          test "$(cd "$worktree" && zsh -i -c 'PATH="$RUNNER_TEMP/stub:$PATH"; wt done && pwd -P' 2> /dev/null | tail -n 1)" = "$repo"
           test ! -e "$worktree"
           test -z "$(git -C work branch --list ci/feature)"
           test "$(git -C work rev-parse main)" = "$squash"
