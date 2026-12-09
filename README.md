@@ -24,8 +24,7 @@ On macOS, Linux or WSL, run:
    `main` with no changes
 3. runs `./install.sh`, which asks for your password where it needs `sudo`
 4. signs you in to gh and Claude Code, if you aren't. GitHub Copilot CLI uses
-   gh's sign-in, so it needs no step of its own. On Linux, the installer doesn't
-   install gh, so install it from [cli.github.com](https://cli.github.com) first.
+   gh's sign-in, so it needs no step of its own.
 5. runs `dotfiles doctor`
 
 Then open a new terminal. You can run the command again, such as to update the
@@ -47,7 +46,7 @@ only a rerun of `./install.sh`. It checks:
   with a key git can use
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
-- the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
+- the tools: delta, fzf, zoxide, gh and logfmtpp are on `PATH`, and run
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions, and the AI shortcuts are linked
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed, and new
@@ -78,6 +77,19 @@ missing tool.
 
 Where VS Code is installed, the installer also adds the Claude Code extension.
 VS Code comes with GitHub Copilot, so it needs no extension of its own.
+
+## GitHub CLI
+
+The installer installs the [GitHub CLI](https://cli.github.com) (`gh`) on every
+machine, for `gh auth login`. GitHub Copilot CLI and GitHub's MCP server use its
+sign-in.
+
+- On Linux and WSL, it downloads gh's latest release and links it from
+  `~/.local/bin`, as it does for delta, so it needs no `sudo`. Rerunning it
+  updates gh.
+- On macOS, `brew/Brewfile` installs it.
+- If another `gh` is already on `PATH`, such as in a codespace or from apt or
+  Homebrew, it uses that one.
 
 ## MCP servers
 
@@ -201,8 +213,8 @@ Homebrew's own installer asks you to add to `~/.zprofile`:
   `~/.local/bin`, as it does for delta. Rerunning it updates them. If another
   `fzf` or `zoxide` is already on `PATH`, such as from Homebrew, it uses that one.
 - It clones the two zsh plugins into Oh My Zsh's custom plugins folder.
-- `lib/github-release.sh` has the download code that the delta, fzf, zoxide and
-  logfmtpp installers share.
+- `lib/github-release.sh` has the download code that the delta, fzf, zoxide,
+  logfmtpp and gh installers share.
 - On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
   Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
   slows every new shell, and stops to ask about completion folders that other

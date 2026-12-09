@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Sourced by the installers of tools that come from GitHub releases: delta, fzf, zoxide and
-# logfmtpp.
+# Sourced by the installers of tools that come from GitHub releases: delta, fzf, zoxide,
+# logfmtpp and, on Linux, gh.
 
 # installGitHubRelease <owner/repo> <tool> <asset> <bin folder>
 #

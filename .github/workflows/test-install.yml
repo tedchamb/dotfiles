@@ -46,6 +46,12 @@ jobs:
           mkdir -p ~/.ssh
           test -e ~/.ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
 
+      - name: Remove the runner's gh, so the installer installs it as on a plain Ubuntu machine
+        if: runner.os == 'Linux'
+        run: |
+          set -x
+          while ghPath=$(hash -r && command -v gh); do sudo rm "$ghPath"; done
+
       - name: Run bootstrap.sh, which runs ./install.sh
         env:
           # This checkout, which bootstrap.sh uses instead of cloning: as it is for a pull
@@ -58,8 +64,11 @@ jobs:
           grep -xE "==> (Using $PWD as it is, on a detached HEAD|Updating $PWD)" "$RUNNER_TEMP/bootstrap.out"
           # without a terminal, it says how to sign in later
           grep -x '  claude auth login' "$RUNNER_TEMP/bootstrap.out"
-          # and on macOS, a new terminal's login shell finds Homebrew
-          if [[ "$(uname -s)" == Darwin ]]; then
+          # On Linux, it finds the gh that the installer installed, and lists it to sign in;
+          # on macOS, a new terminal's login shell finds Homebrew
+          if [[ "$(uname -s)" == Linux ]]; then
+            grep -x '  gh auth login' "$RUNNER_TEMP/bootstrap.out"
+          else
             env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -l -c 'command -v brew'
           fi
 
@@ -91,6 +100,13 @@ jobs:
           for tool in logfmtpp delta fzf zoxide; do
             test "$(readlink ~/.local/bin/$tool)" = "$(pwd -P)/$tool/bin/$tool"
           done
+          # and gh on Linux, where nothing else installs it; on macOS, brew/Brewfile does
+          if [[ "$(uname -s)" == Linux ]]; then
+            test "$(readlink ~/.local/bin/gh)" = "$(pwd -P)/gh/bin/gh"
+            ~/.local/bin/gh --version
+          else
+            test ! -e ~/.local/bin/gh
+          fi
 
       - name: Check the AI tools
         run: |

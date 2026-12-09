@@ -66,6 +66,9 @@ fi
 
 "$DOTFILESPATH/ghostty/install.sh"
 
+# Before ai/install.sh and mcp/install.sh: Copilot CLI and GitHub's MCP server use gh's sign-in.
+"$DOTFILESPATH/gh/install.sh"
+
 "$DOTFILESPATH/ai/install.sh"
 
 "$DOTFILESPATH/vscode/install.sh"

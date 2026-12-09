@@ -96,7 +96,7 @@ export PATH="$HOME/.local/bin:$PATH"
 step "Signing in"
 signInLater=()
 if ! command -v gh > /dev/null; then
-  echo "gh isn't installed, so it can't sign you in to GitHub. Install it from https://cli.github.com, then run: gh auth login"
+  echo "gh isn't installed, so it can't sign you in to GitHub; the doctor says how to fix that"
 elif gh auth status -h github.com > /dev/null 2>&1; then
   echo "gh is signed in to GitHub"
 elif [[ "$interactive" == true ]]; then

@@ -277,7 +277,8 @@ if [[ -n "$zshProbe" ]]; then
   else
     problem "zsh doesn't add ~/.local/bin to PATH" "$reinstall"
   fi
-  for tool in delta fzf zoxide; do
+  # gh comes from gh/install.sh on Linux, and from brew/Brewfile on macOS.
+  for tool in delta fzf zoxide gh; do
     toolPath=$(zshValue "tool.$tool")
     if [[ -z "$toolPath" ]]; then
       problem "$tool isn't on PATH in zsh" "$reinstall"
