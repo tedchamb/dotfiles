@@ -35,11 +35,11 @@ only a rerun of `./install.sh`. It checks:
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
-- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in
+- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in, and
+  `~/.claude/CLAUDE.md` imports the shared instructions
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
-- Claude Code: `~/.claude/CLAUDE.md` imports the shared instructions
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as

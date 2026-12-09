@@ -346,6 +346,16 @@ else
     warn "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
   fi
 fi
+# claude/install.sh makes ~/.claude/CLAUDE.md import the shared instructions.
+claudeInstructions="$HOME/.claude/CLAUDE.md"
+claudeImport=$(grep -E '^@.*/claude/CLAUDE\.md$' "$claudeInstructions" 2> /dev/null | head -n 1 || true)
+if [[ "$claudeImport" == "@$repo/claude/CLAUDE.md" ]]; then
+  ok "Claude Code reads the shared instructions: ~/.claude/CLAUDE.md imports claude/CLAUDE.md"
+elif [[ -n "$claudeImport" ]]; then
+  warn "Claude Code's ~/.claude/CLAUDE.md imports ${claudeImport#@} instead of this repo's claude/CLAUDE.md" "remove that line, then $reinstall"
+else
+  warn "Claude Code doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
+fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
   section "Homebrew"
@@ -365,18 +375,6 @@ if [[ "$(uname -s)" == Darwin ]]; then
       ok "everything in brew/Brewfile is installed"
     fi
   fi
-fi
-
-section "Claude Code"
-# claude/install.sh makes ~/.claude/CLAUDE.md import the shared instructions.
-claudeInstructions="$HOME/.claude/CLAUDE.md"
-claudeImport=$(grep -E '^@.*/claude/CLAUDE\.md$' "$claudeInstructions" 2> /dev/null | head -n 1 || true)
-if [[ "$claudeImport" == "@$repo/claude/CLAUDE.md" ]]; then
-  ok "Claude Code reads the shared instructions: ~/.claude/CLAUDE.md imports claude/CLAUDE.md"
-elif [[ -n "$claudeImport" ]]; then
-  warn "Claude Code's ~/.claude/CLAUDE.md imports ${claudeImport#@} instead of this repo's claude/CLAUDE.md" "remove that line, then $reinstall"
-else
-  warn "Claude Code doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
 fi
 
 section "Environment variables"
