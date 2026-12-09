@@ -54,31 +54,3 @@ source ./p10k/install.zsh
 
 # shellcheck source=./git/install.zsh
 source ./git/install.zsh
-
-# shellcheck source=./githubcodespace/setup.zsh
-source ./githubcodespace/setup.zsh
-
-azureSubIdCommand="export AzureSubscriptionId='16eb6e57-e88b-49c9-8acb-26048bee1f93'"
-if ! (grep -F "$azureSubIdCommand" ~/.profile); then
-  echo "$azureSubIdCommand" >> ~/.profile
-fi
-
-command="export GOPROXY=https://goproxy.githubapp.com/mod,https://proxy.golang.org/,direct"
-if ! (grep -F "$command" ~/.profile); then
-  echo "$command" >> ~/.profile
-fi
-
-command="export GOPRIVATE="
-if ! (grep -F "$command" ~/.profile); then
-  echo "$command" >> ~/.profile
-fi
-
-command="export GONOPROXY="
-if ! (grep -F "$command" ~/.profile); then
-  echo "$command" >> ~/.profile
-fi
-
-command="export GONOSUMDB=github.com/github/*"
-if ! (grep -F "$command" ~/.profile); then
-  echo "$command" >> ~/.profile
-fi

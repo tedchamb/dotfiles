@@ -20,6 +20,9 @@ then
   echo "$dotFilesPathCommand" >> "$profilePath"
 fi
 
+# shellcheck source=./env/install.sh
+source "$DOTFILESPATH/env/install.sh"
+
 if [[ "$(uname -s)" == "Linux" ]]
 then
   sudo apt-get update
