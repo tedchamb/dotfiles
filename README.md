@@ -38,6 +38,7 @@ only a rerun of `./install.sh`. It checks:
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions, and the AI shortcuts are linked
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
+- Ghostty: it uses the shared config, and where it's installed, it accepts it
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
@@ -188,6 +189,32 @@ install it from [brew.sh](https://brew.sh) first.
   Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
   slows every new shell, and stops to ask about completion folders that other
   users can write to.
+
+## Ghostty
+
+On macOS, `brew/Brewfile` installs the [Ghostty](https://ghostty.org) terminal,
+unless it's already in `/Applications`. On every machine, the installer links
+`ghostty/config.ghostty` to `~/.config/ghostty/config.ghostty`, where Ghostty
+reads it, so it's ready whenever Ghostty is installed. The shared config:
+
+- sets up a machine you `ssh` to for Ghostty, so backspace, colors and
+  full-screen programs work there
+- makes the left Option key Alt on a Mac, whatever the keyboard layout, for
+  Claude Code's Option shortcuts and the shell's Alt ones, such as fzf's Alt-C;
+  the right Option key still types characters such as é
+- brings back windows, tabs and splits after Ghostty quits, on a Mac
+- shows a desktop notification when a command that took 15 seconds or more
+  finishes in a tab or split you aren't looking at
+
+It keeps Ghostty's own font and theme. Ghostty's font has the symbols the zsh
+prompt uses, and Shift+Enter already adds a new line in Claude Code.
+
+Put settings for one machine, such as a theme or font size, in
+`~/.config/ghostty/local.ghostty`. Ghostty reads it after the shared config, so
+its settings win. If Ghostty already has settings in `config.ghostty` or `config`
+in that folder, the installer leaves them in effect and doesn't link the shared
+config. To use the shared config, move them to `local.ghostty`, remove the old
+file, and rerun `./install.sh`.
 
 ## logfmtpp
 

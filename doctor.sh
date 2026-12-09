@@ -472,6 +472,39 @@ if [[ "$(uname -s)" == Darwin ]]; then
   fi
 fi
 
+section "Ghostty"
+# ghostty/install.sh links the shared config where Ghostty reads it, unless Ghostty has
+# settings of its own in one of the two files it reads.
+ghosttyDir="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty"
+ghosttyConfig="$ghosttyDir/config.ghostty"
+ghosttyOwn=
+for ownConfig in "$ghosttyConfig" "$ghosttyDir/config"; do
+  if [[ -z "$ghosttyOwn" && -f "$ownConfig" ]] && grep -qvE '^[[:space:]]*(#|$)' "$ownConfig"; then
+    ghosttyOwn=$ownConfig
+  fi
+done
+if [[ "$ghosttyConfig" -ef "$repo/ghostty/config.ghostty" ]]; then
+  ok "Ghostty uses the shared config: $ghosttyConfig links to ghostty/config.ghostty"
+elif [[ -n "$ghosttyOwn" ]]; then
+  warn "Ghostty uses its own settings in $ghosttyOwn, not the shared config" "move them to $ghosttyDir/local.ghostty, remove $ghosttyOwn, then $reinstall"
+else
+  warn "Ghostty doesn't use the shared config in ghostty/config.ghostty" "$reinstall"
+fi
+# The macOS app doesn't put its command on PATH, outside of Ghostty's own terminals.
+ghosttyPath=$(command -v ghostty || true)
+for candidate in /Applications/Ghostty.app/Contents/MacOS/ghostty "$HOME/Applications/Ghostty.app/Contents/MacOS/ghostty"; do
+  if [[ -z "$ghosttyPath" && -x "$candidate" ]]; then ghosttyPath=$candidate; fi
+done
+if [[ -n "$ghosttyPath" ]]; then
+  ghosttyVersion=$("$ghosttyPath" +version < /dev/null 2> /dev/null | sed -nE 's/^ *- version: //p' | head -n 1)
+  # This machine's own settings, in local.ghostty, included.
+  if ghosttyErrors=$("$ghosttyPath" +validate-config < /dev/null 2>&1); then
+    ok "Ghostty ${ghosttyVersion:-at $ghosttyPath} accepts its config"
+  else
+    problem "Ghostty ${ghosttyVersion:-at $ghosttyPath} finds errors in its config, such as: $(printf '%s\n' "$ghosttyErrors" | head -n 1)" "see them all: '$ghosttyPath' +validate-config"
+  fi
+fi
+
 section "Environment variables"
 envLine="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
 envLoads=$(grep -cxF "$envLine" "$HOME/.profile" 2> /dev/null)

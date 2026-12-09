@@ -22,3 +22,6 @@ brew "python"
 # Apps
 cask "git-credential-manager"
 cask "db-browser-for-sqlite"
+# Ghostty updates itself. A Mac that got it from ghostty.org has it outside Homebrew, which
+# won't install over it, so it's left alone.
+cask "ghostty" unless File.exist?("/Applications/Ghostty.app")
