@@ -76,3 +76,5 @@ fi
 "$DOTFILESPATH/claude/install.sh"
 
 "$DOTFILESPATH/mcp/install.sh"
+
+"$DOTFILESPATH/skills/install.sh"

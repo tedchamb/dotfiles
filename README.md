@@ -48,7 +48,8 @@ only a rerun of `./install.sh`. It checks:
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide, gh and logfmtpp are on `PATH`, and run
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
-  both read the shared instructions, and the AI shortcuts are linked
+  both read the shared instructions and have the shared skills, and the AI
+  shortcuts are linked
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed, and new
   terminals have Homebrew on `PATH`
 - Ghostty: it uses the shared config, and where it's installed, it accepts it
@@ -119,6 +120,29 @@ GitHub's server.
 
 Both tools ask before they use one of these servers' tools, as for their other
 tools, unless you've allowed it.
+
+## Skills
+
+`skills/` holds [skills](https://agentskills.io) that Claude Code and GitHub
+Copilot CLI share: step-by-step instructions for a task. An agent loads one when
+a task calls for it, or when you type `/` and its name. The installer links each
+skill into both agents' personal skills folders, `~/.claude/skills` and
+`~/.copilot/skills`, so they have it in every project.
+
+| Skill | What it does |
+|---|---|
+| `pin-github-actions` | pins each action in a repository's workflows to the full commit SHA of its latest release, with the version in a comment |
+| `clean-up-merged-pr` | after a pull request is merged, checks that the merge kept its changes and no work is left only on this machine, then removes its worktree and branch, and updates the base branch |
+
+- To add a skill, make a folder in `skills/` with a `SKILL.md`, then rerun
+  `./install.sh`. Its frontmatter needs a `name`, the same as the folder's, and
+  a `description` that says what it does and when to use it.
+- A skill that a machine already has under the same name stays in place.
+- Once a skill is gone from `skills/`, rerunning the installer removes its links.
+- New sessions load new skills. In a running Copilot CLI session, run
+  `/skills reload`.
+
+`dotfiles doctor` checks that both agents have each skill.
 
 ## Claude Code settings
 
