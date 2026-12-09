@@ -16,6 +16,14 @@ if [[ -z "$codeCli" ]]; then
     exit 0
 fi
 
+# Codespaces and other dev containers have a code command that works only in a terminal of
+# a connected VS Code window. Elsewhere, such as while a codespace runs this installer, it
+# exits with "code or code-insiders is not installed".
+if ! "$codeCli" --version > /dev/null 2>&1; then
+    echo "VS Code's code command doesn't work here ($codeCli); skipping VS Code extensions"
+    exit 0
+fi
+
 # installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name>
 installExtensionFromGitHubRelease() {
     local repo=$1
