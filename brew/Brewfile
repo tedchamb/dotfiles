@@ -2,7 +2,8 @@
 # missing, through brew/install.sh; it doesn't upgrade the rest, so run `brew upgrade`
 # for that. `dotfiles doctor` lists any that are missing.
 
-# Command-line tools
+# Command-line tools. node and python are Homebrew's names for its newest Node.js and
+# Python, so they move to each new major version.
 brew "git"
 brew "git-lfs"
 brew "gh"
@@ -15,8 +16,8 @@ brew "pkgconf"
 brew "go"
 brew "golangci-lint"
 brew "go-task"
-brew "node@22", link: true
-brew "python@3.14"
+brew "node"
+brew "python"
 
 # Apps
 cask "git-credential-manager"

@@ -33,7 +33,7 @@ then
   fi
 fi
 
-# On macOS, the Homebrew packages in brew/Brewfile, such as Go, which logfmtpp/install.sh needs
+# On macOS, the Homebrew packages in brew/Brewfile
 "$DOTFILESPATH/brew/install.sh"
 
 # shellcheck source=./fonts/install.sh
