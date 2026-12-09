@@ -107,3 +107,38 @@ jobs:
             script -qec "zsh -i '$RUNNER_TEMP/ctrl-r.zsh'" /dev/null < /dev/null > /dev/null
           fi
           grep -q fzf-history-widget "$RUNNER_TEMP/ctrl-r"
+
+  codespaces:
+    # The image a codespace uses when its repo has no dev container configuration. Its
+    # ~/.zshrc loads Oh My Zsh itself, and it has its own versions of the tools.
+    runs-on: ubuntu-24.04-firewall
+    env:
+      IMAGE: mcr.microsoft.com/devcontainers/universal:latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make room for the image
+        run: |
+          df -h /
+          # The image is a 4 GB download, and about three times that unpacked. Remove
+          # toolchains this job doesn't use from the runner, which is discarded after the job.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Pull the image
+        run: docker pull --quiet "$IMAGE"
+
+      - name: Run ./install.sh twice, then the doctor, as Codespaces does
+        run: |
+          # As the codespace user, with CODESPACES set, and without a terminal.
+          docker run --rm --user codespace --env CODESPACES=true --env USER=codespace \
+            --volume "$PWD:/dotfiles-source:ro" "$IMAGE" bash -c '
+              set -e
+              cp -R /dotfiles-source ~/dotfiles
+              cd ~/dotfiles
+              ./install.sh
+              ./install.sh
+              ./doctor.sh'

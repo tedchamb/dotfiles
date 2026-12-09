@@ -25,7 +25,9 @@ only a rerun of `./install.sh`. It checks:
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
-`./doctor.sh`, after it runs the installer.
+`./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
+a codespace uses when its repo has no dev container configuration
+(`mcr.microsoft.com/devcontainers/universal`).
 
 ## Environment variables
 
