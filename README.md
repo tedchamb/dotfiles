@@ -16,7 +16,8 @@ only a rerun of `./install.sh`. It checks:
 
 - this repo: its branch, and whether it's behind `origin/main`
 - git: `~/.gitconfig` includes the shared settings, the global ignore patterns
-  and delta are in effect, and git has a credential helper
+  and delta are in effect, git has a credential helper, and commits are signed
+  with a key git can use
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
@@ -117,6 +118,25 @@ on a machine, set it in `~/.gitconfig`.
 - `branch.sort = -committerdate` and `tag.sort = version:refname`: branches with
   the newest commits first, and tags in version order.
 - `init.defaultBranch = main`.
+
+### Commit signing
+
+The installer signs commits and tags with your SSH key (`~/.ssh/id_ed25519.pub`,
+or else `id_ecdsa` or `id_rsa`), so GitHub shows them as Verified.
+
+- It sets this up in `~/.gitconfig`, for each machine, and only if `~/.gitconfig`
+  doesn't set `user.signingkey` or `commit.gpgsign` already. To keep a machine
+  from signing, set `commit.gpgsign = false` there.
+- It skips codespaces, where GitHub signs commits itself.
+- It writes `~/.config/git/allowed_signers`, so `git log --show-signature`
+  can check the signatures.
+- GitHub shows the commits as Verified once you add the key there as a
+  signing key, once per key:
+
+  ```bash
+  gh auth refresh -h github.com -s admin:ssh_signing_key
+  gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title "$(hostname -s)"
+  ```
 
 ### delta
 
