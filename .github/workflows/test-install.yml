@@ -78,6 +78,17 @@ jobs:
             test "$(readlink ~/.local/bin/$tool)" = "$(pwd -P)/$tool/bin/$tool"
           done
 
+      - name: Check the AI tools
+        run: |
+          set -x
+          export PATH="$HOME/.local/bin:$PATH"
+          # both agents are installed and run
+          claude --version
+          copilot --version
+          # claude has the auth command the doctor uses, and reports that it isn't signed in
+          claude --help | grep -E '^ +auth( |$)'
+          if claude auth status < /dev/null; then exit 1; fi
+
       - name: Check delta as git's pager
         run: |
           set -x

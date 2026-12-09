@@ -8,6 +8,20 @@ If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
 profile; the other steps still run. Install PowerShell and rerun `./install.sh`
 to add it.
 
+## Setting up a new machine
+
+1. Clone this repo and run `./install.sh`. On a Mac, install
+   [Homebrew](https://brew.sh) first.
+2. Sign in to the tools that need it:
+
+   ```bash
+   gh auth login
+   claude auth login
+   ```
+
+   GitHub Copilot CLI uses gh's sign-in, so it needs no step of its own.
+3. Run `dotfiles doctor` to check the rest.
+
 ## Checking the setup
 
 Run `dotfiles doctor`, in zsh or PowerShell, to check this machine's setup. It
@@ -21,16 +35,34 @@ only a rerun of `./install.sh`. It checks:
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
+- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in, and
+  `~/.claude/CLAUDE.md` imports the shared instructions
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
-- Claude Code: `~/.claude/CLAUDE.md` imports the shared instructions
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
 `./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
 a codespace uses when its repo has no dev container configuration
 (`mcr.microsoft.com/devcontainers/universal`).
+
+## AI tools
+
+The installer installs two AI coding agents on every machine, with their
+official installers:
+
+- [Claude Code](https://code.claude.com/docs) (`claude`)
+- [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli)
+  (`copilot`)
+
+Both go in `~/.local/bin`, without `sudo`, and update themselves. A tool that is
+already installed, such as from Homebrew or npm, is left alone. If a download
+fails, the installer warns and goes on; `dotfiles doctor` then reports the
+missing tool.
+
+Where VS Code is installed, the installer also adds the Claude Code, GitHub
+Copilot and GitHub Copilot Chat extensions.
 
 ## Homebrew
 
