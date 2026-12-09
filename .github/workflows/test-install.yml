@@ -158,12 +158,14 @@ jobs:
           for tool in ripgrep fd yq; do (cd "$RUNNER_TEMP" && mise where "$tool"); done
           (cd "$RUNNER_TEMP" && zsh -i -c 'rg --version && fd --version && yq --version')
           (cd "$RUNNER_TEMP" && env PATH="$(agentPath "$RUNNER_TEMP")" bash -c 'command -v rg fd yq') | grep -c /mise/ | grep -x 3
-          # rg and fd skip what .gitignore lists
+          # rg and fd, as an agent runs them, skip what .gitignore lists
           printf 'ignored.txt\n' > "$project/.gitignore"
           echo needle > "$project/ignored.txt"
           echo needle > "$project/kept.txt"
-          test "$(cd "$project" && git init -q && rg -l needle)" = kept.txt
-          test "$(cd "$project" && fd --type f txt)" = kept.txt
+          git -C "$project" init -q
+          agentPATH=$(agentPath "$RUNNER_TEMP")
+          test "$(cd "$project" && env PATH="$agentPATH" bash -c 'rg -l needle')" = kept.txt
+          test "$(cd "$project" && env PATH="$agentPATH" bash -c 'fd --type f txt')" = kept.txt
 
       - name: Check the AI tools
         run: |
