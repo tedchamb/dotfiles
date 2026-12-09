@@ -67,8 +67,8 @@ only a rerun of `./install.sh`. It checks:
 
 - this repo: its branch, and whether it's behind `origin/main`
 - git: `~/.gitconfig` includes the shared settings, the global ignore patterns
-  and delta are in effect, git has a credential helper, and commits are signed
-  with a key git can use
+  and delta are in effect, git has a credential helper, commits are signed
+  with a key git can use, and git runs the push guard, with values to look for
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide, mise, gh and logfmtpp are on `PATH`, and run;
@@ -447,6 +447,36 @@ or else `id_ecdsa` or `id_rsa`), so GitHub shows them as Verified.
   gh auth refresh -h github.com -s admin:ssh_signing_key
   gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title "$(hostname -s)"
   ```
+
+### Push guard
+
+Before each push, git runs `git/push-guard`. It stops a push to a public
+repository on github.com when the commits being pushed have a value from
+`~/.config/dotfiles/private-values`, such as your work email address, a tenant
+ID or an internal hostname. This keeps them out of public repos, whether you or
+an agent pushes.
+
+- List the values in `~/.config/dotfiles/private-values`, one per line. The
+  installer creates the file with only comments, readable only by you, and it
+  never goes in this repo.
+- It looks in the lines the commits add, their file names and their messages,
+  ignoring case. It never prints the values: it says which commit, file and
+  line has one, and which line of the list.
+- It doesn't check who wrote the commits: the email on them comes from
+  `user.email` in your git config.
+- It checks only commits the remote doesn't have yet, and leaves out commits
+  that another public GitHub repo already has, such as the upstream of a fork.
+- It asks GitHub whether the repo is public only when it finds a value, so most
+  pushes need no network. If GitHub doesn't answer, it stops the push.
+- If the values are fine to publish, push with:
+
+  ```bash
+  git -c hook.dotfiles-push-guard.enabled=false push
+  ```
+
+The installer sets it up in `~/.gitconfig`, as a hook that runs alongside each
+repo's own `pre-push` hook. That needs git 2.54 or later: older versions skip
+it, and the doctor warns. On macOS, the Brewfile installs a current git.
 
 ### delta
 

@@ -195,6 +195,34 @@ if [[ "${CODESPACES:-}" != true ]]; then
     warn "commits are signed with $signingKey, but the SSH agent doesn't have it, so each commit asks for its passphrase" "run: $addKey '$signingKeyFile'"
   fi
 fi
+# The push guard, git/push-guard, which git/install.zsh sets up as a hook in ~/.gitconfig
+privateValues="$HOME/.config/dotfiles/private-values"
+gitVersion=$(git version | awk '{ print $3 }')
+gitMajor=${gitVersion%%.*}
+gitMinor=${gitVersion#*.}
+gitMinor=${gitMinor%%.*}
+if [[ "$(gitConfig --get hook.dotfiles-push-guard.command)" != "$repo/git/push-guard" ]] ||
+  ! gitConfig --get-all hook.dotfiles-push-guard.event | grep -qx pre-push; then
+  problem "git doesn't run the push guard, git/push-guard, before each push" "$reinstall"
+elif [[ "$gitMajor" -lt 2 || ("$gitMajor" == 2 && "$gitMinor" -lt 54) ]]; then
+  if [[ "$(uname -s)" == Darwin ]]; then
+    gitFix="run: brew upgrade git"
+  else
+    gitFix="install git 2.54 or later, such as from the git-core PPA on Ubuntu"
+  fi
+  warn "git $gitVersion skips hooks set in git config, so it doesn't run the push guard" "$gitFix"
+elif [[ "$(gitConfig --bool hook.dotfiles-push-guard.enabled)" == false ]]; then
+  warn "the push guard is turned off: hook.dotfiles-push-guard.enabled is false" "remove that setting from your git config"
+elif [[ ! -f "$privateValues" ]]; then
+  warn "the push guard has no ~/.config/dotfiles/private-values to look for" "$reinstall, then add values to it"
+else
+  valueCount=$(grep -c -v -E '^[[:space:]]*(#|$)' "$privateValues")
+  if [[ "$valueCount" == 0 ]]; then
+    warn "the push guard has no values to look for" "add your work email addresses, tenant IDs and internal hostnames to ~/.config/dotfiles/private-values, one per line"
+  else
+    ok "the push guard looks for $(plural "$valueCount" value) from ~/.config/dotfiles/private-values in pushes to public GitHub repositories"
+  fi
+fi
 
 section "zsh"
 case "$(uname -s)" in
