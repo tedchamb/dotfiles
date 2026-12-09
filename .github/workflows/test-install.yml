@@ -211,12 +211,19 @@ jobs:
           # A stand-in GitHub repo; work, a clone to work in; and github, a clone that merges
           g init -q -b main seed
           echo one > seed/file
-          g -C seed add file
+          # Files that git ignores, and a .worktreeinclude that lists two of them
+          printf '%s\n' .env node_modules/ notes.txt > seed/.gitignore
+          printf '%s\n' .env node_modules/ > seed/.worktreeinclude
+          g -C seed add file .gitignore .worktreeinclude
           g -C seed commit -q -m one
           git clone -q --bare seed origin.git
           git clone -q origin.git work
           git clone -q origin.git github
           git -C work config wt.branchPrefix ci/
+          echo secret > work/.env
+          mkdir -p work/node_modules/a
+          echo module > work/node_modules/a/index.js
+          echo note > work/notes.txt
           # wt NAME starts a branch from origin's main in .claude/worktrees/NAME, and goes there
           repo=$(cd work && pwd -P)
           worktree="$repo/.claude/worktrees/feature"
@@ -224,6 +231,10 @@ jobs:
           test "$(git -C "$worktree" symbolic-ref --short HEAD)" = ci/feature
           # and the worktree isn't a change in the repo
           test -z "$(git -C work status --porcelain)"
+          # It has copies of the ignored files that .worktreeinclude lists, and no others
+          test "$(cat "$worktree/.env")" = secret
+          test "$(cat "$worktree/node_modules/a/index.js")" = module
+          test ! -e "$worktree/notes.txt"
           # Change it, push it, and squash-merge it on the stand-in GitHub
           echo two > "$worktree/file"
           g -C "$worktree" commit -q -am two

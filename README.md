@@ -259,7 +259,25 @@ wt done        # once the pull request is merged, clean up
   and go back to the repo's main folder. If a check fails, it removes nothing,
   and says why. If GitHub still has the branch, it says how to delete it.
 
-A new worktree has only what git tracks, so files such as `.env` aren't there.
+A new worktree has only what git tracks, so files that git ignores, such as
+`.env`, aren't there. To have `wt` copy them in, list them in a
+`.worktreeinclude` file at the top of the repo, as you would for Claude Code's
+own worktrees:
+
+```gitignore
+# .worktreeinclude: what a new worktree copies from the repo's main folder
+.env
+.env.local
+config/secrets.json
+```
+
+It uses the same patterns as `.gitignore`. Only files that git ignores are
+copied, so tracked files aren't, and neither are other worktrees. A folder that
+git ignores as a whole, such as `node_modules/`, is copied as one. A file that
+the worktree's branch tracks stays as the branch has it. Copies are made only
+when `wt` makes the worktree, so later changes to them in either folder stay
+there.
+
 The global ignore patterns leave `.claude/worktrees/` out of every repo's
 changes.
 
