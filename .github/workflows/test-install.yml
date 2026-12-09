@@ -164,8 +164,10 @@ jobs:
           echo needle > "$project/kept.txt"
           git -C "$project" init -q
           agentPATH=$(agentPath "$RUNNER_TEMP")
-          test "$(cd "$project" && env PATH="$agentPATH" bash -c 'rg -l needle')" = kept.txt
-          test "$(cd "$project" && env PATH="$agentPATH" bash -c 'fd --type f txt')" = kept.txt
+          # From /dev/null, as an agent's commands usually are: rg searches its input instead
+          # of the folder when that's a pipe, as a step's is
+          test "$(cd "$project" && env PATH="$agentPATH" bash -c 'rg -l needle' < /dev/null)" = kept.txt
+          test "$(cd "$project" && env PATH="$agentPATH" bash -c 'fd --type f txt' < /dev/null)" = kept.txt
 
       - name: Check the AI tools
         run: |
