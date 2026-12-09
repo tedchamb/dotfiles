@@ -12,3 +12,39 @@
 [core]
 	autocrlf = input
 	excludesfile = ~/.gitignore
+	# Page through delta (delta/install.sh) when it is on PATH, and $PAGER or less otherwise.
+	pager = "if command -v delta >/dev/null 2>&1; then exec delta; else exec ${PAGER:-less}; fi"
+[init]
+	defaultBranch = main
+# Push a new branch without --set-upstream.
+[push]
+	autoSetupRemote = true
+# Drop remote-tracking branches that were deleted on the remote.
+[fetch]
+	prune = true
+# Conflict markers also show the original text between ||||||| and =======.
+[merge]
+	conflictStyle = zdiff3
+# Remember how conflicts were resolved, and resolve them the same way next time.
+[rerere]
+	enabled = true
+# Apply fixup! and squash! commits, and stash uncommitted changes, when rebasing.
+[rebase]
+	autoSquash = true
+	autoStash = true
+# Clearer diffs, and moved lines in their own colors.
+[diff]
+	algorithm = histogram
+	colorMoved = default
+# List branches with the most recent commits first, and tags in version order (v1.10 after v1.9).
+[branch]
+	sort = -committerdate
+[tag]
+	sort = version:refname
+# Color the hunks in `git add -p` with delta too.
+[interactive]
+	diffFilter = "if command -v delta >/dev/null 2>&1; then exec delta --color-only; else exec cat; fi"
+# n and N jump between files. Set DELTA_FEATURES=+side-by-side to show diffs side by side.
+[delta]
+	navigate = true
+	line-numbers = true

@@ -47,6 +47,38 @@ earlier versions made, the installer leaves it in place.
 The global ignore patterns are in `git/gitignore.symlink`, linked to
 `~/.gitignore`.
 
+### Shared defaults
+
+`git/gitconfig.symlink` also sets defaults that every machine gets. To change one
+on a machine, set it in `~/.gitconfig`.
+
+- `push.autoSetupRemote`: `git push` on a new branch works without
+  `--set-upstream`.
+- `fetch.prune`: fetching drops remote-tracking branches that were deleted on
+  the remote.
+- `merge.conflictStyle = zdiff3`: conflict markers also show the original text.
+- `rerere.enabled`: git remembers how you resolved a conflict and reuses it.
+- `rebase.autoSquash` and `rebase.autoStash`: rebasing applies `fixup!` commits
+  and stashes uncommitted changes.
+- `diff.algorithm = histogram` and `diff.colorMoved`: clearer diffs, with moved
+  lines in their own colors.
+- `branch.sort = -committerdate` and `tag.sort = version:refname`: branches with
+  the newest commits first, and tags in version order.
+- `init.defaultBranch = main`.
+
+### delta
+
+Diffs in `git diff`, `log -p`, `show` and `add -p` go through
+[delta](https://github.com/dandavison/delta), with syntax highlighting and line
+numbers. Press `n` and `N` to jump between files.
+
+- The installer downloads delta's latest release and links it from
+  `~/.local/bin`, so it needs no `sudo`. If another `delta` is already on `PATH`,
+  such as one from Homebrew, it uses that one.
+- Without delta, git pages through `$PAGER` or `less` as before.
+- To show diffs side by side on a machine, add
+  `export DELTA_FEATURES='+side-by-side'` to `~/.config/dotfiles/env.local`.
+
 Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 `./install.sh` replaces it. If tools had written settings into
 `git/gitconfig.symlink`, the installer warns: move those settings to
