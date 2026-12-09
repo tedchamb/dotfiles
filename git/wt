@@ -6,6 +6,8 @@
 #   wt NAME    Start a change: a new branch from the latest default branch on GitHub, in a
 #              worktree at .claude/worktrees/NAME in the repo, where Claude Code keeps its
 #              own. If the branch exists, check it out there; if it has a worktree, go there.
+#              A new worktree gets copies of the files git ignores that the repo's
+#              .worktreeinclude lists, such as .env, as Claude Code's own worktrees do.
 #   wt         Pick a worktree with fzf, and go there. Without fzf, list them.
 #   wt done    Once the change's pull request is merged, check that the merge kept all its
 #              changes and nothing is left only here, then remove the worktree and branch,
@@ -19,7 +21,7 @@
 set -euo pipefail
 
 say() { printf '%s\n' "$*" >&2; }
-usage() { sed -n '3,17p' "$0" | sed -E 's/^# ?//'; }
+usage() { sed -n '3,19p' "$0" | sed -E 's/^# ?//'; }
 fail() {
   say "error: $*"
   exit 1
@@ -145,8 +147,79 @@ start() {
     git -C "$repo" worktree add --quiet --no-track -b "$branch" "$path" "origin/$default"
     say "==> Started $branch from origin/$default, in $path"
   fi
+  copyIncluded "$path"
   say "    When its pull request is merged, run: wt done"
   echo "$path"
+}
+
+# Copy into the new worktree $1 what the repo's .worktreeinclude lists, from the main worktree,
+# as Claude Code does for its own: the files git ignores, such as .env, which a checkout doesn't
+# have. What the worktree already has, because its branch tracks it, stays as it is.
+copyIncluded() {
+  local to=$1 entry copied=() failed=() kept=()
+  [[ -f "$repo/.worktreeinclude" ]] || return 0
+  while IFS= read -r -d '' entry; do
+    if [[ -e "$to/${entry%/}" || -L "$to/${entry%/}" ]]; then
+      kept+=("$entry")
+    elif mkdir -p "$(dirname "$to/$entry")" && cp -pPR "$repo/${entry%/}" "$to/${entry%/}"; then
+      copied+=("$entry")
+    else
+      failed+=("$entry")
+    fi
+  done < <(includedPaths "$repo/.worktreeinclude")
+  if (( ${#copied[@]} > 0 )); then
+    say "==> Copied what .worktreeinclude lists: $(listOf "${copied[@]}")"
+  fi
+  if (( ${#kept[@]} > 0 )); then
+    say "    The branch has its own $(listOf "${kept[@]}"), so those weren't copied"
+  fi
+  if (( ${#failed[@]} > 0 )); then
+    say "warning: couldn't copy $(listOf "${failed[@]}") from $repo"
+  fi
+}
+
+# What .worktreeinclude ($1) lists that git ignores, and so doesn't track, each followed by a NUL.
+# A folder git ignores all of is one entry. Other worktrees are left out.
+includedPaths() {
+  local entries=() entry next i
+  while IFS= read -r -d '' entry; do
+    entries+=("$entry")
+  done < <(git -C "$repo" ls-files -z --others --ignored --directory --exclude-from="$1")
+  for ((i = 0; i < ${#entries[@]}; i++)); do
+    entry=${entries[i]}
+    next=${entries[i + 1]:-}
+    if [[ "$entry" == .claude/worktrees/* ]]; then
+      continue
+    elif [[ "$entry" == */ && "$next" == "$entry"?* ]]; then
+      # Every file in the folder matches, but git lists them too, since they may not all be ignored
+      continue
+    elif [[ "$entry" == */ && .claude/worktrees/ == "$entry"* ]]; then
+      # The folder the worktrees are in: what git ignores in it, except them
+      git -C "$repo" ls-files -z --others --ignored --exclude-standard -- "$entry" | withoutWorktrees
+    elif git -C "$repo" check-ignore -q -- "$entry"; then
+      printf '%s\0' "$entry"
+    elif [[ "$entry" == */ ]]; then
+      # A folder .worktreeinclude lists, which git ignores only some of: those parts
+      git -C "$repo" ls-files -z --others --ignored --directory --exclude-standard -- "$entry" |
+        { git -C "$repo" check-ignore -z --stdin || true; }
+    fi
+  done
+}
+
+withoutWorktrees() {
+  local entry
+  while IFS= read -r -d '' entry; do
+    [[ "$entry" == .claude/worktrees/* ]] || printf '%s\0' "$entry"
+  done
+}
+
+# Up to five of the arguments, joined with commas, and how many more there are.
+listOf() {
+  local list
+  list=$(printf '%s, ' "${@:1:5}")
+  list=${list%, }
+  if (( $# > 5 )); then list="$list and $(($# - 5)) more"; fi
+  printf '%s' "$list"
 }
 
 pick() {
