@@ -73,7 +73,7 @@ only a rerun of `./install.sh`. It checks:
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide, mise, gh and logfmtpp are on `PATH`, and run;
   zsh activates mise, mise uses the shared settings, and it has installed the
-  default Node.js, Python and uv
+  search tools and the default Node.js, Python and uv
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions and have the shared skills, and the AI
   shortcuts are linked
@@ -330,11 +330,19 @@ Homebrew's own installer asks you to add to `~/.zprofile`:
 | [zoxide](https://github.com/ajeetdsouza/zoxide) | `z dot` changes to the directory you've used most that matches "dot"; `zi` picks one with fzf | zsh, PowerShell |
 | [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions) | suggests the rest of the command from your history in grey; press → to accept it | zsh |
 | [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting) | colors commands as you type, red if they don't exist | zsh |
+| [ripgrep](https://github.com/BurntSushi/ripgrep) | `rg login` searches the files in a folder for "login", fast, skipping what `.gitignore` lists | everywhere, agents too |
+| [fd](https://github.com/sharkdp/fd) | `fd test` finds files and folders whose names match "test", skipping what `.gitignore` lists | everywhere, agents too |
+| [yq](https://github.com/mikefarah/yq) | `yq '.jobs \| keys' ci.yml` reads and edits YAML, as `jq` does JSON | everywhere, agents too |
 
 - The installer downloads the latest fzf and zoxide releases and links them from
   `~/.local/bin`, as it does for delta. Rerunning it updates them. If another
   `fzf` or `zoxide` is already on `PATH`, such as from Homebrew, it uses that one.
 - It clones the two zsh plugins into Oh My Zsh's custom plugins folder.
+- mise installs the newest ripgrep, fd and yq, from `mise/search-tools.toml`,
+  on every machine, dev containers included. Agents, and the commands they run,
+  often reach for `rg` and `fd`; Claude Code's own search tool has its own
+  ripgrep, but the commands it runs, and Copilot CLI, use what's on `PATH`.
+  Rerunning the installer updates them.
 - `lib/github-release.sh` has the download code that the delta, fzf, zoxide,
   mise, logfmtpp and gh installers share.
 - On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
@@ -380,8 +388,9 @@ node --version     # the pinned version
 
 The installer downloads the latest mise release and links it from
 `~/.local/bin`, as it does for fzf. The shared settings are in
-`mise/dotfiles.toml`, and the defaults in `mise/tools.toml`, which the
-installer links into `~/.config/mise/conf.d/`. Settings for one machine go in
+`mise/dotfiles.toml`, the defaults in `mise/tools.toml`, and the search tools
+in `mise/search-tools.toml`, which the installer links into
+`~/.config/mise/conf.d/`. Settings for one machine go in
 `~/.config/mise/config.toml`. Go isn't included: Homebrew installs it on macOS,
 and `go` itself downloads the newer version a project's `go.mod` asks for.
 
