@@ -31,6 +31,12 @@ then
   then
     sudo apt-get install -y curl
   fi
+
+  # claude/install.sh merges Claude Code's shared settings with jq; macOS 15 and later have it.
+  if ! command -v jq &> /dev/null
+  then
+    sudo apt-get install -y jq
+  fi
 fi
 
 # On macOS, the Homebrew packages in brew/Brewfile

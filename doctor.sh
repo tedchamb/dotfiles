@@ -346,6 +346,31 @@ else
     warn "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
   fi
 fi
+# claude/install.sh adds the shared status line and notification hook to Claude Code's settings.
+claudeSettings="$HOME/.claude/settings.json"
+if ! command -v jq > /dev/null 2>&1; then
+  warn "jq isn't installed, so Claude Code's shared settings can't be added or checked" "install jq, then $reinstall"
+elif [[ -s "$claudeSettings" ]] && ! jq -e 'type == "object"' "$claudeSettings" > /dev/null 2>&1; then
+  warn "Claude Code's settings in $claudeSettings aren't valid JSON" "fix them, then $reinstall"
+else
+  read -r claudeStatusLine claudeNotify < <( (cat "$claudeSettings" 2> /dev/null || true) | jq -rs --arg repo "$repo" '
+    (.[0] // {}) as $settings
+    | [ (if $settings.statusLine == null then "none"
+         elif $settings.statusLine.command == ($repo + "/claude/statusline.sh") then "shared"
+         else "other" end),
+        (if any($settings.hooks.Notification[]?.hooks[]?; .command == ($repo + "/claude/notify.sh")) then "shared" else "none" end)
+      ] | join(" ")')
+  case "$claudeStatusLine" in
+    shared) ok "Claude Code shows the shared status line, claude/statusline.sh" ;;
+    other) ok "Claude Code shows its own status line, set in $claudeSettings" ;;
+    *) warn "Claude Code doesn't show the shared status line" "$reinstall" ;;
+  esac
+  if [[ "$claudeNotify" == shared ]]; then
+    ok "Claude Code in a terminal notifies you when it needs you, through claude/notify.sh"
+  else
+    warn "Claude Code doesn't notify you when it needs you" "$reinstall"
+  fi
+fi
 # claude/install.sh makes ~/.claude/CLAUDE.md import the shared instructions.
 claudeInstructions="$HOME/.claude/CLAUDE.md"
 claudeImport=$(grep -E '^@.*/claude/CLAUDE\.md$' "$claudeInstructions" 2> /dev/null | head -n 1 || true)

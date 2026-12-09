@@ -64,6 +64,30 @@ missing tool.
 Where VS Code is installed, the installer also adds the Claude Code, GitHub
 Copilot and GitHub Copilot Chat extensions.
 
+## Claude Code settings
+
+The installer adds two settings to each machine's `~/.claude/settings.json`,
+which Claude Code reads everywhere it runs:
+
+- **A status line,** `claude/statusline.sh`, under the prompt in a terminal:
+
+  ```text
+  Opus · dotfiles (main) · 23% context
+  ```
+
+  The model, the folder and its git branch, and how much of the context window
+  is used. A machine that has a status line of its own keeps it.
+- **Notifications,** `claude/notify.sh`, when Claude Code in a terminal needs
+  you: to approve something, or because it finished a minute ago. The hook asks
+  the terminal to show a desktop notification. Ghostty, iTerm2, WezTerm,
+  Windows Terminal (WSL) and kitty show one; other terminals ring the bell.
+  Claude Code sends these only to a terminal, so the desktop app and IDEs, which
+  notify by themselves, get nothing extra.
+
+Claude Code's settings can't include another file, so the installer merges these
+two into `~/.claude/settings.json` with `jq`, and keeps everything else in it.
+Settings for one machine, such as permission rules, stay there.
+
 ## Homebrew
 
 On macOS, `./install.sh` installs the Homebrew packages in `brew/Brewfile` that

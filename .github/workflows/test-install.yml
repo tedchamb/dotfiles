@@ -137,6 +137,21 @@ jobs:
           test "$(grep -cxF "@$(pwd -P)/claude/CLAUDE.md" ~/.claude/CLAUDE.md)" = 1
           test -f claude/CLAUDE.md
 
+      - name: Check Claude Code's settings
+        run: |
+          set -x
+          repo=$(pwd -P)
+          # the shared status line and notification hook, once across both runs
+          test "$(jq -r .statusLine.command ~/.claude/settings.json)" = "$repo/claude/statusline.sh"
+          test "$(jq --arg hook "$repo/claude/notify.sh" '[.hooks.Notification[].hooks[] | select(.command == $hook)] | length' ~/.claude/settings.json)" = 1
+          # the status line shows the model, the folder and its commit, and the context used
+          jq -nc --arg dir "$repo" '{model: {display_name: "Opus"}, workspace: {current_dir: $dir}, context_window: {used_percentage: 23.4}}' |
+            claude/statusline.sh | grep -x "Opus · ${repo##*/} (.*) · 23% context"
+          # the hook asks Ghostty for a notification, and other terminals for the bell
+          notification='{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "/x/dotfiles"}'
+          test "$(echo "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: dotfiles;Claude needs your permission\a'
+          test "$(echo "$notification" | TERM_PROGRAM=other claude/notify.sh | jq -r .terminalSequence)" = $'\a'
+
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its
     # ~/.zshrc loads Oh My Zsh itself, and it has its own versions of the tools.
