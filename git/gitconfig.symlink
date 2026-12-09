@@ -1,3 +1,6 @@
+# Settings shared by every machine. git/install.zsh includes this file at the
+# top of ~/.gitconfig, so settings in ~/.gitconfig override these. Put settings
+# for one machine, such as credential helpers, in ~/.gitconfig instead.
 [user]
 	name = Ted Chambers
 	email = tedchamb@github.com
@@ -8,3 +11,4 @@
 	required = true
 [core]
 	autocrlf = input
+	excludesfile = ~/.gitignore

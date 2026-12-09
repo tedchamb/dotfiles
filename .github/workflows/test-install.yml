@@ -27,3 +27,14 @@ jobs:
       
       - name: Run ./install.sh again
         run: ./install.sh
+
+      - name: Check git setup
+        run: |
+          set -x
+          # ~/.gitconfig is a real file that includes the shared settings once
+          test -f ~/.gitconfig && test ! -L ~/.gitconfig
+          test "$(git config --file ~/.gitconfig --get-all include.path | grep -cxF "$(pwd -P)/git/gitconfig.symlink")" = 1
+          # the global ignore file is in effect
+          git init -q "$RUNNER_TEMP/ignore-check"
+          touch "$RUNNER_TEMP/ignore-check/.DS_Store"
+          git -C "$RUNNER_TEMP/ignore-check" check-ignore -q .DS_Store
