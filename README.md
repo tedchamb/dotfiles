@@ -29,6 +29,11 @@ to add it.
 as macOS, the installer builds the release from source, which needs Go and git;
 without them it skips `logfmtpp`.
 
+The installer links `logfmtpp` from `~/.local/bin`, so it needs no `sudo`, and
+zsh and PowerShell add that folder to the end of `PATH`. If another `logfmtpp`
+is already on `PATH`, such as your own build or the `/usr/local/bin` link that
+earlier versions made, the installer leaves it in place.
+
 ## Git
 
 `~/.gitconfig` stays a regular file on each machine. The installer adds an

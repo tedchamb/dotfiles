@@ -28,6 +28,15 @@
     }
 } $PSCommandPath
 
+# Commands installed for this user, such as logfmtpp, go in ~/.local/bin, as in zsh.
+& {
+    $localBin = Join-Path $HOME '.local/bin'
+    $pathSeparator = [System.IO.Path]::PathSeparator
+    if (($env:PATH -split $pathSeparator) -notcontains $localBin) {
+        $env:PATH = $env:PATH + $pathSeparator + $localBin
+    }
+}
+
 $cheatSheet = ""
 if ($env:CODESPACES -eq 'true') {
     # Start-Actions

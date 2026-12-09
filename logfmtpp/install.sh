@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # Installs logfmtpp (https://github.com/tedchamb/logfmtpp) into logfmtpp/bin and links it
-# from /usr/local/bin. Its releases only have a Linux x86-64 build, so on other platforms
-# (macOS, ARM) this builds the release's source instead, which needs Go and git.
+# from ~/.local/bin, which needs no sudo. Its releases only have a Linux x86-64 build, so on
+# other platforms (macOS, ARM) this builds the release's source instead, which needs Go and git.
 
 set -e
 
@@ -49,11 +49,17 @@ else
   echo "Installed logfmtpp $latestTag at $toolPath"
 fi
 
-symlinkPath=/usr/local/bin/logfmtpp
-if [[ ! -L "$symlinkPath" && ! -e "$symlinkPath" ]]; then
-  echo "Adding symlink to $toolPath at $symlinkPath"
-  sudo mkdir -p "$(dirname "$symlinkPath")"
-  sudo ln -s "$toolPath" "$symlinkPath"
-else
+# zsh/zshrc.symlink and the PowerShell profile add ~/.local/bin to PATH.
+symlinkPath="$HOME/.local/bin/logfmtpp"
+existingTool=$(command -v logfmtpp || true)
+if [[ -L "$symlinkPath" || -e "$symlinkPath" ]]; then
   echo "Path for symlink already exists: $symlinkPath"
+elif [[ -n "$existingTool" ]]; then
+  # Another logfmtpp is already on PATH, such as a link from /usr/local/bin made by
+  # earlier versions of this script, or your own build. Don't hide it.
+  echo "Using the logfmtpp already on PATH: $existingTool"
+else
+  echo "Adding symlink to $toolPath at $symlinkPath"
+  mkdir -p "$(dirname "$symlinkPath")"
+  ln -s "$toolPath" "$symlinkPath"
 fi
