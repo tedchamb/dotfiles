@@ -49,4 +49,6 @@ fi
 
 "$DOTFILESPATH/logfmtpp/install.sh"
 
+"$DOTFILESPATH/delta/install.sh"
+
 "$DOTFILESPATH/vscode/install.sh"

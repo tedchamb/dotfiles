@@ -66,6 +66,25 @@ jobs:
           touch "$RUNNER_TEMP/ignore-check/.DS_Store"
           git -C "$RUNNER_TEMP/ignore-check" check-ignore -q .DS_Store
 
+      - name: Check git defaults and delta
+        run: |
+          set -x
+          # the shared defaults are in effect, and git pages through delta
+          test "$(git config push.autoSetupRemote)" = true
+          test "$(git config merge.conflictStyle)" = zdiff3
+          git var GIT_PAGER | grep -q 'exec delta'
+          # delta is linked from ~/.local/bin and runs
+          test "$(readlink ~/.local/bin/delta)" = "$(pwd -P)/delta/bin/delta"
+          ~/.local/bin/delta --version
+          # git's pager command uses delta when it's on PATH, and less without it
+          cd "$RUNNER_TEMP" && printf 'one\ntwo\n' > a.txt && printf 'one\nthree\n' > b.txt
+          { git diff --no-index a.txt b.txt || true; } > ab.diff
+          PATH="$HOME/.local/bin:$PATH" sh -c "$(git config core.pager)" < ab.diff > delta.out
+          grep -q '│' delta.out && ! grep -q '^+three' delta.out
+          PATH=/usr/bin:/bin sh -c "$(git config core.pager)" < ab.diff | grep -q '^+three'
+          # git add -p gets the same lines back from delta --color-only
+          test "$(PATH="$HOME/.local/bin:$PATH" sh -c "$(git config interactive.diffFilter)" < ab.diff | wc -l)" = "$(wc -l < ab.diff)"
+
       - name: Check zsh setup
         env:
           POWERLEVEL9K_DISABLE_GITSTATUS: "true"
