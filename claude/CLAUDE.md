@@ -1,0 +1,34 @@
+# Instructions for every project
+
+These apply in every project, on every machine. They live in claude/CLAUDE.md in
+my public dotfiles repo, which each machine's ~/.claude/CLAUDE.md imports.
+Instructions for one machine go in that machine's ~/.claude/CLAUDE.md instead.
+
+## Changes and pull requests
+
+- Make one pull request per change, from an up-to-date default branch. When
+  there are several fixes to make, start with the highest-priority one.
+- Don't merge pull requests; I merge them.
+- Once a branch has a pull request, don't rebase, amend or force-push it. To
+  bring in changes from the base branch, merge it.
+
+## Testing
+
+- Test setup scripts and installers in a throwaway home folder or a container,
+  never against my real home folder or config.
+- Never drive an interactive shell with Python's `pty.spawn`: Microsoft
+  Defender quarantines that as a suspicious shell. Use `script` instead, such as
+  `script -q /dev/null zsh -i` on macOS.
+
+## Public repositories
+
+- Before committing to a public repository, check that the change has no
+  internal values: work email addresses, cloud subscription or tenant IDs,
+  internal hostnames, internal repository names, or secrets. Values for one
+  machine go in a file outside the repository.
+
+## GitHub Actions
+
+- Pin each action to a full commit SHA, with its version in a comment at the
+  end of the line, such as `uses: actions/checkout@<sha> # v7.0.1`. Use each
+  action's latest release.

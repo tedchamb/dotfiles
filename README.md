@@ -23,6 +23,7 @@ only a rerun of `./install.sh`. It checks:
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
+- Claude Code: `~/.claude/CLAUDE.md` imports the shared instructions
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
@@ -134,3 +135,25 @@ Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 `./install.sh` replaces it. If tools had written settings into
 `git/gitconfig.symlink`, the installer warns: move those settings to
 `~/.gitconfig`, then discard the change in this repo.
+
+## Claude Code
+
+`claude/CLAUDE.md` holds the instructions Claude Code follows in every project:
+how to handle pull requests, how to test, and what to keep out of public repos.
+
+Claude Code reads `~/.claude/CLAUDE.md` in every project. The installer keeps
+that a regular file on each machine, and adds this line at its top:
+
+```text
+@/path/to/dotfiles/claude/CLAUDE.md
+```
+
+Claude Code loads the imported file with it, so:
+
+- Shared instructions go in `claude/CLAUDE.md`.
+- Instructions for one machine go below that line in `~/.claude/CLAUDE.md`, and
+  stay out of this public repo. So does anything Claude Code writes there when
+  asked to.
+
+To see the files Claude Code loaded, run `/context all` in a session and look
+under Memory files.

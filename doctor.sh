@@ -292,6 +292,18 @@ if [[ "$(uname -s)" == Darwin ]]; then
   fi
 fi
 
+section "Claude Code"
+# claude/install.sh makes ~/.claude/CLAUDE.md import the shared instructions.
+claudeInstructions="$HOME/.claude/CLAUDE.md"
+claudeImport=$(grep -E '^@.*/claude/CLAUDE\.md$' "$claudeInstructions" 2> /dev/null | head -n 1 || true)
+if [[ "$claudeImport" == "@$repo/claude/CLAUDE.md" ]]; then
+  ok "~/.claude/CLAUDE.md imports the shared instructions in claude/CLAUDE.md"
+elif [[ -n "$claudeImport" ]]; then
+  warn "~/.claude/CLAUDE.md imports ${claudeImport#@} instead of this repo's claude/CLAUDE.md" "remove that line, then $reinstall"
+else
+  warn "Claude Code doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
+fi
+
 section "Environment variables"
 envLine="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
 envLoads=$(grep -cxF "$envLine" "$HOME/.profile" 2> /dev/null)
