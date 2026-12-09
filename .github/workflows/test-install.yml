@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       report:
-        description: Open or close the issue about the weekly run, as the weekly run does
+        description: On main, open or close the issue about the weekly run, as the weekly run does
         type: boolean
         default: false
 
@@ -523,8 +523,9 @@ jobs:
 
   report:
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
-    # open, and close it once a weekly run passes again
-    if: always() && (github.event_name == 'schedule' || inputs.report)
+    # open, and close it once a weekly run passes again. Only for runs on main, which the
+    # issue is about.
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.report)
     needs: [ shellcheck, install, codespaces ]
     runs-on: ubuntu-latest
     permissions:
