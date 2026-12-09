@@ -85,6 +85,8 @@ jobs:
           # both agents are installed and run
           claude --version
           copilot --version
+          # Copilot CLI reads the shared instructions
+          test "$(readlink ~/.copilot/instructions/dotfiles.instructions.md)" = "$(pwd -P)/claude/CLAUDE.md"
           # claude has the auth command the doctor uses, and reports that it isn't signed in
           claude --help | grep -E '^ +auth( |$)'
           if claude auth status < /dev/null; then exit 1; fi

@@ -356,6 +356,18 @@ elif [[ -n "$claudeImport" ]]; then
 else
   warn "Claude Code doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
 fi
+# ai/install.sh links the same instructions for Copilot CLI.
+copilotInstructions="${COPILOT_HOME:-$HOME/.copilot}/instructions/dotfiles.instructions.md"
+copilotLink=$(readlink "$copilotInstructions" 2> /dev/null || true)
+if [[ "$copilotLink" == "$repo/claude/CLAUDE.md" ]]; then
+  ok "Copilot CLI reads the shared instructions: $copilotInstructions links to claude/CLAUDE.md"
+elif [[ -n "$copilotLink" ]]; then
+  warn "Copilot CLI reads $copilotLink instead of this repo's claude/CLAUDE.md" "$reinstall"
+elif [[ -e "$copilotInstructions" ]]; then
+  warn "Copilot CLI doesn't read the shared instructions: $copilotInstructions is a file" "move it, then $reinstall"
+else
+  warn "Copilot CLI doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
+fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
   section "Homebrew"

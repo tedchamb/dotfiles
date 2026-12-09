@@ -35,6 +35,19 @@ installAgent() {
 installAgent "Claude Code" claude https://claude.ai/install.sh
 installAgent "GitHub Copilot CLI" copilot https://gh.io/copilot-install
 
+# Copilot CLI reads ~/.copilot/instructions/*.instructions.md in every project. Link the
+# shared instructions there, the ones Claude Code imports (claude/install.sh). That leaves
+# ~/.copilot/copilot-instructions.md for instructions for this machine only.
+sharedInstructions="${DOTFILESPATH:-$(cd "$(dirname "$0")/.." && pwd -P)}/claude/CLAUDE.md"
+copilotInstructions="${COPILOT_HOME:-$HOME/.copilot}/instructions/dotfiles.instructions.md"
+if [[ -e "$copilotInstructions" && ! -L "$copilotInstructions" ]]; then
+  echo "warning: $copilotInstructions is a file, so Copilot CLI doesn't read the shared instructions; move it, then rerun ./install.sh" >&2
+elif [[ "$(readlink "$copilotInstructions" 2> /dev/null)" != "$sharedInstructions" ]]; then
+  mkdir -p "$(dirname "$copilotInstructions")"
+  ln -sfn "$sharedInstructions" "$copilotInstructions"
+  echo "Copilot CLI now reads the shared instructions in claude/CLAUDE.md, through $copilotInstructions"
+fi
+
 # Say how to sign in, when a tool isn't yet. `dotfiles doctor` checks the same.
 if command -v claude > /dev/null 2>&1 && claude --help 2> /dev/null | grep -qE '^ +auth( |$)' &&
   ! claude auth status > /dev/null 2>&1; then
