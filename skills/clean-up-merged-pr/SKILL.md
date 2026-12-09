@@ -36,7 +36,7 @@ you found.
    ```bash
    lines() { grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | sort; }
    diff <(git diff -U0 MERGECOMMIT^ MERGECOMMIT | lines) \
-     <(git diff -U0 "$(git merge-base HEADREFOID origin/BASE)" HEADREFOID | lines)
+     <(git diff -U0 "$(git merge-base HEADREFOID MERGECOMMIT^)" HEADREFOID | lines)
    ```
 
    This works for a squash merge and for a merge commit. If the pull request was merged by

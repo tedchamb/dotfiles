@@ -72,8 +72,14 @@ jobs:
             env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -l -c 'command -v brew'
           fi
 
-      - name: Run ./install.sh again
-        run: ./install.sh
+      - name: Run ./update.sh, which reruns ./install.sh and runs the doctor
+        run: |
+          set -o pipefail
+          ./update.sh < /dev/null | tee "$RUNNER_TEMP/update.out"
+          set -x
+          # it pulls on main, and leaves a pull request's detached HEAD as it is
+          grep -xE "==> (Not pulling $PWD, since it's on a detached HEAD|Pulling $PWD)" "$RUNNER_TEMP/update.out"
+          grep -x '==> Done. Open a new terminal to use the new setup.' "$RUNNER_TEMP/update.out"
 
       - name: Run the doctor
         run: |
@@ -89,6 +95,9 @@ jobs:
           # `dotfiles doctor` runs the doctor in zsh and PowerShell
           zsh -i -c 'dotfiles doctor' > /dev/null
           pwsh -NoLogo -Command 'dotfiles doctor > $null; exit $LASTEXITCODE'
+          # `dotfiles update` runs update.sh, which explains itself when asked
+          zsh -i -c 'dotfiles update --help' | grep 'pulls this repo'
+          pwsh -NoLogo -Command 'dotfiles update --help' | grep 'pulls this repo'
           # and `dotfiles` goes to this repo
           test "$(cd / && zsh -i -c 'dotfiles && pwd -P' 2> /dev/null | tail -1)" = "$(pwd -P)"
           test "$(cd / && pwsh -NoLogo -Command 'dotfiles; (Get-Location).Path')" = "$(pwd -P)"
@@ -203,6 +212,50 @@ jobs:
           test ! -e "$worktree"
           test -z "$(git -C work branch --list ci/feature)"
           test "$(git -C work rev-parse main)" = "$squash"
+
+      - name: Check the daily update check in a terminal
+        env:
+          GITHUB_MAIN_URL: https://github.com/${{ github.repository }}
+          GITHUB_MAIN_SSH: git@github.com:${{ github.repository }}.git
+        run: |
+          set -x
+          unset XDG_CACHE_HOME
+          # A home of its own, set up from a clone on main that's 2 commits behind origin/main
+          home="$RUNNER_TEMP/update-check"
+          clone="$home/clone"
+          git clone -q "$PWD" "$clone"
+          git -C "$clone" switch -q -C main
+          for message in one two; do
+            git -C "$clone" -c user.name=CI -c user.email=ci@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m "$message"
+          done
+          git -C "$clone" update-ref refs/remotes/origin/main HEAD
+          git -C "$clone" reset -q --hard HEAD~2
+          echo "export DOTFILESPATH='$clone'" > "$home/.profile"
+          echo "source '$PWD/zsh/zshrc.symlink'" > "$home/.zshrc"
+          newShell() {
+            if [[ "$(uname -s)" == Darwin ]]; then
+              HOME="$home" script -q /dev/null zsh -i -c exit < /dev/null
+            else
+              HOME="$home" script -qec "zsh -i -c exit" /dev/null < /dev/null
+            fi
+          }
+          # Checked today: a new shell says what the last check found, and doesn't fetch
+          mkdir -p "$home/.cache/dotfiles"
+          touch "$home/.cache/dotfiles/update-check"
+          newShell | tee "$RUNNER_TEMP/update-check.out"
+          grep '2 new commits on GitHub. To get them, run: dotfiles update' "$RUNNER_TEMP/update-check.out"
+          # Not checked today: it fetches main in the background, over HTTPS even for an SSH
+          # remote, so a clone that uses SSH needs no key for it
+          rm "$home/.cache/dotfiles/update-check"
+          git -C "$clone" remote set-url origin "$GITHUB_MAIN_SSH"
+          GIT_SSH_COMMAND=false newShell
+          test -f "$home/.cache/dotfiles/update-check"
+          githubMain=$(git ls-remote "$GITHUB_MAIN_URL" refs/heads/main | cut -f1)
+          for _ in $(seq 30); do
+            if [[ "$(git -C "$clone" rev-parse origin/main)" == "$githubMain" ]]; then break; fi
+            sleep 1
+          done
+          test "$(git -C "$clone" rev-parse origin/main)" = "$githubMain"
 
       - name: Check commit signing
         run: |

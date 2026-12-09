@@ -82,7 +82,7 @@ if [[ -n "$branch" && "$branch" != main ]]; then
 elif [[ -n "$branch" ]]; then
   behind=$(git -C "$repo" rev-list --count HEAD..origin/main 2> /dev/null || echo 0)
   if [[ "$behind" -gt 0 ]]; then
-    warn "on main, $(plural "$behind" commit) behind origin/main as of the last fetch" "run: git -C '$repo' pull && '$repo/install.sh'"
+    warn "on main, $(plural "$behind" commit) behind origin/main as of the last fetch" "run: dotfiles update"
   else
     ok "on main, up to date with origin/main as of the last fetch"
   fi
