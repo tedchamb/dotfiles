@@ -1,0 +1,9 @@
+# The search tools that agents, and the commands they run, reach for: ripgrep (rg), fd and yq,
+# on every machine, dev containers included. The newest releases, as `mise install` and
+# `mise upgrade` find them when ./install.sh runs. mise/install.sh links this file to
+# ~/.config/mise/conf.d/dotfiles-search-tools.toml and installs them.
+
+[tools]
+ripgrep = "latest"
+fd = "latest"
+yq = "latest"

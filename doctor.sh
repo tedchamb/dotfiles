@@ -349,27 +349,36 @@ elif [[ -e "$miseSettings" || -L "$miseSettings" ]]; then
 else
   warn "mise doesn't use the shared settings in mise/dotfiles.toml" "$reinstall"
 fi
-# The default Node.js, Python and uv, which mise/install.sh links and installs outside dev
-# containers. mise runs in the no-repo folder, so that no project's versions apply.
-misePath=$([[ -n "$zshProbe" ]] && zshValue tool.mise)
-if [[ -n "$misePath" && "${CODESPACES:-}" != true && "${REMOTE_CONTAINERS:-}" != true ]]; then
-  miseTools="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/dotfiles-tools.toml"
-  if [[ ! "$miseTools" -ef "$repo/mise/tools.toml" ]]; then
-    warn "mise doesn't use the default Node.js, Python and uv in mise/tools.toml" "$reinstall"
-  else
-    installed='' missing=''
-    for tool in node python uv; do
-      if (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
-        installed="$installed, $tool $(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)"
-      else
-        missing="$missing $tool"
-      fi
-    done
-    if [[ -n "$missing" ]]; then
-      problem "mise hasn't installed the default$missing" "$reinstall"
+# checkMiseTools <file in mise/> <its link in conf.d> <what they are> <tool>...: that mise uses
+# the file, and has installed its tools. mise runs in the no-repo folder, so that no project's
+# versions apply.
+checkMiseTools() {
+  local file=$1 link="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/$2" what=$3 tool installed='' missing=''
+  shift 3
+  if [[ ! "$link" -ef "$repo/mise/$file" ]]; then
+    warn "mise doesn't use $what in mise/$file" "$reinstall"
+    return
+  fi
+  for tool in "$@"; do
+    if (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
+      installed="$installed, $tool $(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)"
     else
-      ok "mise has the default tools in mise/tools.toml: ${installed#, }"
+      missing="$missing $tool"
     fi
+  done
+  if [[ -n "$missing" ]]; then
+    problem "mise hasn't installed$missing, from mise/$file" "$reinstall"
+  else
+    ok "mise has $what in mise/$file: ${installed#, }"
+  fi
+}
+# The search tools, everywhere, and the default Node.js, Python and uv outside dev containers,
+# which mise/install.sh links and installs
+misePath=$([[ -n "$zshProbe" ]] && zshValue tool.mise)
+if [[ -n "$misePath" ]]; then
+  checkMiseTools search-tools.toml dotfiles-search-tools.toml "the search tools" ripgrep fd yq
+  if [[ "${CODESPACES:-}" != true && "${REMOTE_CONTAINERS:-}" != true ]]; then
+    checkMiseTools tools.toml dotfiles-tools.toml "the default Node.js, Python and uv" node python uv
   fi
 fi
 
