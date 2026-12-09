@@ -42,13 +42,16 @@
 }
 
 # dotfiles: go to the dotfiles repo. dotfiles doctor: check this machine's setup (doctor.sh).
+# dotfiles update: pull the repo, rerun ./install.sh, and run the doctor (update.sh).
 function global:dotfiles {
     if ($args.Count -eq 0) {
         Set-Location -LiteralPath $env:DOTFILESPATH
     } elseif ($args[0] -eq 'doctor') {
         & (Join-Path $env:DOTFILESPATH 'doctor.sh') @($args | Select-Object -Skip 1)
+    } elseif ($args[0] -eq 'update') {
+        & (Join-Path $env:DOTFILESPATH 'update.sh') @($args | Select-Object -Skip 1)
     } else {
-        Write-Error 'usage: dotfiles [doctor]'
+        Write-Error 'usage: dotfiles [doctor | update]'
     }
 }
 

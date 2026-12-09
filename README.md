@@ -27,12 +27,37 @@ On macOS, Linux or WSL, run:
    gh's sign-in, so it needs no step of its own.
 5. runs `dotfiles doctor`
 
-Then open a new terminal. You can run the command again, such as to update the
-machine. To clone somewhere else, set `DOTFILES_DIR`. A codespace doesn't need
-it: it clones the repo and runs `./install.sh` itself.
+Then open a new terminal. To update the machine later, run `dotfiles update`.
+You can also run the command again. To clone somewhere else, set
+`DOTFILES_DIR`. A codespace doesn't need it: it clones the repo and runs
+`./install.sh` itself.
 
 To do the same by hand: clone this repo, run `./install.sh`, sign in with
 `gh auth login` and `claude auth login`, and run `dotfiles doctor`.
+
+## Updating a machine
+
+Run `dotfiles update`, in zsh or PowerShell, to bring this machine up to date
+with GitHub. It:
+
+1. pulls this repo, if it's on `main` with no uncommitted changes. Otherwise it
+   leaves the repo as it is, and says why.
+2. lists what's new on `main`
+3. reruns `./install.sh`, which sets up what's new, such as a tool, a skill or
+   an MCP server
+4. runs `dotfiles doctor`
+
+Once a day, a new zsh shell checks in the background whether `main` has new
+commits on GitHub. If it has, each new shell says so, until you update:
+
+```text
+dotfiles: 3 new commits on GitHub. To get them, run: dotfiles update
+```
+
+The check runs only in a terminal, and only when the repo is on `main`. It
+fetches over HTTPS, which needs no sign-in for this public repo, so it never
+asks for your SSH key, even if your clone uses SSH. It updates `origin/main`,
+but not your files; `dotfiles update` does that.
 
 ## Checking the setup
 
