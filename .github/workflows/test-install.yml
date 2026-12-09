@@ -526,7 +526,7 @@ jobs:
     # open, and close it once a weekly run passes again
     if: always() && (github.event_name == 'schedule' || inputs.report)
     needs: [ shellcheck, install, codespaces ]
-    runs-on: ubuntu-24.04-firewall
+    runs-on: ubuntu-latest
     permissions:
       issues: write
     env:
