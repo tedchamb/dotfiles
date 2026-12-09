@@ -34,7 +34,9 @@ claudeServer() {
 
 # readServer <config file> <name>: the server's JSON in that config, or nothing.
 readServer() {
-  [[ -s "$1" ]] && jq -c --arg name "$2" '.mcpServers[$name] // empty' "$1" 2> /dev/null || true
+  if [[ -s "$1" ]]; then
+    jq -c --arg name "$2" '.mcpServers[$name] // empty' "$1" 2> /dev/null || true
+  fi
 }
 
 if command -v claude > /dev/null 2>&1; then

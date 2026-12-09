@@ -39,11 +39,17 @@ installAgent "GitHub Copilot CLI" copilot https://gh.io/copilot-install
 # shared instructions there, the ones Claude Code imports (claude/install.sh). That leaves
 # ~/.copilot/copilot-instructions.md for instructions for this machine only.
 sharedInstructions="${DOTFILESPATH:-$(cd "$(dirname "$0")/.." && pwd -P)}/claude/CLAUDE.md"
-copilotInstructions="${COPILOT_HOME:-$HOME/.copilot}/instructions/dotfiles.instructions.md"
+copilotHome="${COPILOT_HOME:-$HOME/.copilot}"
+copilotInstructions="$copilotHome/instructions/dotfiles.instructions.md"
+# Copilot CLI won't store anything, such as MCP servers, in a folder that other users can
+# write to. A umask of 002, Ubuntu's default, gives new folders group write, so create its
+# folder without it, and take it away from one an earlier run made.
+(umask 022 && mkdir -p "$copilotHome/instructions")
+chmod go-w "$copilotHome" "$copilotHome/instructions" ||
+  echo "warning: couldn't keep $copilotHome private to you, so Copilot CLI may not store its settings there" >&2
 if [[ -e "$copilotInstructions" && ! -L "$copilotInstructions" ]]; then
   echo "warning: $copilotInstructions is a file, so Copilot CLI doesn't read the shared instructions; move it, then rerun ./install.sh" >&2
 elif [[ "$(readlink "$copilotInstructions" 2> /dev/null)" != "$sharedInstructions" ]]; then
-  mkdir -p "$(dirname "$copilotInstructions")"
   ln -sfn "$sharedInstructions" "$copilotInstructions"
   echo "Copilot CLI now reads the shared instructions in claude/CLAUDE.md, through $copilotInstructions"
 fi
