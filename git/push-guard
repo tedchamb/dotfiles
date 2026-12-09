@@ -52,20 +52,22 @@ githubRepo() {
 }
 
 # Prints public, private, internal or unknown. Asks GitHub without signing in first, which
-# answers only for public repositories, then through gh.
+# answers only for public repositories, then through gh, when GitHub limits requests that don't
+# sign in. A repository that either can't find isn't public, since everyone can see a public
+# one: it's private, internal, or not on GitHub yet.
 visibility() {
   local code answer
   code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 10 "https://api.github.com/repos/$1" 2> /dev/null)
   case "$code" in
     200) echo public && return ;;
-    # Not public: private, internal, or not on GitHub yet
     404) echo private && return ;;
   esac
-  if answer=$(gh api "repos/$1" --jq .visibility 2> /dev/null < /dev/null) && [[ -n "$answer" ]]; then
-    echo "$answer"
-  else
-    echo unknown
-  fi
+  answer=$(gh api "repos/$1" --jq .visibility 2>&1 < /dev/null)
+  case "$answer" in
+    public | private | internal) echo "$answer" ;;
+    *"(HTTP 404)"*) echo private ;;
+    *) echo unknown ;;
+  esac
 }
 
 # Prints "commit<tab>where<tab>line of the list" for each value it finds in the commits that
