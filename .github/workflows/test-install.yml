@@ -50,4 +50,4 @@ jobs:
           # an interactive shell loads Oh My Zsh once, and the prompt settings
           zsh -i -o sourcetrace -c 'echo "MODE=$POWERLEVEL9K_MODE"' > "$RUNNER_TEMP/zsh.out" 2> "$RUNNER_TEMP/zsh.err" || { cat "$RUNNER_TEMP/zsh.err"; exit 1; }
           test "$(grep -c '/oh-my-zsh.sh:1> <sourcetrace>' "$RUNNER_TEMP/zsh.err")" = 1
-          grep -qx 'MODE=nerdfont-complete' "$RUNNER_TEMP/zsh.out"
+          grep -qx 'MODE=powerline' "$RUNNER_TEMP/zsh.out"
