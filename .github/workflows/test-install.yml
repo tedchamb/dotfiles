@@ -153,6 +153,24 @@ jobs:
           git verify-commit HEAD
           git log --show-signature -1 | grep -q 'Good "git" signature'
 
+      - name: Check Ghostty's config
+        run: |
+          set -x
+          # the installer links the shared config where Ghostty reads it
+          test "$(readlink ~/.config/ghostty/config.ghostty)" = "$(pwd -P)/ghostty/config.ghostty"
+          # on macOS, brew/Brewfile installs Ghostty, which accepts the config and reads it, then
+          # this machine's own settings in local.ghostty, but not ones it doesn't know
+          if [[ "$(uname -s)" == Darwin ]]; then
+            ghostty=/Applications/Ghostty.app/Contents/MacOS/ghostty
+            "$ghostty" +validate-config
+            "$ghostty" +show-config | grep -x 'window-save-state = always'
+            echo 'font-size = 15' > ~/.config/ghostty/local.ghostty
+            "$ghostty" +show-config | grep -x 'font-size = 15'
+            echo 'not-an-option = 1' > ~/.config/ghostty/local.ghostty
+            if "$ghostty" +validate-config; then exit 1; fi
+            rm ~/.config/ghostty/local.ghostty
+          fi
+
       - name: Check Claude Code's instructions
         run: |
           set -x
