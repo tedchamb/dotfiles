@@ -8,6 +8,23 @@ If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
 profile; the other steps still run. Install PowerShell and rerun `./install.sh`
 to add it.
 
+## Environment variables
+
+- `env/env.sh` holds the variables for every machine, such as the Go proxy
+  settings.
+- `~/.config/dotfiles/env.local` holds the ones for this machine only, such as
+  Azure subscription IDs. It's outside this public repo, and the installer
+  creates it with the variable names commented out.
+- `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
+  The PowerShell profile reads both files too.
+- Write plain `export NAME=value` lines, without `$variables`, so PowerShell can
+  read them.
+- New codespaces start without `env.local`, so set those values as
+  [Codespaces secrets](https://docs.github.com/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces)
+  instead.
+
+## logfmtpp
+
 `logfmtpp` releases only include a Linux x86-64 build. On other platforms, such
 as macOS, the installer builds the release from source, which needs Go and git;
 without them it skips `logfmtpp`.

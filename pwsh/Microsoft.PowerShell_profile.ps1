@@ -1,9 +1,32 @@
 #!/usr/bin/env pwsh
 
-$env:AzureSubscriptionId = '6d3acc75-039d-4a84-a0c2-883e492a72dd'
-$env:NetworkSubscriptionId = '9ed6f940-4ca4-4512-a8f8-a08f8d151201'
-$env:L3_VnetInjectionNetworkServiceTests_RunnerGroupId=1
-$env:AZUREREGION = 'eastus'
+# Environment variables shared with zsh: env/env.sh in the dotfiles repo, then this
+# machine's ~/.config/dotfiles/env.local. Both hold plain `export NAME=value` lines.
+& {
+    param([string]$profilePath)
+
+    # This profile is a symlink into the dotfiles repo; find the repo through it.
+    $profileTarget = (Get-Item -LiteralPath $profilePath).LinkTarget
+    if (-not $profileTarget) {
+        $profileTarget = $profilePath
+    } elseif (-not [System.IO.Path]::IsPathRooted($profileTarget)) {
+        $profileTarget = Join-Path (Split-Path -Parent $profilePath) $profileTarget
+    }
+    $dotfilesPath = Split-Path -Parent (Split-Path -Parent $profileTarget)
+
+    foreach ($envFile in (Join-Path $dotfilesPath 'env/env.sh'), (Join-Path $HOME '.config/dotfiles/env.local')) {
+        if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
+            continue
+        }
+        foreach ($line in Get-Content -LiteralPath $envFile) {
+            if ($line -match '^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+                $name = $Matches[1]
+                $value = $Matches[2].Trim() -replace "^'(.*)'$", '$1' -replace '^"(.*)"$', '$1'
+                [System.Environment]::SetEnvironmentVariable($name, $value)
+            }
+        }
+    }
+} $PSCommandPath
 
 $cheatSheet = ""
 if ($env:CODESPACES -eq 'true') {
@@ -80,8 +103,8 @@ if ($env:CODESPACES -eq 'true') {
 
     $cheatSheet += "
 bdr     build, deploy runner
+depr    deploy runner
 di      dotfiles install latest
-dr      deploy runner
 fia     faultInOrg actions
 fig     faultInOrg github
 l2p     run L2s in parallel
