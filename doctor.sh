@@ -61,7 +61,7 @@ print -r -- "z=${+functions[z]}"
 print -r -- "localBin=${path[(Ie)$HOME/.local/bin]}"
 print -r -- "promptMode=$POWERLEVEL9K_MODE"
 print -r -- "gonosumdb=$GONOSUMDB"
-for tool in delta fzf zoxide logfmtpp; do print -r -- "tool.$tool=$(whence -p $tool)"; done
+for tool in delta fzf zoxide logfmtpp claude copilot gh; do print -r -- "tool.$tool=$(whence -p $tool)"; done
 EOF
   for name in $envLocalNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/zsh.out"
@@ -300,6 +300,50 @@ if [[ -n "$zshProbe" ]]; then
     problem "logfmtpp at $logfmtppPath doesn't run" "$reinstall"
   else
     ok "logfmtpp: $logfmtppPath"
+  fi
+fi
+
+section "AI tools"
+# ai/install.sh installs both agents. findTool prefers the path zsh finds.
+findTool() {
+  local found
+  found=$(zshValue "tool.$1")
+  if [[ -z "$found" ]]; then found=$(command -v "$1" || true); fi
+  printf '%s' "$found"
+}
+claudePath=$(findTool claude)
+if [[ -z "$claudePath" ]]; then
+  problem "Claude Code (claude) isn't installed" "$reinstall"
+else
+  claudeVersion=$("$claudePath" --version < /dev/null 2> /dev/null | head -n 1 | awk '{ print $1 }')
+  # Older versions have no auth command, and take `claude auth status` as a prompt.
+  if ! "$claudePath" --help < /dev/null 2> /dev/null | grep -qE '^ +auth( |$)'; then
+    warn "Claude Code ${claudeVersion:-at $claudePath} is too old to say whether it's signed in" "run: claude update"
+  elif claudeStatus=$("$claudePath" auth status < /dev/null 2> /dev/null); then
+    claudeAuth=$(printf '%s\n' "$claudeStatus" | sed -nE 's/.*"authMethod" *: *"([^"]+)".*/\1/p' | head -n 1)
+    ok "Claude Code $claudeVersion, signed in${claudeAuth:+ with $claudeAuth}"
+  else
+    warn "Claude Code $claudeVersion isn't signed in" "run: claude auth login"
+  fi
+fi
+copilotPath=$(findTool copilot)
+if [[ -z "$copilotPath" ]]; then
+  problem "GitHub Copilot CLI (copilot) isn't installed" "$reinstall"
+else
+  copilotVersion=$("$copilotPath" --version < /dev/null 2> /dev/null | head -n 1 | sed -nE 's/.* ([0-9][^ ]*[0-9]).*/\1/p')
+  # Copilot CLI can't say whether it's signed in. It uses a token variable, then its own
+  # sign-in (copilot login), then gh's.
+  tokenVariable=
+  for name in COPILOT_GITHUB_TOKEN GH_TOKEN GITHUB_TOKEN; do
+    if [[ -z "$tokenVariable" && -n "${!name:-}" ]]; then tokenVariable=$name; fi
+  done
+  ghPath=$(findTool gh)
+  if [[ -n "$tokenVariable" ]]; then
+    ok "GitHub Copilot CLI $copilotVersion, using the token in \$$tokenVariable"
+  elif [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; then
+    ok "GitHub Copilot CLI $copilotVersion, which can use gh's sign-in"
+  else
+    warn "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
   fi
 fi
 

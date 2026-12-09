@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
-# Installs my VS Code extensions that are not on the Marketplace, from the
-# .vsix attached to their latest GitHub release. Skips when VS Code is absent.
+# Installs VS Code extensions: the AI ones from the Marketplace, which VS Code then keeps
+# up to date, and mine that are not on the Marketplace, from the .vsix attached to their
+# latest GitHub release. Skips when VS Code is absent.
 
 set -e
 
@@ -53,6 +54,16 @@ installExtensionFromGitHubRelease() {
     "$codeCli" --install-extension "$tempDir/$assetName" --force
     rm -rf "$tempDir"
 }
+
+# Claude Code, and GitHub Copilot's inline suggestions and chat.
+installedExtensions=$("$codeCli" --list-extensions 2>/dev/null)
+for extensionId in anthropic.claude-code GitHub.copilot GitHub.copilot-chat; do
+    if grep -qixF "$extensionId" <<< "$installedExtensions"; then
+        echo "$extensionId is already installed"
+    else
+        "$codeCli" --install-extension "$extensionId"
+    fi
+done
 
 installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix
 installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix

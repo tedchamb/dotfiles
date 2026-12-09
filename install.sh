@@ -58,4 +58,6 @@ fi
 
 "$DOTFILESPATH/zoxide/install.sh"
 
+"$DOTFILESPATH/ai/install.sh"
+
 "$DOTFILESPATH/vscode/install.sh"
