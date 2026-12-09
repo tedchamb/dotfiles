@@ -57,6 +57,10 @@ only a rerun of `./install.sh`. It checks:
 - It clones the two zsh plugins into Oh My Zsh's custom plugins folder.
 - `lib/github-release.sh` has the download code that the delta, fzf and zoxide
   installers share.
+- On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
+  Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
+  slows every new shell, and stops to ask about completion folders that other
+  users can write to.
 
 ## logfmtpp
 
