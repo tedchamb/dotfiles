@@ -106,7 +106,7 @@ jobs:
         run: |
           set -x
           # the installers link each tool from ~/.local/bin, without sudo
-          for tool in logfmtpp delta fzf zoxide; do
+          for tool in logfmtpp delta fzf zoxide mise; do
             test "$(readlink ~/.local/bin/$tool)" = "$(pwd -P)/$tool/bin/$tool"
           done
           # and gh on Linux, where nothing else installs it; on macOS, brew/Brewfile does
@@ -116,6 +116,33 @@ jobs:
           else
             test ! -e ~/.local/bin/gh
           fi
+
+      - name: Check mise, with a project that pins Python
+        env:
+          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
+          # for mise's GitHub API calls, which share a rate limit on the runner's address
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          export PATH="$HOME/.local/bin:$PATH"
+          mise --version
+          # it uses the shared settings
+          test "$(readlink ~/.config/mise/conf.d/dotfiles.toml)" = "$(pwd -P)/mise/dotfiles.toml"
+          mise settings get idiomatic_version_file_enable_tools | grep python
+          # A project that pins Python 3.11, which neither the runner nor Homebrew has
+          project="$RUNNER_TEMP/pinned-python"
+          mkdir "$project"
+          echo 3.11 > "$project/.python-version"
+          (cd "$project" && mise install)
+          # A new shell there runs 3.11, and one elsewhere doesn't
+          (cd "$project" && zsh -i -c 'python --version') | grep -x 'Python 3\.11\.[0-9]*'
+          (cd "$RUNNER_TEMP" && zsh -i -c 'python3 --version') | grep -vx 'Python 3\.11\.[0-9]*'
+          # As for Claude Code's agents, whose shells keep the PATH of a login shell that loaded
+          # ~/.zshrc without being interactive: mise's shims pick the version for the folder they
+          # run in, whichever folder that shell started in
+          agentPath() { (cd "$1" && zsh -l -c 'source ~/.zshrc; print -r -- $PATH' < /dev/null 2> /dev/null | tail -n 1); }
+          (cd "$project" && env PATH="$(agentPath "$RUNNER_TEMP")" bash -c 'python --version') | grep -x 'Python 3\.11\.[0-9]*'
+          (cd "$RUNNER_TEMP" && env PATH="$(agentPath "$project")" bash -c 'python3 --version') | grep -vx 'Python 3\.11\.[0-9]*'
 
       - name: Check the AI tools
         run: |

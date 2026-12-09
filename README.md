@@ -71,7 +71,8 @@ only a rerun of `./install.sh`. It checks:
   with a key git can use
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
-- the tools: delta, fzf, zoxide, gh and logfmtpp are on `PATH`, and run
+- the tools: delta, fzf, zoxide, mise, gh and logfmtpp are on `PATH`, and run;
+  zsh activates mise, and mise uses the shared settings
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions and have the shared skills, and the AI
   shortcuts are linked
@@ -80,7 +81,8 @@ only a rerun of `./install.sh`. It checks:
 - Ghostty: it uses the shared config, and where it's installed, it accepts it
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
-- PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
+- PowerShell: the profile loads without errors, has `~/.local/bin` and zoxide,
+  and activates mise
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
 `./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
@@ -263,11 +265,48 @@ Homebrew's own installer asks you to add to `~/.zprofile`:
   `fzf` or `zoxide` is already on `PATH`, such as from Homebrew, it uses that one.
 - It clones the two zsh plugins into Oh My Zsh's custom plugins folder.
 - `lib/github-release.sh` has the download code that the delta, fzf, zoxide,
-  logfmtpp and gh installers share.
+  mise, logfmtpp and gh installers share.
 - On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
   Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
   slows every new shell, and stops to ask about completion folders that other
   users can write to.
+
+## Toolchains
+
+[mise](https://mise.jdx.dev) gives each project the Node.js, Python or Ruby
+version it pins, so you and agents can build and test any repo without setting
+it up first. It reads `mise.toml` and `.tool-versions`, and the files other
+tools use: `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version` and
+`Gemfile`.
+
+```bash
+cd some-project
+mise install       # installs the versions it pins, if they're missing
+node --version     # the pinned version
+```
+
+- In zsh and PowerShell, the pinned versions come first on `PATH`, and follow
+  you as you `cd`. mise tells you when a project's versions aren't installed.
+- Agents don't run your shell's hooks, so they use mise's shims instead:
+  small commands, such as `node`, that run the version for the folder they're
+  run in. A shell that loads `~/.zshrc` without being interactive, such as the
+  one Claude Code saves for its agents, gets only the shims, first on `PATH`.
+  The shared agent instructions ask agents to run `mise install` in a project
+  that pins versions.
+- Where nothing is pinned, the usual versions run, such as Homebrew's.
+- To pin a version, run `mise use node@22` in a project, which writes its
+  `mise.toml`. `mise use --global` sets a default for this machine, in
+  `~/.config/mise/config.toml`.
+- mise asks before it uses a project's `mise.toml`, since one can run commands:
+  run `mise trust` in a project you trust. Until you do, mise's shims leave it
+  out. A new worktree is a new folder, so it needs its own `mise trust`.
+
+The installer downloads the latest mise release and links it from
+`~/.local/bin`, as it does for fzf. The shared settings are in
+`mise/dotfiles.toml`, which the installer links to
+`~/.config/mise/conf.d/dotfiles.toml`. Settings for one machine go in
+`~/.config/mise/config.toml`. Go isn't included: `go` itself downloads the
+newer version a project's `go.mod` asks for.
 
 ## Ghostty
 

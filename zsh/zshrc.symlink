@@ -84,6 +84,19 @@ if (( ${+commands[go]} )); then
   unset goBinPath
 fi
 
+# mise (mise/install.sh): in a project that pins a Node.js, Python or Ruby version, in mise.toml,
+# .tool-versions, .nvmrc, .python-version and the like, that version comes first on PATH, and
+# follows you as you cd. Shells that aren't interactive but load this file anyway, such as the
+# one Claude Code saves its agents' shell from, don't run mise's hooks, so they get mise's shims
+# instead: commands such as node that pick the version for the folder they run in.
+if (( ${+commands[mise]} )); then
+  if [[ -o interactive ]]; then
+    eval "$(mise activate zsh)"
+  else
+    eval "$(mise activate zsh --shims)"
+  fi
+fi
+
 # fzf (fzf/install.sh): Ctrl-R searches history, Ctrl-T inserts a file path, and Alt-C
 # changes to a directory. Key bindings need a terminal; in a shell without one, such as
 # `zsh -i -c` from a script, fzf's setup only prints errors. Releases before 0.48 lack
