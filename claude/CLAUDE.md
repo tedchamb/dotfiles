@@ -22,6 +22,9 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 - Never drive an interactive shell with Python's `pty.spawn`: Microsoft
   Defender quarantines that as a suspicious shell. Use `script` instead, such as
   `script -q /dev/null zsh -i` on macOS.
+- When a project pins tool versions, in `mise.toml`, `.tool-versions`, `.nvmrc`,
+  `.node-version`, `.python-version` or `.ruby-version`, run `mise install` in it
+  before building or testing, so those versions are the ones that run.
 
 ## Public repositories
 

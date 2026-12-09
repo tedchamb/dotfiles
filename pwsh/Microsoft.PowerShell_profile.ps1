@@ -81,6 +81,11 @@ if (Get-Command zoxide -CommandType Application -ErrorAction Ignore) {
     Invoke-Expression (& { (zoxide init powershell | Out-String) })
 }
 
+# mise (mise/install.sh): each project's pinned Node.js, Python or Ruby version, as in zsh.
+if (Get-Command mise -CommandType Application -ErrorAction Ignore) {
+    Invoke-Expression (& { (mise activate pwsh | Out-String) })
+}
+
 $cheatSheet = ""
 if ($env:CODESPACES -eq 'true') {
     # Start-Actions

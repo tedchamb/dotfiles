@@ -1,0 +1,21 @@
+# mise settings that every machine shares. mise/install.sh links this file to
+# ~/.config/mise/conf.d/dotfiles.toml. Settings for one machine, and the tools that
+# `mise use --global` sets, go in ~/.config/mise/config.toml.
+
+[settings]
+# Besides mise.toml and .tool-versions, read the version files that other tools use:
+# .nvmrc and .node-version, .python-version, and .ruby-version and Gemfile. Go is left
+# out: go itself downloads the newer version that a go.mod asks for.
+idiomatic_version_file_enable_tools = ["node", "python", "ruby"]
+# Leave package.json to the package managers.
+idiomatic_version_file_disable_files = ["node:package.json"]
+
+[settings.status]
+# Say when a project's version isn't installed, so you know to run `mise install`.
+missing_tools = "always"
+
+[settings.shims]
+# Agents and editors run tools through mise's shims. In a project with a mise.toml you
+# haven't trusted, such as a new clone or worktree, use the rest of the config instead of
+# failing. Run `mise trust` there to use the project's own.
+untrusted_config = "skip"

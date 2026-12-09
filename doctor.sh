@@ -59,9 +59,10 @@ envLocalValue() {
   cat <<'EOF'
 print -r -- "z=${+functions[z]}"
 print -r -- "localBin=${path[(Ie)$HOME/.local/bin]}"
+print -r -- "mise=${MISE_SHELL-}"
 print -r -- "promptMode=$POWERLEVEL9K_MODE"
 print -r -- "gonosumdb=$GONOSUMDB"
-for tool in delta fzf zoxide logfmtpp claude copilot gh; do print -r -- "tool.$tool=$(whence -p $tool)"; done
+for tool in delta fzf zoxide mise logfmtpp claude copilot gh; do print -r -- "tool.$tool=$(whence -p $tool)"; done
 EOF
   for name in $envLocalNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/zsh.out"
@@ -278,7 +279,7 @@ if [[ -n "$zshProbe" ]]; then
     problem "zsh doesn't add ~/.local/bin to PATH" "$reinstall"
   fi
   # gh comes from gh/install.sh on Linux, and from brew/Brewfile on macOS.
-  for tool in delta fzf zoxide gh; do
+  for tool in delta fzf zoxide mise gh; do
     toolPath=$(zshValue "tool.$tool")
     if [[ -z "$toolPath" ]]; then
       problem "$tool isn't on PATH in zsh" "$reinstall"
@@ -288,6 +289,14 @@ if [[ -n "$zshProbe" ]]; then
       ok "$tool: $toolPath ($version)"
     fi
   done
+  # mise/install.sh installs mise, and zsh/zshrc.symlink activates it.
+  if [[ -n "$(zshValue tool.mise)" ]]; then
+    if [[ -n "$(zshValue mise)" ]]; then
+      ok "zsh activates mise, so a project's pinned Node.js, Python and Ruby come first on PATH"
+    else
+      problem "zsh doesn't activate mise" "$reinstall"
+    fi
+  fi
   fzfPath=$(zshValue tool.fzf)
   if [[ -n "$fzfPath" ]] && ! "$fzfPath" --zsh < /dev/null > /dev/null 2>&1; then
     warn "fzf at $fzfPath is older than 0.48, so zsh skips its key bindings" "remove it, then $reinstall"
@@ -302,6 +311,15 @@ if [[ -n "$zshProbe" ]]; then
   else
     ok "logfmtpp: $logfmtppPath"
   fi
+fi
+# mise/install.sh links the shared mise settings into mise's global config.
+miseSettings="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/dotfiles.toml"
+if [[ "$miseSettings" -ef "$repo/mise/dotfiles.toml" ]]; then
+  ok "mise uses the shared settings, mise/dotfiles.toml"
+elif [[ -e "$miseSettings" || -L "$miseSettings" ]]; then
+  warn "mise uses $miseSettings instead of the shared mise/dotfiles.toml" "remove it, then $reinstall"
+else
+  warn "mise doesn't use the shared settings in mise/dotfiles.toml" "$reinstall"
 fi
 
 section "AI tools"
@@ -581,6 +599,7 @@ else
     cat <<'EOF'
 "gonosumdb=$env:GONOSUMDB"
 "z=$([int][bool](Get-Command z -ErrorAction Ignore))"
+"mise=$env:MISE_SHELL"
 "localBin=$([int](($env:PATH -split [IO.Path]::PathSeparator) -contains (Join-Path $HOME '.local/bin')))"
 "errors=$($Error.Count)"
 EOF
@@ -617,6 +636,13 @@ EOF
     ok "it has zoxide's z"
   else
     problem "it doesn't have zoxide's z" "$reinstall"
+  fi
+  if [[ -n "$(zshValue tool.mise)" ]]; then
+    if [[ -n "$(pwshValue mise)" ]]; then
+      ok "it activates mise"
+    else
+      problem "it doesn't activate mise" "$reinstall"
+    fi
   fi
 fi
 
