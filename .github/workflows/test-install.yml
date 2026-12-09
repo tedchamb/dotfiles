@@ -41,6 +41,11 @@ jobs:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Create an SSH key, which the installer sets up commit signing with
+        run: |
+          mkdir -p ~/.ssh
+          test -e ~/.ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
+
       - name: Run ./install.sh
         run: ./install.sh
       
@@ -99,6 +104,20 @@ jobs:
             script -qec "zsh -i '$RUNNER_TEMP/ctrl-r.zsh'" /dev/null < /dev/null > /dev/null
           fi
           grep -q fzf-history-widget "$RUNNER_TEMP/ctrl-r"
+
+      - name: Check commit signing
+        run: |
+          set -x
+          # the installer set up signing with the key, once across both runs
+          test "$(git config --global --includes gpg.format)" = ssh
+          test "$(git config --global --includes user.signingkey)" = "$HOME/.ssh/id_ed25519.pub"
+          test "$(wc -l < ~/.config/git/allowed_signers)" -eq 1
+          # a new commit is signed, and git verifies the signature
+          git init -q "$RUNNER_TEMP/signing-check"
+          cd "$RUNNER_TEMP/signing-check"
+          git commit -q --allow-empty -m signed
+          git verify-commit HEAD
+          git log --show-signature -1 | grep -q 'Good "git" signature'
 
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its

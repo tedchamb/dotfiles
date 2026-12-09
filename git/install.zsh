@@ -49,3 +49,37 @@ xdgGitignore="${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore"
 if [[ -s "$xdgGitignore" ]]; then
   echo "warning: git no longer reads $xdgGitignore; move any patterns you still need to $DOTFILESPATH/git/gitignore.symlink" >&2
 fi
+
+# Sign commits and tags with an SSH key, so GitHub shows them as Verified once the key is
+# added there as a signing key. These settings go in ~/.gitconfig, for this machine only:
+# a codespace signs commits with GitHub's own GPG setup, which a shared gpg.format would
+# break. To keep a machine from signing, set commit.gpgsign = false in its ~/.gitconfig.
+if [[ "${CODESPACES:-}" != true ]] \
+  && [[ -z "$(git config --file "$gitconfig" user.signingkey)" ]] \
+  && [[ -z "$(git config --file "$gitconfig" commit.gpgsign)" ]]; then
+  signingKey=
+  for key in "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ecdsa.pub" "$HOME/.ssh/id_rsa.pub"; do
+    if [[ -z "$signingKey" && -r "$key" ]]; then
+      signingKey=$key
+    fi
+  done
+  if [[ -z "$signingKey" ]]; then
+    echo "note: no SSH key in ~/.ssh, so commits aren't signed; create one with ssh-keygen -t ed25519, then rerun ./install.sh" >&2
+  else
+    # Lets git check these signatures itself, as in git log --show-signature.
+    allowedSigners="${XDG_CONFIG_HOME:-$HOME/.config}/git/allowed_signers"
+    git config --file "$gitconfig" gpg.format ssh
+    git config --file "$gitconfig" user.signingkey "$signingKey"
+    git config --file "$gitconfig" gpg.ssh.allowedSignersFile "$allowedSigners"
+    git config --file "$gitconfig" commit.gpgsign true
+    git config --file "$gitconfig" tag.gpgsign true
+    signerEmail=$(git config --global --includes user.email || true)
+    allowedSigner="${signerEmail:-*} namespaces=\"git\" $(cut -d ' ' -f 1,2 "$signingKey")"
+    mkdir -p "$(dirname "$allowedSigners")"
+    if ! grep -qxF "$allowedSigner" "$allowedSigners" 2>/dev/null; then
+      echo "$allowedSigner" >> "$allowedSigners"
+    fi
+    echo "Signing commits and tags with $signingKey. For GitHub to show them as Verified, add it there as a signing key:"
+    echo "  gh auth refresh -h github.com -s admin:ssh_signing_key && gh ssh-key add '$signingKey' --type signing"
+  fi
+fi
