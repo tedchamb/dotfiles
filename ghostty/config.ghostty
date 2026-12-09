@@ -1,0 +1,27 @@
+# Ghostty settings for every machine. ghostty/install.sh links this file to
+# ~/.config/ghostty/config.ghostty, where Ghostty reads it on macOS and Linux. Put one
+# machine's own settings, such as a theme or a font size, in
+# ~/.config/ghostty/local.ghostty instead: Ghostty reads that file after this one, so its
+# settings win. Run `ghostty +show-config --default --docs` to see every option.
+
+# When you ssh to a machine, copy Ghostty's terminfo there, or else tell it the terminal is
+# xterm-256color, so backspace, colors and full-screen programs work.
+shell-integration-features = ssh-env,ssh-terminfo
+
+# On a Mac, the left Option key is Alt, whatever the keyboard layout. Claude Code's Option
+# shortcuts need it, such as Option+P to pick a model, and so do the shell's Alt ones, such
+# as fzf's Alt-C. The right Option key still types characters such as é.
+macos-option-as-alt = left
+
+# On a Mac, bring back the windows, tabs and splits, in their folders, after Ghostty quits,
+# such as for an update.
+window-save-state = always
+
+# Show a desktop notification when a command that ran for 15 seconds or more finishes in a
+# tab or split you aren't looking at.
+notify-on-command-finish = unfocused
+notify-on-command-finish-action = bell,notify
+notify-on-command-finish-after = 15s
+
+# This machine's own settings, if it has any. The path is next to the link to this file.
+config-file = ?local.ghostty
