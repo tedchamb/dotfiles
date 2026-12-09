@@ -225,9 +225,15 @@ else
     problem "it doesn't have zoxide's z" "$reinstall"
   fi
   # Shells without a terminal, like this one, always print gitstatus and job control errors.
-  zshErrors=$(sed $'s/\x1b\\[[0-9;]*m//g' "$tempDir/zsh.err" | grep -vE '<sourcetrace>|^\+|^[[:space:]]*$|gitstatus|GITSTATUS_LOG_LEVEL|extra diagnostics on error|^[[:space:]]*exec zsh[[:space:]]*$|can.t change option: monitor')
+  # An error that doesn't name its file, as "file:line: message" does, is shown with the
+  # file zsh started loading last, as sourcetrace reports it.
+  zshErrors=$(sed $'s/\x1b\\[[0-9;]*m//g' "$tempDir/zsh.err" | awk '
+    / <sourcetrace>$/ { file = $0; sub(/^\+/, "", file); sub(/:[0-9]+> <sourcetrace>$/, "", file); next }
+    /^\+|^[[:space:]]*$|gitstatus|GITSTATUS_LOG_LEVEL|extra diagnostics on error|^[[:space:]]*exec zsh[[:space:]]*$|can.t change option: monitor/ { next }
+    /^[^ ]*:[0-9]+: / || file == "" { print "      " $0; next }
+    { printf "      %s (after zsh loaded %s)\n", $0, file }' | head -n 5)
   if [[ -n "$zshErrors" ]]; then
-    problem "it printed errors as it started, such as: $(printf '%s\n' "$zshErrors" | head -n 1)" "to see them all, run: zsh -i -c exit"
+    problem "it printed errors as it started:"$'\n'"$zshErrors" "to see them all, run: zsh -i -c exit"
   else
     ok "it starts without errors"
   fi
@@ -236,7 +242,7 @@ fi
 section "Tools"
 if [[ -n "$zshProbe" ]]; then
   if [[ "$(zshValue localBin)" -gt 0 ]]; then
-    ok "~/.local/bin is on PATH in zsh"
+    ok "zsh has ~/.local/bin on PATH"
   else
     problem "zsh doesn't add ~/.local/bin to PATH" "$reinstall"
   fi
@@ -338,7 +344,7 @@ EOF
     ok "it gets the variables in env.local"
   fi
   if [[ "$(pwshValue localBin)" == 1 ]]; then
-    ok "~/.local/bin is on PATH"
+    ok "it has ~/.local/bin on PATH"
   else
     problem "the profile doesn't add ~/.local/bin to PATH" "$reinstall"
   fi
