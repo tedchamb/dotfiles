@@ -46,9 +46,23 @@ jobs:
           mkdir -p ~/.ssh
           test -e ~/.ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
 
-      - name: Run ./install.sh
-        run: ./install.sh
-      
+      - name: Run bootstrap.sh, which runs ./install.sh
+        env:
+          # This checkout, which bootstrap.sh uses instead of cloning: as it is for a pull
+          # request's detached HEAD, and updated on main.
+          DOTFILES_DIR: ${{ github.workspace }}
+        run: |
+          set -o pipefail
+          ./bootstrap.sh < /dev/null | tee "$RUNNER_TEMP/bootstrap.out"
+          set -x
+          grep -xE "==> (Using $PWD as it is, on a detached HEAD|Updating $PWD)" "$RUNNER_TEMP/bootstrap.out"
+          # without a terminal, it says how to sign in later
+          grep -x '  claude auth login' "$RUNNER_TEMP/bootstrap.out"
+          # and on macOS, a new terminal's login shell finds Homebrew
+          if [[ "$(uname -s)" == Darwin ]]; then
+            env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -l -c 'command -v brew'
+          fi
+
       - name: Run ./install.sh again
         run: ./install.sh
 

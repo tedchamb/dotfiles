@@ -10,17 +10,30 @@ to add it.
 
 ## Setting up a new machine
 
-1. Clone this repo and run `./install.sh`. On a Mac, install
-   [Homebrew](https://brew.sh) first.
-2. Sign in to the tools that need it:
+On macOS, Linux or WSL, run:
 
-   ```bash
-   gh auth login
-   claude auth login
-   ```
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/tedchamb/dotfiles/main/bootstrap.sh)"
+```
 
-   GitHub Copilot CLI uses gh's sign-in, so it needs no step of its own.
-3. Run `dotfiles doctor` to check the rest.
+`bootstrap.sh`:
+
+1. on a Mac, installs [Homebrew](https://brew.sh) if it's missing, and with it
+   Apple's command-line tools, which include git
+2. clones this repo to `~/.dotfiles`, or updates the clone there if it's on
+   `main` with no changes
+3. runs `./install.sh`, which asks for your password where it needs `sudo`
+4. signs you in to gh and Claude Code, if you aren't. GitHub Copilot CLI uses
+   gh's sign-in, so it needs no step of its own. On Linux, the installer doesn't
+   install gh, so install it from [cli.github.com](https://cli.github.com) first.
+5. runs `dotfiles doctor`
+
+Then open a new terminal. You can run the command again, such as to update the
+machine. To clone somewhere else, set `DOTFILES_DIR`. A codespace doesn't need
+it: it clones the repo and runs `./install.sh` itself.
+
+To do the same by hand: clone this repo, run `./install.sh`, sign in with
+`gh auth login` and `claude auth login`, and run `dotfiles doctor`.
 
 ## Checking the setup
 
@@ -37,7 +50,8 @@ only a rerun of `./install.sh`. It checks:
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions, and the AI shortcuts are linked
-- Homebrew, on macOS: everything in `brew/Brewfile` is installed
+- Homebrew, on macOS: everything in `brew/Brewfile` is installed, and new
+  terminals have Homebrew on `PATH`
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
 - PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
@@ -152,7 +166,11 @@ On macOS, `./install.sh` installs the Homebrew packages in `brew/Brewfile` that
 are missing: everyday command-line tools, such as git, gh, Go and Node, and a
 few apps, such as Git Credential Manager. It doesn't upgrade the ones already
 installed; run `brew upgrade` for that. Without Homebrew it skips this step;
-install it from [brew.sh](https://brew.sh) first.
+install it from [brew.sh](https://brew.sh) first, or let `bootstrap.sh` do it.
+
+If a new terminal wouldn't find Homebrew, the installer adds the line that
+Homebrew's own installer asks you to add to `~/.zprofile`:
+`eval "$(/opt/homebrew/bin/brew shellenv)"`.
 
 ## Environment variables
 
