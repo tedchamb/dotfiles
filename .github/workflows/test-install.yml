@@ -27,7 +27,7 @@ jobs:
           shellcheck --version
           # The bash and sh scripts. The zsh files (zsh/zshrc.symlink, p10k/p10k.zsh.symlink)
           # are left out: ShellCheck doesn't support zsh.
-          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit git/wt | xargs -0 shellcheck --external-sources
+          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit git/wt git/push-guard | xargs -0 shellcheck --external-sources
 
   install:
     strategy:
@@ -297,6 +297,57 @@ jobs:
           git commit -q --allow-empty -m signed
           git verify-commit HEAD
           git log --show-signature -1 | grep -q 'Good "git" signature'
+
+      - name: Check the push guard
+        env:
+          # for gh, which the guard asks when GitHub limits requests that don't sign in
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_REPO: ${{ github.repository }}
+        run: |
+          set -x
+          git version
+          test "$(git config --global hook.dotfiles-push-guard.command)" -ef git/push-guard
+          test "$(git config --global --get-all hook.dotfiles-push-guard.event)" = pre-push
+          # The installer created the list with comments only
+          values="$HOME/.config/dotfiles/private-values"
+          test -z "$(grep -v -E '^[[:space:]]*(#|$)' "$values")"
+          cp "$values" "$RUNNER_TEMP/private-values.saved"
+          echo "ci-private-value.example" >> "$values"
+          # A repo whose origin is this repo on GitHub, which is public, and whose other remote
+          # isn't on GitHub; url.insteadOf sends their pushes to local repos instead
+          cd "$RUNNER_TEMP"
+          git init -q --bare guard-public.git
+          git init -q --bare guard-private.git
+          git init -q -b main guard-work
+          cd guard-work
+          git remote add origin "https://github.com/$PUBLIC_REPO"
+          git remote add private "https://github.com/$PUBLIC_REPO-does-not-exist"
+          git config "url.$RUNNER_TEMP/guard-public.git.insteadOf" "https://github.com/$PUBLIC_REPO"
+          git config "url.$RUNNER_TEMP/guard-private.git.insteadOf" "https://github.com/$PUBLIC_REPO-does-not-exist"
+          echo "host = CI-Private-Value.example" > config.txt
+          git add config.txt
+          git -c user.name=CI -c user.email=ci@example.invalid -c commit.gpgsign=false commit -q -m "Add config"
+          if git hook list pre-push 2> /dev/null | grep -qx dotfiles-push-guard; then
+            # It stops the push to the public repo, and says where the value is without printing it
+            if git push origin main 2> "$RUNNER_TEMP/guard.err"; then exit 1; fi
+          else
+            # git before 2.54 skips hooks set in git config, and the doctor warns; run the guard
+            # as git would
+            refs="refs/heads/main $(git rev-parse HEAD) refs/heads/main 0000000000000000000000000000000000000000"
+            if "$GITHUB_WORKSPACE/git/push-guard" origin "$RUNNER_TEMP/guard-public.git" <<< "$refs" 2> "$RUNNER_TEMP/guard.err"; then exit 1; fi
+            "$GITHUB_WORKSPACE/git/push-guard" private "$RUNNER_TEMP/guard-private.git" <<< "$refs"
+          fi
+          cat "$RUNNER_TEMP/guard.err"
+          grep -F "push-guard: not pushing to $PUBLIC_REPO, a public GitHub repository" "$RUNNER_TEMP/guard.err"
+          grep -F "config.txt:1: the value on line" "$RUNNER_TEMP/guard.err"
+          if grep -i ci-private-value "$RUNNER_TEMP/guard.err"; then exit 1; fi
+          if git hook list pre-push 2> /dev/null | grep -qx dotfiles-push-guard; then
+            # It lets the same commits go to a repo that isn't public, and to the public one when
+            # it's turned off for that push
+            git push private main
+            git -c hook.dotfiles-push-guard.enabled=false push origin main
+          fi
+          cp "$RUNNER_TEMP/private-values.saved" "$values"
 
       - name: Check Ghostty's config
         run: |

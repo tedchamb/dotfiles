@@ -83,3 +83,24 @@ if [[ "${CODESPACES:-}" != true ]] \
     echo "  gh auth refresh -h github.com -s admin:ssh_signing_key && gh ssh-key add '$signingKey' --type signing"
   fi
 fi
+
+# The push guard, git/push-guard: before each push, git runs it to stop a push to a public GitHub
+# repository when the commits have values from ~/.config/dotfiles/private-values. It's set up here
+# in ~/.gitconfig, since the path to this repo differs between machines. git runs hooks set in
+# git config from version 2.54; older versions skip it, and the doctor says so.
+git config --file "$gitconfig" hook.dotfiles-push-guard.command "$DOTFILESPATH/git/push-guard"
+git config --file "$gitconfig" --replace-all hook.dotfiles-push-guard.event pre-push
+privateValues="$HOME/.config/dotfiles/private-values"
+if [[ ! -e "$privateValues" && ! -L "$privateValues" ]]; then
+  mkdir -p "$(dirname "$privateValues")"
+  (
+    umask 077
+    cat > "$privateValues" << 'VALUES'
+# Values for this machine that must never be pushed to a public GitHub repository, one per
+# line: work email addresses, cloud subscription and tenant IDs, internal hostnames, internal
+# repository names. The push guard, git/push-guard in the dotfiles repo, looks for each one,
+# ignoring case, in the commits being pushed: the lines they add, the names of their files,
+# and their messages. Lines that start with # are comments.
+VALUES
+  )
+fi

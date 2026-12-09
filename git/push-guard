@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# The push guard. git/install.zsh has git run it before each push, as a hook set in ~/.gitconfig.
+# It stops a push to a public repository on github.com when the commits being pushed have any of
+# the values listed in ~/.config/dotfiles/private-values, such as work email addresses, tenant IDs
+# and internal hostnames: in the lines they add, the names of their files, or their messages,
+# ignoring case. It doesn't check who wrote them: your commit email is up to your git config. It
+# never prints the values themselves.
+#
+# To push anyway, when the values are fine to publish:
+#   git -c hook.dotfiles-push-guard.enabled=false push ...
+
+set -o pipefail
+
+privateValues="$HOME/.config/dotfiles/private-values"
+skipThis="git -c hook.dotfiles-push-guard.enabled=false push"
+
+# Prints owner/repo when a remote URL is for a repository on github.com, including through an
+# SSH host alias, such as one in ~/.ssh/config for a second GitHub account.
+githubRepo() {
+  local url=$1 host path
+  case "$url" in
+    https://* | http://* | ssh://* | git+ssh://* | ssh+git://*)
+      url=${url#*://}
+      host=${url%%/*}
+      path=${url#*/}
+      ;;
+    *://*) return 1 ;;
+    *:*)
+      # scp-like, as in git@github.com:owner/repo.git; a path with a / before its first : is a
+      # local path
+      if [[ "${url%%:*}" == */* ]]; then return 1; fi
+      host=${url%%:*}
+      path=${url#*:}
+      ;;
+    *) return 1 ;;
+  esac
+  host=${host##*@}
+  host=$(printf '%s' "${host%%:*}" | tr '[:upper:]' '[:lower:]')
+  case "$host" in
+    github.com | www.github.com | ssh.github.com) ;;
+    *)
+      if [[ "$url" == http* ]]; then return 1; fi
+      host=$(ssh -G "$host" 2> /dev/null < /dev/null | awk '$1 == "hostname" { print tolower($2); exit }')
+      if [[ "$host" != github.com && "$host" != ssh.github.com ]]; then return 1; fi
+      ;;
+  esac
+  path=${path#/}
+  path=${path%/}
+  path=${path%.git}
+  if [[ ! "$path" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then return 1; fi
+  printf '%s\n' "$path"
+}
+
+# Prints public, private, internal or unknown. Asks GitHub without signing in first, which
+# answers only for public repositories, then through gh.
+visibility() {
+  local code answer
+  code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 10 "https://api.github.com/repos/$1" 2> /dev/null)
+  case "$code" in
+    200) echo public && return ;;
+    # Not public: private, internal, or not on GitHub yet
+    404) echo private && return ;;
+  esac
+  if answer=$(gh api "repos/$1" --jq .visibility 2> /dev/null < /dev/null) && [[ -n "$answer" ]]; then
+    echo "$answer"
+  else
+    echo unknown
+  fi
+}
+
+# Prints "commit<tab>where<tab>line of the list" for each value it finds in the commits that
+# git log lists for its arguments.
+scan() {
+  git -c core.quotePath=false -c log.showRoot=true -c log.showSignature=false \
+    log --no-color --no-ext-diff -p -U0 --src-prefix=a/ --dst-prefix=b/ \
+    --format=$'\x01%h%n%B\x02' "$@" |
+    awk -v valuesFile="$privateValues" '
+      BEGIN {
+        while ((getline line < valuesFile) > 0) {
+          lineNumber++
+          sub(/\r$/, "", line)
+          gsub(/^[ \t]+|[ \t]+$/, "", line)
+          if (line == "" || substr(line, 1, 1) == "#") continue
+          count++
+          value[count] = tolower(line)
+          valueLine[count] = lineNumber
+        }
+      }
+      function check(text, where,   i, lower) {
+        lower = tolower(text)
+        for (i = 1; i <= count; i++) {
+          if (index(lower, value[i]) && !((commit, where, i) in seen)) {
+            seen[commit, where, i] = 1
+            print commit "\t" where "\t" valueLine[i]
+          }
+        }
+      }
+      substr($0, 1, 1) == "\001" { commit = substr($0, 2); state = "message"; inHunk = 0; next }
+      state == "message" {
+        text = $0
+        if (substr(text, length(text), 1) == "\002") { text = substr(text, 1, length(text) - 1); state = "diff" }
+        check(text, "its message")
+        next
+      }
+      /^diff --git / { inHunk = 0; next }
+      !inHunk && /^\+\+\+ / {
+        file = substr($0, 5)
+        sub(/^b\//, "", file)
+        if (file != "/dev/null") check(file, file " (its name)")
+        next
+      }
+      /^@@ / {
+        inHunk = 1
+        split($0, parts, " ")
+        newLine = substr(parts[3], 2)
+        sub(/,.*/, "", newLine)
+        newLine += 0
+        next
+      }
+      inHunk && /^\+/ { check(substr($0, 2), file ":" newLine); newLine++ }
+    '
+}
+
+main() {
+  local remote=${1-} url=${2-} refs repo configuredUrl
+  local -a revs=() excludes=()
+  refs=$(cat)
+  if ! grep -q -v -E '^[[:space:]]*(#|$)' "$privateValues" 2> /dev/null; then return 0; fi
+
+  # git passes the URL after any url.<base>.insteadOf rewrite; the remote's own URL says where
+  # the push is meant to go.
+  if [[ -n "$remote" ]]; then
+    configuredUrl=$(git config --get "remote.$remote.pushurl" 2> /dev/null || git config --get "remote.$remote.url" 2> /dev/null)
+  fi
+  repo=$(githubRepo "$configuredUrl") || repo=$(githubRepo "$url") || return 0
+
+  # The commits being pushed that the remote doesn't have yet
+  local localSha remoteSha commit
+  while read -r _ localSha _ remoteSha; do
+    if [[ -z "$localSha" || "$localSha" =~ ^0+$ ]]; then continue; fi
+    commit=$(git rev-parse -q --verify "$localSha^{commit}") || continue
+    revs+=("$commit")
+    if [[ -n "$remoteSha" && ! "$remoteSha" =~ ^0+$ ]] && git cat-file -e "$remoteSha^{commit}" 2> /dev/null; then
+      excludes+=("$remoteSha")
+    fi
+  done <<< "$refs"
+  if [[ "${#revs[@]}" == 0 ]]; then return 0; fi
+  if [[ -n "$configuredUrl" ]]; then excludes+=("--remotes=$remote"); fi
+
+  local found
+  if ! found=$(scan "${revs[@]}" --not ${excludes[@]+"${excludes[@]}"}); then
+    echo "push-guard: couldn't check the commits for values from ~/.config/dotfiles/private-values, so not pushing to $repo. To push anyway: $skipThis" >&2
+    return 1
+  fi
+  if [[ -z "$found" ]]; then return 0; fi
+
+  local repoVisibility
+  repoVisibility=$(visibility "$repo")
+  if [[ "$repoVisibility" == private || "$repoVisibility" == internal ]]; then return 0; fi
+
+  # Commits that another public repository on GitHub already has, such as the upstream of a
+  # fork, are already published.
+  local other otherRepo addedExcludes='' foundAgain
+  for other in $(git remote); do
+    if [[ "$other" == "$remote" ]]; then continue; fi
+    otherRepo=$(githubRepo "$(git config --get "remote.$other.url")") || continue
+    if [[ "$(visibility "$otherRepo")" == public ]]; then
+      excludes+=("--remotes=$other")
+      addedExcludes=1
+    fi
+  done
+  if [[ -n "$addedExcludes" ]]; then
+    if foundAgain=$(scan "${revs[@]}" --not "${excludes[@]}"); then
+      if [[ -z "$foundAgain" ]]; then return 0; fi
+      found=$foundAgain
+    fi
+  fi
+
+  if [[ "$repoVisibility" == public ]]; then
+    echo "push-guard: not pushing to $repo, a public GitHub repository, since these commits have values from ~/.config/dotfiles/private-values:" >&2
+  else
+    echo "push-guard: not pushing to $repo, since GitHub didn't say whether it's public, and these commits have values from ~/.config/dotfiles/private-values:" >&2
+  fi
+  printf '%s\n' "$found" | head -n 20 | awk -F '\t' '{ printf "  %s %s: the value on line %s of the list\n", $1, $2, $3 }' >&2
+  local total
+  total=$(printf '%s\n' "$found" | grep -c .)
+  if [[ "$total" -gt 20 ]]; then echo "  and $((total - 20)) more" >&2; fi
+  echo "Take the values out of these commits, then push again. If they're fine to publish, push with: $skipThis" >&2
+  return 1
+}
+
+main "$@"
