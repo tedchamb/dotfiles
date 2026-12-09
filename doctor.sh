@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+
+# Checks this machine's dotfiles setup, and says how to fix what's wrong. Run it as
+# `dotfiles doctor` in zsh or PowerShell, or as ./doctor.sh. It changes nothing, and
+# exits with an error if it finds a problem; warnings alone don't fail it.
+
+set -u
+
+if [[ $# -gt 0 ]]; then
+  sed -n '3,5p' "$0" | sed -E 's/^# ?//'
+  if [[ "$1" == -h || "$1" == --help ]]; then exit 0; fi
+  exit 2
+fi
+
+repo=$(cd "$(dirname "$0")" && pwd -P)
+tempDir=$(mktemp -d)
+trap 'rm -rf "$tempDir"' EXIT
+reinstall="run: cd '$repo' && ./install.sh"
+
+if [[ -t 1 ]]; then
+  green=$'\e[32m' yellow=$'\e[33m' red=$'\e[31m' bold=$'\e[1m' reset=$'\e[0m'
+else
+  green='' yellow='' red='' bold='' reset=''
+fi
+problems=0
+warnings=0
+
+section() { printf '\n%s%s%s\n' "$bold" "$1" "$reset"; }
+ok() { printf '  %s✓%s %s\n' "$green" "$reset" "$1"; }
+# warn and problem take a message, and optionally how to fix it.
+warn() {
+  warnings=$((warnings + 1))
+  printf '  %s!%s %s\n' "$yellow" "$reset" "$1"
+  if [[ -n "${2:-}" ]]; then printf '    → %s\n' "$2"; fi
+}
+problem() {
+  problems=$((problems + 1))
+  printf '  %s✗%s %s\n' "$red" "$reset" "$1"
+  if [[ -n "${2:-}" ]]; then printf '    → %s\n' "$2"; fi
+}
+plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %ss' "$1" "$2"; fi; }
+
+# Variables this machine sets in env.local; the zsh and PowerShell checks compare them.
+envLocal="$HOME/.config/dotfiles/env.local"
+envLocalNames=''
+if [[ -r "$envLocal" ]]; then
+  envLocalNames=$(sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
+fi
+# The value env.local gives a variable, without quotes, as the PowerShell profile reads it.
+envLocalValue() {
+  sed -nE "s/^[[:space:]]*export[[:space:]]+$1=(.*)\$/\\1/p" "$envLocal" | tail -n 1 |
+    sed -E "s/[[:space:]]+\$//; s/^'(.*)'\$/\\1/; s/^\"(.*)\"\$/\\1/"
+}
+
+# Start a new interactive zsh, as a new terminal tab does, and have it report what it loaded.
+# It writes the report to a file: Oh My Zsh prints window titles to stdout before each command.
+{
+  echo '{'
+  cat <<'EOF'
+print -r -- "z=${+functions[z]}"
+print -r -- "localBin=${path[(Ie)$HOME/.local/bin]}"
+print -r -- "promptMode=$POWERLEVEL9K_MODE"
+print -r -- "gonosumdb=$GONOSUMDB"
+for tool in delta fzf zoxide logfmtpp; do print -r -- "tool.$tool=$(whence -p $tool)"; done
+EOF
+  for name in $envLocalNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
+  printf '} > %q\n' "$tempDir/zsh.out"
+} > "$tempDir/probe.zsh"
+zshProbe=''
+if command -v zsh > /dev/null; then
+  (cd "$HOME" && DISABLE_AUTO_UPDATE=true POWERLEVEL9K_DISABLE_GITSTATUS=true \
+    zsh -i -o sourcetrace "$tempDir/probe.zsh" < /dev/null > /dev/null 2> "$tempDir/zsh.err")
+  zshProbe=$(cat "$tempDir/zsh.out" 2> /dev/null)
+fi
+zshValue() { printf '%s\n' "$zshProbe" | sed -n "s/^$1=//p" | tail -n 1; }
+sourced() { grep -c "$1:1> <sourcetrace>" "$tempDir/zsh.err"; }
+
+section "Repo: $repo"
+branch=$(git -C "$repo" symbolic-ref -q --short HEAD)
+if [[ -n "$branch" && "$branch" != main ]]; then
+  warn "on branch $branch, not main" "run: git -C '$repo' switch main"
+elif [[ -n "$branch" ]]; then
+  behind=$(git -C "$repo" rev-list --count HEAD..origin/main 2> /dev/null || echo 0)
+  if [[ "$behind" -gt 0 ]]; then
+    warn "on main, $(plural "$behind" commit) behind origin/main as of the last fetch" "run: git -C '$repo' pull && '$repo/install.sh'"
+  else
+    ok "on main, up to date with origin/main as of the last fetch"
+  fi
+fi
+changes=$(git -C "$repo" status --porcelain | wc -l | tr -d ' ')
+if [[ "$changes" -gt 0 ]]; then
+  warn "$(plural "$changes" "uncommitted change")" "see: git -C '$repo' status"
+else
+  ok "no uncommitted changes"
+fi
+# install.sh adds this line once per checkout it runs from; the last one is in effect.
+profileRepo=$(sed -n 's/^export DOTFILESPATH=//p' "$HOME/.profile" 2> /dev/null | tail -n 1)
+if [[ "$profileRepo" == "$repo" ]]; then
+  ok "set as DOTFILESPATH in ~/.profile"
+elif [[ -n "$profileRepo" ]]; then
+  # Every other check would compare this machine to the wrong checkout.
+  problem "this machine is set up from $profileRepo, not from this checkout" "run: '$profileRepo/doctor.sh'"
+  printf '\n%s\n' "$(plural "$problems" problem), $(plural "$warnings" warning)"
+  exit 1
+else
+  problem "not set as DOTFILESPATH in ~/.profile" "$reinstall"
+fi
+
+section "Git"
+# Read settings as git does outside any repo: system, then ~/.gitconfig and what it includes.
+git init -q "$tempDir/no-repo"
+gitConfig() { git -C "$tempDir/no-repo" config "$@"; }
+sharedGitconfig="$repo/git/gitconfig.symlink"
+if [[ -L "$HOME/.gitconfig" ]]; then
+  problem "Your ~/.gitconfig is a symlink, so tools that run git config --global change this repo" "$reinstall"
+elif [[ ! -f "$HOME/.gitconfig" ]]; then
+  problem "No ~/.gitconfig" "$reinstall"
+else
+  includes=$(git config --file "$HOME/.gitconfig" --get-all include.path | grep -cxF "$sharedGitconfig")
+  if [[ "$includes" == 1 ]]; then
+    ok "Your ~/.gitconfig includes git/gitconfig.symlink"
+  elif [[ "$includes" == 0 ]]; then
+    problem "Your ~/.gitconfig doesn't include git/gitconfig.symlink" "$reinstall"
+  else
+    warn "Your ~/.gitconfig includes git/gitconfig.symlink $includes times" "remove the extra [include] sections from ~/.gitconfig"
+  fi
+fi
+if [[ -n "$(git -C "$repo" status --porcelain -- git/gitconfig.symlink)" ]]; then
+  warn "git/gitconfig.symlink has uncommitted changes, maybe written by a tool" "move settings for this machine to ~/.gitconfig, then run: git -C '$repo' checkout -- git/gitconfig.symlink"
+fi
+if [[ "$(gitConfig push.autoSetupRemote)" == true ]]; then
+  ok "the shared defaults are in effect"
+else
+  problem "the shared defaults aren't in effect" "$reinstall"
+fi
+touch "$tempDir/no-repo/.DS_Store"
+if git -C "$tempDir/no-repo" check-ignore -q .DS_Store; then
+  ok "the global ignore patterns (git/gitignore.symlink) are in effect"
+else
+  problem "git doesn't ignore .DS_Store, so the global ignore patterns aren't in effect" "$reinstall"
+fi
+xdgIgnore="${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore"
+if [[ -s "$xdgIgnore" ]]; then
+  warn "git doesn't read $xdgIgnore, because core.excludesfile points to ~/.gitignore" "move its patterns to git/gitignore.symlink, then delete it"
+fi
+if [[ -n "${GIT_PAGER:-}" ]]; then
+  warn "GIT_PAGER is set to '$GIT_PAGER', so git doesn't page through delta" "unset GIT_PAGER"
+elif [[ "$(gitConfig core.pager)" == *delta* ]]; then
+  ok "git pages diffs through delta"
+else
+  warn "core.pager is set to '$(gitConfig core.pager)' instead of delta" "remove core.pager from ~/.gitconfig"
+fi
+# Credential helpers from every scope, in order. An empty value clears the ones before it.
+helpers=$(gitConfig --get-all credential.helper | awk 'NF == 0 { list = ""; next } { list = list $0 "\n" } END { printf "%s", list }')
+gcm=$(command -v git-credential-manager || true)
+if [[ -z "$gcm" && -x /usr/local/share/gcm-core/git-credential-manager ]]; then
+  gcm=/usr/local/share/gcm-core/git-credential-manager
+fi
+if [[ -n "$gcm" && "$helpers" != *manager* ]]; then
+  warn "Git Credential Manager is installed, but git uses ${helpers:-no credential helper}" "run: git config --global credential.helper '' && git config --global --add credential.helper '$gcm'"
+elif [[ -z "$helpers" ]]; then
+  warn "git has no credential helper, so it asks for passwords"
+else
+  ok "credential helper: $(printf '%s\n' "$helpers" | tail -n 1)"
+fi
+
+section "zsh"
+case "$(uname -s)" in
+  Darwin) loginShell=$(dscl . -read "/Users/${USER:-$(id -un)}" UserShell 2> /dev/null | awk '{ print $2 }') ;;
+  *) loginShell=$(getent passwd "${USER:-$(id -un)}" 2> /dev/null | cut -d: -f7) ;;
+esac
+loginShell=${loginShell:-${SHELL:-}}
+if [[ "$loginShell" == */zsh ]]; then
+  ok "zsh is your login shell"
+else
+  warn "Your login shell is ${loginShell:-unknown}, not zsh" "run: chsh -s \"\$(command -v zsh)\""
+fi
+if [[ -L "$HOME/.zshrc" ]]; then
+  problem "Your ~/.zshrc is a symlink, so installers that add to it change this repo" "$reinstall"
+else
+  zshrcLoads=$(grep -cxF "source '$repo/zsh/zshrc.symlink'" "$HOME/.zshrc" 2> /dev/null)
+  if [[ "$zshrcLoads" == 1 ]]; then
+    ok "Your ~/.zshrc sources zsh/zshrc.symlink"
+  elif [[ "${zshrcLoads:-0}" == 0 ]]; then
+    problem "Your ~/.zshrc doesn't source zsh/zshrc.symlink" "$reinstall"
+  else
+    warn "Your ~/.zshrc sources zsh/zshrc.symlink $zshrcLoads times" "remove the extra source lines from ~/.zshrc"
+  fi
+fi
+if [[ -n "$(git -C "$repo" status --porcelain -- zsh/zshrc.symlink)" ]]; then
+  warn "zsh/zshrc.symlink has uncommitted changes, maybe written by an installer" "move settings for this machine to ~/.zshrc, then run: git -C '$repo' checkout -- zsh/zshrc.symlink"
+fi
+if [[ "$(readlink "$HOME/.p10k.zsh")" == "$repo/p10k/p10k.zsh.symlink" ]]; then
+  ok "Your ~/.p10k.zsh links to p10k/p10k.zsh.symlink"
+else
+  problem "Your ~/.p10k.zsh doesn't link to p10k/p10k.zsh.symlink" "$reinstall"
+fi
+if [[ -z "$zshProbe" ]]; then
+  problem "a new zsh didn't start, or isn't installed" "$reinstall"
+else
+  ohMyZshLoads=$(sourced /oh-my-zsh.sh)
+  if [[ "$ohMyZshLoads" == 1 ]]; then
+    ok "a new zsh loads Oh My Zsh once"
+  else
+    problem "a new zsh loads Oh My Zsh $ohMyZshLoads times" "$reinstall"
+  fi
+  if [[ "$(zshValue promptMode)" == powerline ]]; then
+    ok "it loads the prompt settings"
+  else
+    problem "it doesn't load the prompt settings from ~/.p10k.zsh" "$reinstall"
+  fi
+  for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+    loads=$(sourced "/$plugin.zsh")
+    if [[ "$loads" == 1 ]]; then
+      ok "it loads $plugin"
+    elif [[ "$loads" == 0 ]]; then
+      problem "it doesn't load $plugin" "$reinstall"
+    else
+      problem "it loads $plugin $loads times" "$reinstall"
+    fi
+  done
+  if [[ "$(zshValue z)" == 1 ]]; then
+    ok "it has zoxide's z"
+  else
+    problem "it doesn't have zoxide's z" "$reinstall"
+  fi
+  # Shells without a terminal, like this one, always print gitstatus and job control errors.
+  # An error that doesn't name its file, as "file:line: message" does, is shown with the
+  # file zsh started loading last, as sourcetrace reports it.
+  zshErrors=$(sed $'s/\x1b\\[[0-9;]*m//g' "$tempDir/zsh.err" | awk '
+    / <sourcetrace>$/ { file = $0; sub(/^\+/, "", file); sub(/:[0-9]+> <sourcetrace>$/, "", file); next }
+    /^\+|^[[:space:]]*$|gitstatus|GITSTATUS_LOG_LEVEL|extra diagnostics on error|^[[:space:]]*exec zsh[[:space:]]*$|can.t change option: monitor/ { next }
+    /^[^ ]*:[0-9]+: / || file == "" { print "      " $0; next }
+    { printf "      %s (after zsh loaded %s)\n", $0, file }' | head -n 5)
+  if [[ -n "$zshErrors" ]]; then
+    problem "it printed errors as it started:"$'\n'"$zshErrors" "to see them all, run: zsh -i -c exit"
+  else
+    ok "it starts without errors"
+  fi
+fi
+
+section "Tools"
+if [[ -n "$zshProbe" ]]; then
+  if [[ "$(zshValue localBin)" -gt 0 ]]; then
+    ok "zsh has ~/.local/bin on PATH"
+  else
+    problem "zsh doesn't add ~/.local/bin to PATH" "$reinstall"
+  fi
+  for tool in delta fzf zoxide; do
+    toolPath=$(zshValue "tool.$tool")
+    if [[ -z "$toolPath" ]]; then
+      problem "$tool isn't on PATH in zsh" "$reinstall"
+    elif ! version=$("$toolPath" --version < /dev/null 2> /dev/null | head -n 1) || [[ -z "$version" ]]; then
+      problem "$tool at $toolPath doesn't run" "$reinstall"
+    else
+      ok "$tool: $toolPath ($version)"
+    fi
+  done
+  fzfPath=$(zshValue tool.fzf)
+  if [[ -n "$fzfPath" ]] && ! "$fzfPath" --zsh < /dev/null > /dev/null 2>&1; then
+    warn "fzf at $fzfPath is older than 0.48, so zsh skips its key bindings" "remove it, then $reinstall"
+  fi
+  logfmtppPath=$(zshValue tool.logfmtpp)
+  if [[ -z "$logfmtppPath" ]]; then
+    warn "logfmtpp isn't on PATH in zsh; on macOS, the installer needs Go to build it" "install Go, then $reinstall"
+  elif [[ "$(printf 'msg=doctor\n' | "$logfmtppPath" 2> /dev/null)" != *doctor* ]]; then
+    problem "logfmtpp at $logfmtppPath doesn't run" "$reinstall"
+  else
+    ok "logfmtpp: $logfmtppPath"
+  fi
+fi
+
+section "Environment variables"
+envLine="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
+envLoads=$(grep -cxF "$envLine" "$HOME/.profile" 2> /dev/null)
+if [[ "$envLoads" == 1 ]]; then
+  ok "Your ~/.profile sources env/env.sh"
+elif [[ "${envLoads:-0}" == 0 ]]; then
+  problem "Your ~/.profile doesn't source env/env.sh" "$reinstall"
+else
+  warn "Your ~/.profile sources env/env.sh $envLoads times" "remove the extra lines from ~/.profile"
+fi
+if [[ ! -f "$envLocal" ]]; then
+  problem "No ~/.config/dotfiles/env.local for this machine's variables" "$reinstall"
+else
+  ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
+fi
+if [[ -n "$zshProbe" ]]; then
+  if [[ -n "$(zshValue gonosumdb)" ]]; then
+    ok "zsh gets the variables in env/env.sh"
+  else
+    problem "zsh doesn't get the variables in env/env.sh" "$reinstall"
+  fi
+  missing=''
+  for name in $envLocalNames; do
+    if [[ "$(zshValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
+  done
+  if [[ -n "$missing" ]]; then
+    problem "zsh doesn't get these variables from env.local:$missing" "use plain export NAME=value lines in env.local"
+  elif [[ -n "$envLocalNames" ]]; then
+    ok "zsh gets the variables in env.local"
+  fi
+fi
+
+section "PowerShell"
+if ! command -v pwsh > /dev/null; then
+  ok "not installed, so nothing to check"
+else
+  profileLink="$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1"
+  if [[ "$(readlink "$profileLink")" == "$repo/pwsh/Microsoft.PowerShell_profile.ps1" ]]; then
+    ok "the profile links to pwsh/Microsoft.PowerShell_profile.ps1"
+  else
+    problem "$profileLink doesn't link to pwsh/Microsoft.PowerShell_profile.ps1" "$reinstall"
+  fi
+  {
+    cat <<'EOF'
+"gonosumdb=$env:GONOSUMDB"
+"z=$([int][bool](Get-Command z -ErrorAction Ignore))"
+"localBin=$([int](($env:PATH -split [IO.Path]::PathSeparator) -contains (Join-Path $HOME '.local/bin')))"
+"errors=$($Error.Count)"
+EOF
+    for name in $envLocalNames; do printf "\"env.%s=\$env:%s\"\n" "$name" "$name"; done
+  } > "$tempDir/probe.ps1"
+  pwshProbe=$(cd "$HOME" && pwsh -NoLogo -NonInteractive -File "$tempDir/probe.ps1" < /dev/null 2> /dev/null)
+  pwshValue() { printf '%s\n' "$pwshProbe" | sed -n "s/^$1=//p" | tail -n 1; }
+  pwshErrors=$(pwshValue errors)
+  if [[ "${pwshErrors:-x}" == 0 ]]; then
+    ok "the profile loads without errors"
+  else
+    problem "the profile reported $(plural "${pwshErrors:-unknown}" error) as it loaded" "to see them, run in pwsh: \$Error"
+  fi
+  if [[ -n "$(pwshValue gonosumdb)" ]]; then
+    ok "it gets the variables in env/env.sh"
+  else
+    problem "it doesn't get the variables in env/env.sh" "$reinstall"
+  fi
+  missing=''
+  for name in $envLocalNames; do
+    if [[ "$(pwshValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
+  done
+  if [[ -n "$missing" ]]; then
+    problem "it doesn't get these variables from env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
+  elif [[ -n "$envLocalNames" ]]; then
+    ok "it gets the variables in env.local"
+  fi
+  if [[ "$(pwshValue localBin)" == 1 ]]; then
+    ok "it has ~/.local/bin on PATH"
+  else
+    problem "the profile doesn't add ~/.local/bin to PATH" "$reinstall"
+  fi
+  if [[ "$(pwshValue z)" == 1 ]]; then
+    ok "it has zoxide's z"
+  else
+    problem "it doesn't have zoxide's z" "$reinstall"
+  fi
+fi
+
+printf '\n'
+if [[ "$problems" == 0 && "$warnings" == 0 ]]; then
+  printf '%sEverything looks good.%s\n' "$green" "$reset"
+else
+  printf '%s, %s\n' "$(plural "$problems" problem)" "$(plural "$warnings" warning)"
+fi
+if [[ "$problems" -gt 0 ]]; then
+  exit 1
+fi

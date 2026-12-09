@@ -51,6 +51,19 @@ for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
   fi
 done
 
+# Debian and Ubuntu's /etc/zsh/zshrc runs compinit, and Oh My Zsh runs it again. Skip the
+# first, as that file allows: it slows every new shell, and if any completion folder is
+# writable by other users, it stops to ask whether to load it, and a shell without a
+# terminal can't answer, so it prints errors.
+skipGlobalCompinit='skip_global_compinit=1'
+if grep -q skip_global_compinit /etc/zsh/zshrc 2>/dev/null && ! grep -qxF "$skipGlobalCompinit" ~/.zshenv 2>/dev/null; then
+  if [[ -s ~/.zshenv && -n "$(tail -c 1 ~/.zshenv)" ]]; then
+    echo >> ~/.zshenv  # the last line has no newline
+  fi
+  echo "# Oh My Zsh runs compinit; don't also run it in /etc/zsh/zshrc (zsh/install.sh)" >> ~/.zshenv
+  echo "$skipGlobalCompinit" >> ~/.zshenv
+fi
+
 if [[ "$(uname -s)" == "Linux" ]]
 then
   # iTerm2 Shell Integration, for connecting from iTerm2

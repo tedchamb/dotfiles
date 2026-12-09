@@ -55,28 +55,35 @@ jobs:
       - name: Run ./install.sh again
         run: ./install.sh
 
-      - name: Check git setup
+      - name: Run the doctor
         run: |
-          set -x
-          # ~/.gitconfig is a real file that includes the shared settings once
-          test -f ~/.gitconfig
-          test ! -L ~/.gitconfig
-          test "$(git config --file ~/.gitconfig --get-all include.path | grep -cxF "$(pwd -P)/git/gitconfig.symlink")" = 1
-          # the global ignore file is in effect
-          git init -q "$RUNNER_TEMP/ignore-check"
-          touch "$RUNNER_TEMP/ignore-check/.DS_Store"
-          git -C "$RUNNER_TEMP/ignore-check" check-ignore -q .DS_Store
+          # The doctor checks that zsh and PowerShell both get the variables in env.local.
+          echo "export DOTFILES_CI_CHECK='from env.local'" >> ~/.config/dotfiles/env.local
+          ./doctor.sh
 
-      - name: Check git defaults and delta
+      - name: Check the dotfiles command
+        env:
+          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
         run: |
           set -x
-          # the shared defaults are in effect, and git pages through delta
-          test "$(git config push.autoSetupRemote)" = true
-          test "$(git config merge.conflictStyle)" = zdiff3
-          git var GIT_PAGER | grep -q 'exec delta'
-          # delta is linked from ~/.local/bin and runs
-          test "$(readlink ~/.local/bin/delta)" = "$(pwd -P)/delta/bin/delta"
-          ~/.local/bin/delta --version
+          # `dotfiles doctor` runs the doctor in zsh and PowerShell
+          zsh -i -c 'dotfiles doctor' > /dev/null
+          pwsh -NoLogo -Command 'dotfiles doctor > $null; exit $LASTEXITCODE'
+          # and `dotfiles` goes to this repo
+          test "$(cd / && zsh -i -c 'dotfiles && pwd -P' 2> /dev/null | tail -1)" = "$(pwd -P)"
+          test "$(cd / && pwsh -NoLogo -Command 'dotfiles; (Get-Location).Path')" = "$(pwd -P)"
+
+      - name: Check the links in ~/.local/bin
+        run: |
+          set -x
+          # the installers link each tool from ~/.local/bin, without sudo
+          for tool in logfmtpp delta fzf zoxide; do
+            test "$(readlink ~/.local/bin/$tool)" = "$(pwd -P)/$tool/bin/$tool"
+          done
+
+      - name: Check delta as git's pager
+        run: |
+          set -x
           # git's pager command uses delta when it's on PATH, and less without it
           cd "$RUNNER_TEMP" && printf 'one\ntwo\n' > a.txt && printf 'one\nthree\n' > b.txt
           { git diff --no-index a.txt b.txt || true; } > ab.diff
@@ -87,61 +94,11 @@ jobs:
           # git add -p gets the same lines back from delta --color-only
           test "$(PATH="$HOME/.local/bin:$PATH" sh -c "$(git config interactive.diffFilter)" < ab.diff | wc -l)" = "$(wc -l < ab.diff)"
 
-      - name: Check zsh setup
+      - name: Check fzf's key bindings in a terminal
         env:
           POWERLEVEL9K_DISABLE_GITSTATUS: "true"
         run: |
           set -x
-          # ~/.zshrc is a regular file that sources the shared settings once
-          test -f ~/.zshrc
-          test ! -L ~/.zshrc
-          test "$(grep -cxF "source '$(pwd -P)/zsh/zshrc.symlink'" ~/.zshrc)" = 1
-          # an interactive shell loads Oh My Zsh once, and the prompt settings
-          zsh -i -o sourcetrace -c 'echo "MODE=$POWERLEVEL9K_MODE"' > "$RUNNER_TEMP/zsh.out" 2> "$RUNNER_TEMP/zsh.err" || { cat "$RUNNER_TEMP/zsh.err"; exit 1; }
-          test "$(grep -c '/oh-my-zsh.sh:1> <sourcetrace>' "$RUNNER_TEMP/zsh.err")" = 1
-          grep -qx 'MODE=powerline' "$RUNNER_TEMP/zsh.out"
-
-      - name: Check environment variables
-        env:
-          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
-        run: |
-          set -x
-          # ~/.profile sources env/env.sh once, and the installer created env.local
-          test "$(grep -cF "$(pwd -P)/env/env.sh" ~/.profile)" = 1
-          test -f ~/.config/dotfiles/env.local
-          echo "export DOTFILES_CI_CHECK='from env.local'" >> ~/.config/dotfiles/env.local
-          # zsh and PowerShell both get the shared and the machine's variables
-          test "$(zsh -i -c 'print -r -- "$GONOSUMDB|$DOTFILES_CI_CHECK"' 2>/dev/null | tail -1)" = 'github.com/github/*|from env.local'
-          test "$(pwsh -NoLogo -Command '"$env:GONOSUMDB|$env:DOTFILES_CI_CHECK"')" = 'github.com/github/*|from env.local'
-
-      - name: Check links and logfmtpp
-        env:
-          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
-        run: |
-          set -x
-          # the prompt settings and the PowerShell profile link into this repo
-          test "$(readlink ~/.p10k.zsh)" = "$(pwd -P)/p10k/p10k.zsh.symlink"
-          test "$(readlink ~/.config/powershell/Microsoft.PowerShell_profile.ps1)" = "$(pwd -P)/pwsh/Microsoft.PowerShell_profile.ps1"
-          # logfmtpp is linked from ~/.local/bin without sudo, and zsh and PowerShell find it
-          test "$(readlink ~/.local/bin/logfmtpp)" = "$(pwd -P)/logfmtpp/bin/logfmtpp"
-          test "$(zsh -i -c 'whence -p logfmtpp' 2>/dev/null | tail -1)" = "$HOME/.local/bin/logfmtpp"
-          test "$(pwsh -NoLogo -Command '(Get-Command logfmtpp).Source')" = "$HOME/.local/bin/logfmtpp"
-          # and it runs
-          printf 'level=info msg="hello from ci"\n' | ~/.local/bin/logfmtpp | grep -q 'hello from ci'
-
-      - name: Check shell tools
-        env:
-          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
-        run: |
-          set -x
-          # fzf and zoxide are linked from ~/.local/bin and run
-          for tool in fzf zoxide; do
-            test "$(readlink ~/.local/bin/$tool)" = "$(pwd -P)/$tool/bin/$tool"
-            ~/.local/bin/$tool --version
-          done
-          # zsh loads both plugins and zoxide's z, without errors when it has no terminal
-          zsh -i -c '(( ${+functions[_zsh_autosuggest_start]} && ${+functions[_zsh_highlight]} && ${+functions[z]} ))' 2> "$RUNNER_TEMP/zsh-tools.err"
-          if grep -E 'fzf|zoxide|autosuggest|highlight|zle' "$RUNNER_TEMP/zsh-tools.err"; then exit 1; fi
           # in a terminal, which script(1) provides, Ctrl-R runs fzf's history search
           echo "bindkey '^R' > '$RUNNER_TEMP/ctrl-r'" > "$RUNNER_TEMP/ctrl-r.zsh"
           if [[ "$(uname -s)" == Darwin ]]; then
@@ -150,5 +107,3 @@ jobs:
             script -qec "zsh -i '$RUNNER_TEMP/ctrl-r.zsh'" /dev/null < /dev/null > /dev/null
           fi
           grep -q fzf-history-widget "$RUNNER_TEMP/ctrl-r"
-          # PowerShell has zoxide's z
-          pwsh -NoLogo -Command 'Get-Command z -ErrorAction Stop | Out-Null'
