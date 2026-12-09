@@ -38,3 +38,16 @@ jobs:
           git init -q "$RUNNER_TEMP/ignore-check"
           touch "$RUNNER_TEMP/ignore-check/.DS_Store"
           git -C "$RUNNER_TEMP/ignore-check" check-ignore -q .DS_Store
+
+      - name: Check zsh setup
+        env:
+          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
+        run: |
+          set -x
+          # ~/.zshrc is a regular file that sources the shared settings once
+          test -f ~/.zshrc && test ! -L ~/.zshrc
+          test "$(grep -cxF "source '$(pwd -P)/zsh/zshrc.symlink'" ~/.zshrc)" = 1
+          # an interactive shell loads Oh My Zsh once, and the prompt settings
+          zsh -i -o sourcetrace -c 'echo "MODE=$POWERLEVEL9K_MODE"' > "$RUNNER_TEMP/zsh.out" 2> "$RUNNER_TEMP/zsh.err" || { cat "$RUNNER_TEMP/zsh.err"; exit 1; }
+          test "$(grep -c '/oh-my-zsh.sh:1> <sourcetrace>' "$RUNNER_TEMP/zsh.err")" = 1
+          grep -qx 'MODE=powerline' "$RUNNER_TEMP/zsh.out"

@@ -13,22 +13,33 @@ then
   sudo chsh -s "$(which zsh)" "$USER"
 fi
 
-if [ ! -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then
-  REMOTE='https://github.com/ohmyzsh/ohmyzsh' sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" ""  --unattended --keep-zshrc
+# ~/.zshrc is a regular file on each machine that sources the shared settings
+# in this repo, so installers that add to it (conda, for example) don't write
+# into the repo. Set it up before installing Oh My Zsh: given an existing
+# ~/.zshrc, the Oh My Zsh installer keeps it instead of writing its template,
+# which would load Oh My Zsh a second time.
+zshrcSymlinkPath="$DOTFILESPATH/zsh/zshrc.symlink"
+zshrcPath="$HOME/.zshrc"
+
+# Earlier versions symlinked ~/.zshrc to the shared settings on new machines.
+if [[ -L "$zshrcPath" && "$(readlink "$zshrcPath")" == */zsh/zshrc.symlink ]]; then
+  rm "$zshrcPath"
+  if [[ -n "$(git -C "$DOTFILESPATH" status --porcelain -- zsh/zshrc.symlink 2>/dev/null)" ]]; then
+    echo "warning: zsh/zshrc.symlink has uncommitted changes, probably written by installers while ~/.zshrc linked to it." >&2
+    echo "warning: move them to ~/.zshrc, then run: git -C '$DOTFILESPATH' checkout -- zsh/zshrc.symlink" >&2
+  fi
 fi
 
-zshrcSymlinkPath=$(pwd -P)/zsh/zshrc.symlink
-zshrcPath=~/.zshrc
-if [[ ! -L "$zshrcPath" ]]; then
-  if [[ ! -e "$zshrcPath" ]]; then
-    ln -s "$zshrcSymlinkPath" "$zshrcPath"
-  else
-    loadZhrcCommand="source '$zshrcSymlinkPath'"
-    if ! grep "$loadZhrcCommand" < "$zshrcPath"
-    then
-      echo "$loadZhrcCommand" >> "$zshrcPath"
-    fi
+loadZshrcCommand="source '$zshrcSymlinkPath'"
+if ! grep -qxF "$loadZshrcCommand" "$zshrcPath" 2>/dev/null; then
+  if [[ -s "$zshrcPath" && -n "$(tail -c 1 "$zshrcPath")" ]]; then
+    echo >> "$zshrcPath"  # the last line has no newline
   fi
+  echo "$loadZshrcCommand" >> "$zshrcPath"
+fi
+
+if [ ! -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then
+  REMOTE='https://github.com/ohmyzsh/ohmyzsh' sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" ""  --unattended --keep-zshrc
 fi
 
 if [[ "$(uname -s)" == "Linux" ]]
