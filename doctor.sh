@@ -393,6 +393,18 @@ elif [[ -e "$copilotInstructions" ]]; then
 else
   warn "Copilot CLI doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
 fi
+# ai/install.sh links the AI shortcuts from ~/.local/bin.
+missingShortcuts=
+for shortcut in ai-command git-ai-commit; do
+  if [[ "$(readlink "$HOME/.local/bin/$shortcut" 2> /dev/null)" != "$repo/ai/$shortcut" ]]; then
+    missingShortcuts+=" $shortcut"
+  fi
+done
+if [[ -z "$missingShortcuts" ]]; then
+  ok "AI shortcuts: ai-command, git ai-commit, and Ctrl+X Ctrl+A in zsh and PowerShell"
+else
+  warn "AI shortcuts not linked from ~/.local/bin:$missingShortcuts" "$reinstall"
+fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
   section "Homebrew"

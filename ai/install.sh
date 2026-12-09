@@ -35,6 +35,19 @@ installAgent() {
 installAgent "Claude Code" claude https://claude.ai/install.sh
 installAgent "GitHub Copilot CLI" copilot https://gh.io/copilot-install
 
+# Link the shortcuts in ai/ from ~/.local/bin: ai-command, and git-ai-commit, which git runs
+# as `git ai-commit`.
+for shortcut in ai-command git-ai-commit; do
+  target="${DOTFILESPATH:-$(cd "$(dirname "$0")/.." && pwd -P)}/ai/$shortcut"
+  link="$HOME/.local/bin/$shortcut"
+  if [[ -e "$link" && ! -L "$link" ]]; then
+    echo "warning: $link isn't a link, so it's left alone; remove it, then rerun ./install.sh" >&2
+  elif [[ "$(readlink "$link" 2> /dev/null)" != "$target" ]]; then
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$target" "$link"
+  fi
+done
+
 # Copilot CLI reads ~/.copilot/instructions/*.instructions.md in every project. Link the
 # shared instructions there, the ones Claude Code imports (claude/install.sh). That leaves
 # ~/.copilot/copilot-instructions.md for instructions for this machine only.

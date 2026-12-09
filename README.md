@@ -35,8 +35,8 @@ only a rerun of `./install.sh`. It checks:
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
-- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in, and
-  both read the shared instructions
+- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
+  both read the shared instructions, and the AI shortcuts are linked
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
@@ -87,6 +87,35 @@ which Claude Code reads everywhere it runs:
 Claude Code's settings can't include another file, so the installer merges these
 two into `~/.claude/settings.json` with `jq`, and keeps everything else in it.
 Settings for one machine, such as permission rules, stay there.
+
+## AI shortcuts
+
+Two shortcuts ask Claude Code for quick help in the shell. Neither runs anything
+you haven't seen:
+
+- **Ctrl+X Ctrl+A,** in zsh and PowerShell: type what you want to do, then
+  press it. Claude Code replaces what you typed with a command that does it, for
+  you to check and run with Enter:
+
+  ```text
+  $ find files over 100 MB changed this week      ← press Ctrl+X Ctrl+A
+  $ find . -type f -size +100M -mtime -7
+  ```
+
+  It writes for your shell and operating system, and fixes a command you typed
+  that doesn't work. From a script or another shell, `ai-command <description>`
+  prints the command.
+- **`git ai-commit`:** drafts a commit message for the staged changes, in the
+  style of the repo's recent commits, and opens your editor with it. Save to
+  commit, or delete it all to cancel. It takes `git commit`'s options, such as
+  `-s`.
+
+Both use `claude -p` with no tools, so Claude can only answer, not run commands
+or read files. The commands use the quick Haiku model and commit messages use
+Sonnet. They send only what you typed, or the staged diff and recent commit
+subjects. They run in an empty folder with only your user settings, so a repo's
+own `CLAUDE.md`, settings and hooks don't apply. Claude Code must be signed in:
+`claude auth login`. The installer links both from `~/.local/bin`.
 
 ## Homebrew
 

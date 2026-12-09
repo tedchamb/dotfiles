@@ -52,6 +52,29 @@ function global:dotfiles {
     }
 }
 
+# Ctrl+X Ctrl+A: replace what you typed with a command that does it, written by Claude Code
+# (ai/ai-command), as in zsh. Check it, then press Enter to run it; this doesn't run it.
+if ($env:DOTFILESPATH -and (Get-Command Set-PSReadLineKeyHandler -ErrorAction Ignore)) {
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+x,Ctrl+a' -BriefDescription AiCommand -Description 'Replace what you typed with a command written by Claude Code' -ScriptBlock {
+        $line = $null
+        $cursor = $null
+        [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+        if ([string]::IsNullOrWhiteSpace($line)) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::Ding()
+            return
+        }
+        $result = & (Join-Path $env:DOTFILESPATH 'ai/ai-command') --shell pwsh $line 2>&1
+        if ($LASTEXITCODE -eq 0 -and $result) {
+            [Microsoft.PowerShell.PSConsoleReadLine]::Replace(0, $line.Length, ($result -join "`n"))
+        } else {
+            # Show why above the prompt, and keep what was typed.
+            [Console]::WriteLine()
+            [Console]::WriteLine(($result -join "`n"))
+            [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
+        }
+    }
+}
+
 # zoxide (zoxide/install.sh): `z dot` changes to the directory you've used most that matches
 # "dot", as in zsh.
 if (Get-Command zoxide -CommandType Application -ErrorAction Ignore) {
