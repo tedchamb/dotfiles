@@ -470,6 +470,12 @@ if [[ "$(uname -s)" == Darwin ]]; then
     else
       ok "everything in brew/Brewfile is installed"
     fi
+    # As a new terminal starts it: a login shell, from a clean environment.
+    if env -i HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -l -c 'command -v brew' > /dev/null 2>&1 < /dev/null; then
+      ok "new terminals have Homebrew on PATH"
+    else
+      warn "new terminals don't have Homebrew on PATH, so they don't find what it installs" "$reinstall"
+    fi
   fi
 fi
 
