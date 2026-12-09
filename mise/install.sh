@@ -2,7 +2,8 @@
 
 # Installs mise (https://github.com/jdx/mise), which zsh/zshrc.symlink and the PowerShell
 # profile activate, so each project gets the Node.js, Python or Ruby version it pins. Links the
-# shared settings, mise/dotfiles.toml, into mise's global config.
+# shared settings, mise/dotfiles.toml, into mise's global config, and installs the default
+# Node.js, Python and uv in mise/tools.toml.
 
 set -e
 
@@ -21,13 +22,33 @@ esac
 
 installGitHubRelease jdx/mise mise "$asset" "$scriptDir/bin"
 
-# A file in conf.d, rather than config.toml itself, so that `mise use --global` and
+# Files in conf.d, rather than config.toml itself, so that `mise use --global` and
 # `mise settings set` still write to this machine's own ~/.config/mise/config.toml.
 confDir="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d"
-link="$confDir/dotfiles.toml"
-if [[ -e "$link" && ! -L "$link" ]]; then
-  echo "warning: $link isn't a link, so it's left alone; remove it, then rerun ./install.sh" >&2
-elif [[ "$(readlink "$link" 2> /dev/null)" != "$scriptDir/dotfiles.toml" ]]; then
-  mkdir -p "$confDir"
-  ln -sfn "$scriptDir/dotfiles.toml" "$link"
+# linkConfig <file in mise/> <name in conf.d>
+linkConfig() {
+  local link="$confDir/$2"
+  if [[ -e "$link" && ! -L "$link" ]]; then
+    echo "warning: $link isn't a link, so it's left alone; remove it, then rerun ./install.sh" >&2
+  elif [[ "$(readlink "$link" 2> /dev/null)" != "$scriptDir/$1" ]]; then
+    mkdir -p "$confDir"
+    ln -sfn "$scriptDir/$1" "$link"
+  fi
+}
+linkConfig dotfiles.toml dotfiles.toml
+
+# The default Node.js, Python and uv in mise/tools.toml. A dev container's own config chooses
+# its tools, and a default here would come first on PATH and override them.
+if [[ "${CODESPACES:-}" == true || "${REMOTE_CONTAINERS:-}" == true ]]; then
+  echo "Skipping the default Node.js, Python and uv: in a dev container, its own config chooses them"
+else
+  linkConfig tools.toml dotfiles-tools.toml
+  misePath=$(command -v mise || echo "$HOME/.local/bin/mise")
+  if [[ -x "$misePath" ]]; then
+    # From /, so that no project's versions apply. mise install installs the ones that are
+    # missing, and mise upgrade moves the rest to the newest release.
+    if ! (cd / && "$misePath" install node python uv && "$misePath" upgrade node python uv) < /dev/null; then
+      echo "warning: mise couldn't install the default Node.js, Python and uv; to try again, run: ./install.sh" >&2
+    fi
+  fi
 fi

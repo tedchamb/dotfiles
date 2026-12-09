@@ -72,7 +72,8 @@ only a rerun of `./install.sh`. It checks:
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide, mise, gh and logfmtpp are on `PATH`, and run;
-  zsh activates mise, and mise uses the shared settings
+  zsh activates mise, mise uses the shared settings, and it has installed the
+  default Node.js, Python and uv
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions and have the shared skills, and the AI
   shortcuts are linked
@@ -265,8 +266,9 @@ changes.
 ## Homebrew
 
 On macOS, `./install.sh` installs the Homebrew packages in `brew/Brewfile` that
-are missing: everyday command-line tools, such as git, gh, Go and Node, and a
-few apps, such as Git Credential Manager. It doesn't upgrade the ones already
+are missing: everyday command-line tools, such as git, gh and Go, and a few
+apps, such as Git Credential Manager. Node.js and Python come from mise, as on
+other machines: see [Toolchains](#toolchains). It doesn't upgrade the ones already
 installed; run `brew upgrade` for that. Without Homebrew it skips this step;
 install it from [brew.sh](https://brew.sh) first, or let `bootstrap.sh` do it.
 
@@ -331,20 +333,31 @@ node --version     # the pinned version
   one Claude Code saves for its agents, gets only the shims, first on `PATH`.
   The shared agent instructions ask agents to run `mise install` in a project
   that pins versions.
-- Where nothing is pinned, the usual versions run, such as Homebrew's.
+- Where nothing is pinned, the default versions run: the newest Node.js,
+  Python and uv, from `mise/tools.toml`. So `node`, `npx`, `python`, `pip`,
+  `uv` and `uvx` work on a new machine, for MCP servers and scripts too.
+  Rerunning `./install.sh`, or `dotfiles update`, moves them to the newest
+  releases.
+- Codespaces and other dev containers don't get the defaults: their own config
+  chooses their tools, and a default would override it.
 - To pin a version, run `mise use node@22` in a project, which writes its
-  `mise.toml`. `mise use --global` sets a default for this machine, in
-  `~/.config/mise/config.toml`.
+  `mise.toml`. `mise use --global node@24` overrides the default on this
+  machine, in `~/.config/mise/config.toml`.
 - mise asks before it uses a project's `mise.toml`, since one can run commands:
   run `mise trust` in a project you trust. Until you do, mise's shims leave it
   out. A new worktree is a new folder, so it needs its own `mise trust`.
 
 The installer downloads the latest mise release and links it from
 `~/.local/bin`, as it does for fzf. The shared settings are in
-`mise/dotfiles.toml`, which the installer links to
-`~/.config/mise/conf.d/dotfiles.toml`. Settings for one machine go in
-`~/.config/mise/config.toml`. Go isn't included: `go` itself downloads the
-newer version a project's `go.mod` asks for.
+`mise/dotfiles.toml`, and the defaults in `mise/tools.toml`, which the
+installer links into `~/.config/mise/conf.d/`. Settings for one machine go in
+`~/.config/mise/config.toml`. Go isn't included: Homebrew installs it on macOS,
+and `go` itself downloads the newer version a project's `go.mod` asks for.
+
+Homebrew installed Node.js and Python on Macs set up before this. They stay
+installed, but mise's come first on `PATH`; to remove them, run
+`brew uninstall node python`, which Homebrew refuses if another package needs
+them.
 
 ## Ghostty
 

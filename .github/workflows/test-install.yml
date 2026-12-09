@@ -143,6 +143,15 @@ jobs:
           agentPath() { (cd "$1" && zsh -l -c 'source ~/.zshrc; print -r -- $PATH' < /dev/null 2> /dev/null | tail -n 1); }
           (cd "$project" && env PATH="$(agentPath "$RUNNER_TEMP")" bash -c 'python --version') | grep -x 'Python 3\.11\.[0-9]*'
           (cd "$RUNNER_TEMP" && env PATH="$(agentPath "$project")" bash -c 'python3 --version') | grep -vx 'Python 3\.11\.[0-9]*'
+          # Outside projects, the default Node.js, Python and uv from mise/tools.toml: installed,
+          # first on PATH in a new shell and in an agent's, ahead of the runner's own
+          test "$(readlink ~/.config/mise/conf.d/dotfiles-tools.toml)" = "$(pwd -P)/mise/tools.toml"
+          for tool in node python uv; do (cd "$RUNNER_TEMP" && mise where "$tool"); done
+          defaultNode="v$(cd "$RUNNER_TEMP" && mise current node)"
+          test "$(cd "$RUNNER_TEMP" && zsh -i -c 'node --version' 2> /dev/null | tail -n 1)" = "$defaultNode"
+          test "$(cd "$RUNNER_TEMP" && env PATH="$(agentPath "$RUNNER_TEMP")" bash -c 'node --version')" = "$defaultNode"
+          (cd "$RUNNER_TEMP" && zsh -i -c 'python3 -c "import sys; print(sys.prefix)"' 2> /dev/null | tail -n 1) | grep /mise/installs/python/
+          (cd "$RUNNER_TEMP" && zsh -i -c 'npx --version && uvx --version')
 
       - name: Check the AI tools
         run: |
