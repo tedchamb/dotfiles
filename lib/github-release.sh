@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Sourced by the installers of tools that come from GitHub releases: delta, fzf and zoxide.
+# Sourced by the installers of tools that come from GitHub releases: delta, fzf, zoxide and
+# logfmtpp.
 
 # installGitHubRelease <owner/repo> <tool> <asset> <bin folder>
 #
@@ -12,7 +13,9 @@
 # tag and @VERSION@ for the tag without a leading "v". Pass an empty <asset> when the releases
 # have no build for this platform.
 #
-# If another <tool> is already on PATH, such as one from Homebrew, this leaves it in place.
+# If another <tool> is already on PATH, such as one from Homebrew, this leaves it in place. A
+# link to <bin folder>'s own copy, such as the /usr/local/bin link that earlier logfmtpp
+# installers made, isn't another one, so that copy still gets updated.
 installGitHubRelease() {
   local repo=$1 tool=$2 assetPattern=$3 binDir=$4
   local toolPath="$binDir/$tool"
@@ -21,7 +24,7 @@ installGitHubRelease() {
   local existingTool latestTag asset extractedTool
 
   existingTool=$(command -v "$tool" || true)
-  if [[ -n "$existingTool" && "$existingTool" != "$symlinkPath" ]]; then
+  if [[ -n "$existingTool" && "$existingTool" != "$symlinkPath" && ! "$existingTool" -ef "$toolPath" ]]; then
     echo "Using the $tool already on PATH: $existingTool"
     return 0
   fi

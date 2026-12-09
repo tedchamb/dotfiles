@@ -55,8 +55,8 @@ only a rerun of `./install.sh`. It checks:
   `~/.local/bin`, as it does for delta. Rerunning it updates them. If another
   `fzf` or `zoxide` is already on `PATH`, such as from Homebrew, it uses that one.
 - It clones the two zsh plugins into Oh My Zsh's custom plugins folder.
-- `lib/github-release.sh` has the download code that the delta, fzf and zoxide
-  installers share.
+- `lib/github-release.sh` has the download code that the delta, fzf, zoxide and
+  logfmtpp installers share.
 - On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
   Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
   slows every new shell, and stops to ask about completion folders that other
@@ -64,14 +64,15 @@ only a rerun of `./install.sh`. It checks:
 
 ## logfmtpp
 
-`logfmtpp` releases only include a Linux x86-64 build. On other platforms, such
-as macOS, the installer builds the release from source, which needs Go and git;
-without them it skips `logfmtpp`.
+The installer downloads the latest [logfmtpp](https://github.com/tedchamb/logfmtpp)
+release and links it from `~/.local/bin`, as it does for delta, so it needs no
+`sudo`. Rerunning it updates it. The releases have builds for Apple silicon Macs
+and for Linux on x86-64 and ARM64; on an Intel Mac the installer skips
+`logfmtpp`.
 
-The installer links `logfmtpp` from `~/.local/bin`, so it needs no `sudo`, and
-zsh and PowerShell add that folder to the end of `PATH`. If another `logfmtpp`
-is already on `PATH`, such as your own build or the `/usr/local/bin` link that
-earlier versions made, the installer leaves it in place.
+If another `logfmtpp` is already on `PATH`, such as your own build, the
+installer leaves it in place. The `/usr/local/bin` link that earlier versions
+made points to the installer's own copy, so that copy still gets updated.
 
 ## Git
 

@@ -261,8 +261,10 @@ if [[ -n "$zshProbe" ]]; then
     warn "fzf at $fzfPath is older than 0.48, so zsh skips its key bindings" "remove it, then $reinstall"
   fi
   logfmtppPath=$(zshValue tool.logfmtpp)
-  if [[ -z "$logfmtppPath" ]]; then
-    warn "logfmtpp isn't on PATH in zsh; on macOS, the installer needs Go to build it" "install Go, then $reinstall"
+  if [[ -z "$logfmtppPath" && "$(uname -s)/$(uname -m)" == Darwin/x86_64 ]]; then
+    warn "logfmtpp isn't on PATH in zsh; its releases have no build for Intel Macs"
+  elif [[ -z "$logfmtppPath" ]]; then
+    problem "logfmtpp isn't on PATH in zsh" "$reinstall"
   elif [[ "$(printf 'msg=doctor\n' | "$logfmtppPath" 2> /dev/null)" != *doctor* ]]; then
     problem "logfmtpp at $logfmtppPath doesn't run" "$reinstall"
   else
