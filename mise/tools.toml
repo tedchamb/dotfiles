@@ -1,0 +1,11 @@
+# The Node.js, Python and uv that every machine gets outside projects that pin their own:
+# the newest releases, as `mise install` and `mise upgrade` find them when ./install.sh runs.
+# mise/install.sh links this file to ~/.config/mise/conf.d/dotfiles-tools.toml and installs
+# them, except in codespaces and other dev containers, whose own config chooses their tools.
+# To use another version on one machine, run `mise use --global node@24`: it writes
+# ~/.config/mise/config.toml, which overrides this file.
+
+[tools]
+node = "latest"
+python = "latest"
+uv = "latest"

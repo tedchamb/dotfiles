@@ -16,8 +16,7 @@ brew "pkgconf"
 brew "go"
 brew "golangci-lint"
 brew "go-task"
-brew "node"
-brew "python"
+# Node.js and Python come from mise on every machine: see mise/tools.toml.
 
 # Apps
 cask "git-credential-manager"

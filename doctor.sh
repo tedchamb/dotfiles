@@ -321,6 +321,29 @@ elif [[ -e "$miseSettings" || -L "$miseSettings" ]]; then
 else
   warn "mise doesn't use the shared settings in mise/dotfiles.toml" "$reinstall"
 fi
+# The default Node.js, Python and uv, which mise/install.sh links and installs outside dev
+# containers. mise runs in the no-repo folder, so that no project's versions apply.
+misePath=$([[ -n "$zshProbe" ]] && zshValue tool.mise)
+if [[ -n "$misePath" && "${CODESPACES:-}" != true && "${REMOTE_CONTAINERS:-}" != true ]]; then
+  miseTools="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/dotfiles-tools.toml"
+  if [[ ! "$miseTools" -ef "$repo/mise/tools.toml" ]]; then
+    warn "mise doesn't use the default Node.js, Python and uv in mise/tools.toml" "$reinstall"
+  else
+    installed='' missing=''
+    for tool in node python uv; do
+      if (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
+        installed="$installed, $tool $(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)"
+      else
+        missing="$missing $tool"
+      fi
+    done
+    if [[ -n "$missing" ]]; then
+      problem "mise hasn't installed the default$missing" "$reinstall"
+    else
+      ok "mise has the default tools in mise/tools.toml: ${installed#, }"
+    fi
+  fi
+fi
 
 section "AI tools"
 # ai/install.sh installs both agents. findTool prefers the path zsh finds.
