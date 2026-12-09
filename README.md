@@ -61,8 +61,8 @@ already installed, such as from Homebrew or npm, is left alone. If a download
 fails, the installer warns and goes on; `dotfiles doctor` then reports the
 missing tool.
 
-Where VS Code is installed, the installer also adds the Claude Code, GitHub
-Copilot and GitHub Copilot Chat extensions.
+Where VS Code is installed, the installer also adds the Claude Code extension.
+VS Code comes with GitHub Copilot, so it needs no extension of its own.
 
 ## Claude Code settings
 
