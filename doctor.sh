@@ -440,6 +440,29 @@ elif [[ -e "$copilotInstructions" ]]; then
 else
   warn "Copilot CLI doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
 fi
+# skills/install.sh links each shared skill, skills/<name>, into both agents' skills folders.
+# skillsCheck <agent> <skills folder>: reports the ones that are linked, that the machine has
+# its own of, or that are missing.
+skillsCheck() {
+  local agent=$1 skillsDir=$2 skill name
+  local skillsShared=() skillsOwn=() skillsMissing=()
+  for skill in "$repo"/skills/*/SKILL.md; do
+    if [[ ! -f "$skill" ]]; then continue; fi
+    name=$(basename "$(dirname "$skill")")
+    if [[ "$skillsDir/$name" -ef "$repo/skills/$name" ]]; then
+      skillsShared+=("$name")
+    elif [[ -L "$skillsDir/$name" || -e "$skillsDir/$name" ]]; then
+      skillsOwn+=("$name")
+    else
+      skillsMissing+=("$name")
+    fi
+  done
+  if (( ${#skillsShared[@]} )); then ok "$agent has the shared skills: ${skillsShared[*]}"; fi
+  if (( ${#skillsOwn[@]} )); then ok "$agent has its own ${skillsOwn[*]} skill, in $skillsDir"; fi
+  if (( ${#skillsMissing[@]} )); then warn "$agent doesn't have the shared skills: ${skillsMissing[*]}" "$reinstall"; fi
+}
+skillsCheck "Claude Code" "$HOME/.claude/skills"
+skillsCheck "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/skills"
 # ai/install.sh links the AI shortcuts from ~/.local/bin.
 missingShortcuts=
 for shortcut in ai-command git-ai-commit; do

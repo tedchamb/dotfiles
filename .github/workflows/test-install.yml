@@ -212,6 +212,28 @@ jobs:
           if env -u GH_TOKEN -u GITHUB_TOKEN mcp/github-headers.sh 2> "$RUNNER_TEMP/no-token"; then exit 1; fi
           grep -q 'gh auth login' "$RUNNER_TEMP/no-token"
 
+      - name: Check the shared skills
+        run: |
+          set -x
+          repo=$(pwd -P)
+          for skill in skills/*/SKILL.md; do
+            name=$(basename "$(dirname "$skill")")
+            # the installer links each skill into both agents' skills folders
+            test "$(readlink ~/.claude/skills/$name)" = "$repo/skills/$name"
+            test "$(readlink ~/.copilot/skills/$name)" = "$repo/skills/$name"
+            # its frontmatter is YAML, with the name of its folder and a description
+            test "$(sed -n 1p "$skill")" = ---
+            sed -n '2,/^---$/p' "$skill" | sed '$d' > "$RUNNER_TEMP/frontmatter.yml"
+            ruby -ryaml -e 'f = YAML.safe_load(File.read(ARGV[0])); exit(f["name"] == ARGV[1] && f["description"].to_s.length >= 40)' "$RUNNER_TEMP/frontmatter.yml" "$name"
+          done
+          # Copilot CLI loads them, as personal skills, outside any project
+          cd "$RUNNER_TEMP"
+          PATH="$HOME/.local/bin:$PATH" copilot skill list --json > copilot-skills.json
+          for skill in "$repo"/skills/*/SKILL.md; do
+            name=$(basename "$(dirname "$skill")")
+            jq -e --arg name "$name" 'any(.[]; .name == $name and .source == "personal-copilot" and .enabled)' copilot-skills.json
+          done
+
       - name: Check Claude Code's settings
         run: |
           set -x
