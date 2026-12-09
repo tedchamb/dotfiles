@@ -69,3 +69,5 @@ fi
 "$DOTFILESPATH/vscode/install.sh"
 
 "$DOTFILESPATH/claude/install.sh"
+
+"$DOTFILESPATH/mcp/install.sh"

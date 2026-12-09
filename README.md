@@ -64,6 +64,35 @@ missing tool.
 Where VS Code is installed, the installer also adds the Claude Code extension.
 VS Code comes with GitHub Copilot, so it needs no extension of its own.
 
+## MCP servers
+
+The installer gives Claude Code and GitHub Copilot CLI the same
+[MCP servers](https://modelcontextprotocol.io), listed in `mcp/servers.json`,
+in every project:
+
+- **`github`:** [GitHub's MCP server](https://github.com/github/github-mcp-server),
+  to read issues, pull requests, code and CI runs with their logs. It's
+  read-only, so none of its tools can change anything; Claude Code still has
+  `gh` for that. Claude Code signs in with gh's token, which
+  `mcp/github-headers.sh` gets each time it connects, so no token is stored.
+  Copilot CLI has this server built in.
+- **`microsoft-learn`:** [Microsoft's documentation](https://github.com/MicrosoftDocs/mcp),
+  current for Azure, .NET and the rest. It needs no sign-in.
+- **`context7`:** current documentation for libraries and frameworks, from
+  [Context7](https://github.com/upstash/context7). It needs no sign-in, but
+  has lower rate limits without an API key.
+
+Each tool's own command adds them: `claude mcp add-json --scope user` and
+`copilot mcp add`. A server that's already there under the same name is left
+alone, so a machine can keep its own version, such as `context7` with an API
+key. To get the shared one back, remove it, with `claude mcp remove <name> -s
+user` or `copilot mcp remove <name>`, then rerun `./install.sh`.
+`dotfiles doctor` checks both tools have them, and that gh is signed in for
+GitHub's server.
+
+Both tools ask before they use one of these servers' tools, as for their other
+tools, unless you've allowed it.
+
 ## Claude Code settings
 
 The installer adds two settings to each machine's `~/.claude/settings.json`,
