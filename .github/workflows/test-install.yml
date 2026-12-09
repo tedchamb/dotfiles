@@ -139,6 +139,23 @@ jobs:
           test "$(grep -cxF "@$(pwd -P)/claude/CLAUDE.md" ~/.claude/CLAUDE.md)" = 1
           test -f claude/CLAUDE.md
 
+      - name: Check the MCP servers
+        run: |
+          set -x
+          repo=$(pwd -P)
+          # Claude Code has the shared servers; GitHub's signs in through the header helper
+          test "$(jq -c '.mcpServers | keys' ~/.claude.json)" = '["context7","github","microsoft-learn"]'
+          test "$(jq -r .mcpServers.github.url ~/.claude.json)" = https://api.githubcopilot.com/mcp/readonly
+          test "$(jq -r .mcpServers.github.headersHelper ~/.claude.json)" = "$repo/mcp/github-headers.sh"
+          test "$(jq -r '.mcpServers["microsoft-learn"].url' ~/.claude.json)" = https://learn.microsoft.com/api/mcp
+          # Copilot CLI has the others; it has GitHub's built in
+          test "$(jq -c '.mcpServers | keys' ~/.copilot/mcp-config.json)" = '["context7","microsoft-learn"]'
+          # the helper sends gh's token, and asks for the Actions tools too
+          test "$(GH_TOKEN=test-token mcp/github-headers.sh | jq -c .)" = '{"Authorization":"Bearer test-token","X-MCP-Toolsets":"default,actions"}'
+          # without a token, it fails and says how to sign in
+          if env -u GH_TOKEN -u GITHUB_TOKEN mcp/github-headers.sh 2> "$RUNNER_TEMP/no-token"; then exit 1; fi
+          grep -q 'gh auth login' "$RUNNER_TEMP/no-token"
+
       - name: Check Claude Code's settings
         run: |
           set -x
