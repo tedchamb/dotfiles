@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+
+# git ai-commit [git commit options]
+#
+# Commits the staged changes with a message that Claude Code drafts from the staged diff, in
+# the style of the repo's recent commits. git opens your editor with the draft: edit it and
+# save to commit, or delete it all to cancel. Options go to `git commit`, such as -s.
+#
+# The staged diff and recent commit subjects are sent to Claude.
+
+set -euo pipefail
+
+if ! git rev-parse --git-dir > /dev/null 2>&1; then
+  echo "git ai-commit: not in a git repository" >&2
+  exit 1
+fi
+if git diff --cached --quiet; then
+  echo "git ai-commit: nothing is staged; stage changes with git add first" >&2
+  exit 1
+fi
+for tool in claude jq; do
+  if ! command -v "$tool" > /dev/null 2>&1; then
+    echo "git ai-commit: $tool isn't installed; run ./install.sh in the dotfiles repo" >&2
+    exit 1
+  fi
+done
+
+tempDir=$(mktemp -d)
+trap 'rm -rf "$tempDir"' EXIT
+
+# What Claude reads: recent subjects for the style, then the staged changes. Very large
+# diffs are cut, to keep the request quick.
+maxDiffBytes=150000
+{
+  echo "Recent commit subjects in this repository, newest first:"
+  git log -n 15 --no-merges --format='- %s' 2> /dev/null || true
+  echo
+  echo "Staged files:"
+  git diff --cached --stat --no-color
+  echo
+  echo "Staged diff:"
+  git diff --cached --no-color --no-ext-diff | head -c "$maxDiffBytes" || true
+  if (( $(git diff --cached --no-color --no-ext-diff | wc -c) > maxDiffBytes )); then
+    echo
+    echo "[The diff is cut here; it's longer.]"
+  fi
+} > "$tempDir/context"
+
+systemPrompt="You write git commit messages. Write one for the staged changes you're given.
+Match the style of the repository's recent commit subjects.
+Use a subject line of at most 72 characters, in the imperative mood, with no trailing period.
+If the subject doesn't say enough, add a blank line and a short body wrapped at 72 characters that says what changed and why.
+Reply with only the commit message: no Markdown fences, no quotes, no preamble."
+
+# With no tools, MCP servers or saved session, so it can't run anything. It runs in an
+# empty folder with only your user settings, so this repo's CLAUDE.md, settings and hooks
+# don't apply: it might be one you just cloned.
+echo "Drafting a commit message with Claude Code..." >&2
+mkdir "$tempDir/empty"
+response=$(cd "$tempDir/empty" && claude -p --model sonnet --output-format json --tools "" \
+  --strict-mcp-config --setting-sources user --disable-slash-commands \
+  --no-session-persistence --system-prompt "$systemPrompt" \
+  "Write the commit message for these staged changes." \
+  < "$tempDir/context" 2> "$tempDir/stderr") || true
+if ! jq -e 'type == "object" and .is_error == false and (.result | type) == "string"' <<< "$response" > /dev/null 2>&1; then
+  message=$(jq -r '.result // empty' <<< "$response" 2> /dev/null || true)
+  echo "git ai-commit: Claude Code couldn't draft a message: ${message:-$(cat "$tempDir/stderr")}" >&2
+  echo "git ai-commit: if it isn't signed in, run: claude auth login" >&2
+  exit 1
+fi
+jq -r .result <<< "$response" | sed -e '/^[[:space:]]*```/d' > "$tempDir/message"
+
+# -e opens the editor with the draft, even though -F gives the message.
+git commit -e -F "$tempDir/message" "$@"

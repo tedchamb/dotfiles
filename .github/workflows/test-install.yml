@@ -27,7 +27,7 @@ jobs:
           shellcheck --version
           # The bash and sh scripts. The zsh files (zsh/zshrc.symlink, p10k/p10k.zsh.symlink)
           # are left out: ShellCheck doesn't support zsh.
-          git ls-files -z -- '*.sh' '*/install.zsh' | xargs -0 shellcheck --external-sources
+          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit | xargs -0 shellcheck --external-sources
 
   install:
     strategy:
@@ -117,6 +117,14 @@ jobs:
             script -qec "zsh -i '$RUNNER_TEMP/ctrl-r.zsh'" /dev/null < /dev/null > /dev/null
           fi
           grep -q fzf-history-widget "$RUNNER_TEMP/ctrl-r"
+          # and Ctrl+X Ctrl+A asks Claude Code for a command
+          echo "bindkey '^X^A' > '$RUNNER_TEMP/ctrl-x-ctrl-a'" > "$RUNNER_TEMP/ctrl-x-ctrl-a.zsh"
+          if [[ "$(uname -s)" == Darwin ]]; then
+            script -q /dev/null zsh -i "$RUNNER_TEMP/ctrl-x-ctrl-a.zsh" < /dev/null > /dev/null
+          else
+            script -qec "zsh -i '$RUNNER_TEMP/ctrl-x-ctrl-a.zsh'" /dev/null < /dev/null > /dev/null
+          fi
+          grep -q _dotfiles_ai_command "$RUNNER_TEMP/ctrl-x-ctrl-a"
 
       - name: Check commit signing
         run: |
@@ -170,6 +178,34 @@ jobs:
           notification='{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "/x/dotfiles"}'
           test "$(echo "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: dotfiles;Claude needs your permission\a'
           test "$(echo "$notification" | TERM_PROGRAM=other claude/notify.sh | jq -r .terminalSequence)" = $'\a'
+
+      - name: Check the AI shortcuts
+        run: |
+          set -x
+          export PATH="$HOME/.local/bin:$PATH"
+          # linked from ~/.local/bin
+          test "$(readlink ~/.local/bin/ai-command)" = "$(pwd -P)/ai/ai-command"
+          test "$(readlink ~/.local/bin/git-ai-commit)" = "$(pwd -P)/ai/git-ai-commit"
+          # with a stand-in claude, which answers in Claude Code's JSON
+          mkdir -p "$RUNNER_TEMP/stand-in"
+          cat > "$RUNNER_TEMP/stand-in/claude" <<'EOF'
+          #!/bin/bash
+          case "$*" in
+            *"commit message"*) echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}' ;;
+            *) echo '{"type":"result","is_error":false,"result":"```\nfind . -size +100M\n```"}' ;;
+          esac
+          EOF
+          chmod +x "$RUNNER_TEMP/stand-in/claude"
+          # ai-command prints the command, without the code fences
+          test "$(PATH="$RUNNER_TEMP/stand-in:$PATH" ai-command find big files)" = 'find . -size +100M'
+          # git ai-commit commits the staged change with the drafted message
+          git init -q "$RUNNER_TEMP/ai-commit-check"
+          cd "$RUNNER_TEMP/ai-commit-check"
+          echo hello > greeting
+          git add greeting
+          PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
+          test "$(git log -1 --format=%s)" = "Add a greeting"
+          test "$(git log -1 --format=%b)" = "Say hello."
 
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its

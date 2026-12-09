@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+
+# ai-command [--shell NAME] <what you want to do>
+#
+# Prints a shell command that does what you describe, written by Claude Code, such as:
+#
+#   $ ai-command find files over 100 MB changed this week
+#   find . -type f -size +100M -mtime -7
+#
+# It never runs the command. zsh and PowerShell call it from Ctrl+X Ctrl+A, which replaces
+# the description on the command line with the command. --shell names the shell to write
+# for; it defaults to the one in $SHELL.
+
+set -euo pipefail
+
+shellName=$(basename "${SHELL:-sh}")
+if [[ "${1:-}" == --shell ]]; then
+  shellName=${2:?ai-command: --shell needs a name}
+  shift 2
+fi
+description="$*"
+if [[ -z "${description//[[:space:]]/}" ]]; then
+  echo "usage: ai-command [--shell NAME] <what you want to do>" >&2
+  exit 2
+fi
+for tool in claude jq; do
+  if ! command -v "$tool" > /dev/null 2>&1; then
+    echo "ai-command: $tool isn't installed; run ./install.sh in the dotfiles repo" >&2
+    exit 1
+  fi
+done
+
+case "$(uname -s)" in
+  Darwin) system="macOS $(sw_vers -productVersion 2> /dev/null || true)" ;;
+  Linux)
+    # shellcheck source=/dev/null
+    system=$(. /etc/os-release 2> /dev/null && echo "${PRETTY_NAME:-Linux}" || echo Linux)
+    if grep -qi microsoft /proc/version 2> /dev/null; then system+=" on WSL"; fi
+    ;;
+  *) system=$(uname -s) ;;
+esac
+if [[ "$shellName" == pwsh ]]; then shellName="PowerShell (pwsh)"; fi
+
+systemPrompt="You turn a request into one command for $shellName on $system, run in the current folder.
+Reply with only the command: no explanation, no Markdown, no code fences, no leading prompt.
+If the request is already a command, reply with it fixed or improved.
+Prefer tools that come with $system. Never add sudo unless the request needs it."
+
+# A quick model, with no tools, MCP servers or saved session, so it answers quickly and
+# can't run anything. It runs in an empty folder with only your user settings, so the
+# current folder's CLAUDE.md, settings and hooks don't apply: it might be a repo you just
+# cloned. The JSON says whether the request failed, such as when claude isn't signed in.
+tempDir=$(mktemp -d)
+trap 'rm -rf "$tempDir"' EXIT
+mkdir "$tempDir/empty"
+response=$(cd "$tempDir/empty" && claude -p --model haiku --output-format json --tools "" \
+  --strict-mcp-config --setting-sources user --disable-slash-commands \
+  --no-session-persistence --system-prompt "$systemPrompt" "$description" \
+  < /dev/null 2> "$tempDir/stderr") || true
+if ! jq -e 'type == "object" and .is_error == false and (.result | type) == "string"' <<< "$response" > /dev/null 2>&1; then
+  message=$(jq -r '.result // empty' <<< "$response" 2> /dev/null || true)
+  echo "ai-command: Claude Code couldn't answer: ${message:-$(cat "$tempDir/stderr")}" >&2
+  echo "ai-command: if it isn't signed in, run: claude auth login" >&2
+  exit 1
+fi
+
+# Drop code fences, a leading "$ " and blank lines around the command, in case the model
+# adds them anyway.
+jq -r .result <<< "$response" | sed -e '/^[[:space:]]*```/d' -e 's/^\$ //' | awk '
+  NF { for (; blank > 0; blank--) print ""; print; started = 1; next }
+  started { blank++ }'
