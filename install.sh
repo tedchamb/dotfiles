@@ -40,12 +40,10 @@ if command -v pwsh &> /dev/null
 then
   # shellcheck source=./pwsh/install.sh
   source "$DOTFILESPATH/pwsh/install.sh"
-
-  # shellcheck source=./logfmtpp/install.sh
-  "$DOTFILESPATH/logfmtpp/install.sh"
 else
-  echo "PowerShell (pwsh) not found; skipping PowerShell profile and logfmtpp installation"
+  echo "PowerShell (pwsh) not found; skipping PowerShell profile installation"
 fi
 
-# shellcheck source=./vscode/install.sh
+"$DOTFILESPATH/logfmtpp/install.sh"
+
 "$DOTFILESPATH/vscode/install.sh"

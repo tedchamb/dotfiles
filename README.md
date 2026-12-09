@@ -5,9 +5,12 @@
 Run `./install.sh` to install the dotfiles.
 
 If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
-profile and `logfmtpp` setup, whose release downloader requires PowerShell.
-Other setup steps, including VS Code extensions, still run. Install PowerShell
-and rerun `./install.sh` to enable the skipped steps.
+profile; the other steps still run. Install PowerShell and rerun `./install.sh`
+to add it.
+
+`logfmtpp` releases only include a Linux x86-64 build. On other platforms, such
+as macOS, the installer builds the release from source, which needs Go and git;
+without them it skips `logfmtpp`.
 
 ## Git
 
