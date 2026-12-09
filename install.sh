@@ -15,7 +15,7 @@ fi
 
 # add DOTFILESPATH to .profile
 dotFilesPathCommand="export DOTFILESPATH=$DOTFILESPATH"
-if ! grep "$dotFilesPathCommand" < "$profilePath"
+if ! grep -qxF "$dotFilesPathCommand" "$profilePath"
 then
   echo "$dotFilesPathCommand" >> "$profilePath"
 fi
@@ -29,7 +29,7 @@ then
 
   if ! command -v curl &> /dev/null
   then
-    sudo apt install curl -y
+    sudo apt-get install -y curl
   fi
 fi
 

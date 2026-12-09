@@ -4,13 +4,13 @@ if ! command -v zsh &> /dev/null
 then
   if [[ "$(uname -s)" == "Linux" ]]
   then
-    sudo apt install zsh -y
+    sudo apt-get install -y zsh
   fi
 fi
 
 if [[ ! "$SHELL" == */zsh ]] && [[ -n $USER ]];
 then
-  sudo chsh -s "$(which zsh)" "$USER"
+  sudo chsh -s "$(command -v zsh)" "$USER"
 fi
 
 # ~/.zshrc is a regular file on each machine that sources the shared settings
@@ -44,13 +44,15 @@ fi
 
 if [[ "$(uname -s)" == "Linux" ]]
 then
-  # iTerm2 Shell Integration
+  # iTerm2 Shell Integration, for connecting from iTerm2
   # https://iterm2.com/documentation-shell-integration.html
-  curl -L https://iterm2.com/shell_integration/zsh -o ~/.iterm2_shell_integration.zsh
+  if [[ ! -f ~/.iterm2_shell_integration.zsh ]]; then
+    curl -fsSL --retry 5 -o ~/.iterm2_shell_integration.zsh https://iterm2.com/shell_integration/zsh
+  fi
 fi
 
 # shellcheck source=./p10k/install.zsh
-source ./p10k/install.zsh
+source "$DOTFILESPATH/p10k/install.zsh"
 
 # shellcheck source=./git/install.zsh
-source ./git/install.zsh
+source "$DOTFILESPATH/git/install.zsh"
