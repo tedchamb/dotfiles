@@ -23,6 +23,22 @@ to add it.
   [Codespaces secrets](https://docs.github.com/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces)
   instead.
 
+## Shell tools
+
+| Tool | What it does | Where |
+|---|---|---|
+| [fzf](https://github.com/junegunn/fzf) | Ctrl-R searches your history, Ctrl-T inserts a file path, and Alt-C changes to a directory, all with fuzzy matching | zsh |
+| [zoxide](https://github.com/ajeetdsouza/zoxide) | `z dot` changes to the directory you've used most that matches "dot"; `zi` picks one with fzf | zsh, PowerShell |
+| [zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions) | suggests the rest of the command from your history in grey; press → to accept it | zsh |
+| [zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting) | colors commands as you type, red if they don't exist | zsh |
+
+- The installer downloads the latest fzf and zoxide releases and links them from
+  `~/.local/bin`, as it does for delta. Rerunning it updates them. If another
+  `fzf` or `zoxide` is already on `PATH`, such as from Homebrew, it uses that one.
+- It clones the two zsh plugins into Oh My Zsh's custom plugins folder.
+- `lib/github-release.sh` has the download code that the delta, fzf and zoxide
+  installers share.
+
 ## logfmtpp
 
 `logfmtpp` releases only include a Linux x86-64 build. On other platforms, such

@@ -51,4 +51,8 @@ fi
 
 "$DOTFILESPATH/delta/install.sh"
 
+"$DOTFILESPATH/fzf/install.sh"
+
+"$DOTFILESPATH/zoxide/install.sh"
+
 "$DOTFILESPATH/vscode/install.sh"

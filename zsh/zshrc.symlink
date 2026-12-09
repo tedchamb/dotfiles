@@ -21,6 +21,10 @@ export ZSH="$HOME/.oh-my-zsh"
 
 export POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true
 
+# zsh/install.sh clones zsh-autosuggestions and zsh-syntax-highlighting here.
+# zsh-syntax-highlighting loads at the end of this file, after every key binding.
+zshPluginsPath="${ZSH_CUSTOM:-$ZSH/custom}/plugins"
+
 if (( ${+functions[omz]} )); then
   # ~/.zshrc on this machine already loaded Oh My Zsh, as the Oh My Zsh and
   # Codespaces templates do. Switch to the powerlevel10k theme rather than
@@ -30,10 +34,17 @@ if (( ${+functions[omz]} )); then
     source "$p10kTheme"
   fi
   unset p10kTheme
+  # Oh My Zsh has loaded its plugins already, so load this one directly.
+  if (( ! ${+functions[_zsh_autosuggest_start]} )) && [[ -r "$zshPluginsPath/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
+    source "$zshPluginsPath/zsh-autosuggestions/zsh-autosuggestions.zsh"
+  fi
 elif [[ -r "$ZSH/oh-my-zsh.sh" ]]; then
   ZSH_THEME="powerlevel10k/powerlevel10k"
   if (( ! ${+plugins} )); then
     plugins=(git)
+  fi
+  if [[ -d "$zshPluginsPath/zsh-autosuggestions" ]] && (( ! ${plugins[(Ie)zsh-autosuggestions]} )); then
+    plugins+=(zsh-autosuggestions)
   fi
   source "$ZSH/oh-my-zsh.sh"
 fi
@@ -57,3 +68,24 @@ if (( ${+commands[go]} )); then
   fi
   unset goBinPath
 fi
+
+# fzf (fzf/install.sh): Ctrl-R searches history, Ctrl-T inserts a file path, and Alt-C
+# changes to a directory. Key bindings need a terminal; in a shell without one, such as
+# `zsh -i -c` from a script, fzf's setup only prints errors. Releases before 0.48 lack
+# `fzf --zsh`; skip those too.
+if [[ -n "$TTY" ]] && (( ${+commands[fzf]} )) && fzfZsh="$(fzf --zsh 2>/dev/null)"; then
+  eval "$fzfZsh"
+fi
+unset fzfZsh
+
+# zoxide (zoxide/install.sh): `z dot` changes to the directory you've used most that matches
+# "dot", and `zi` picks one with fzf.
+if (( ${+commands[zoxide]} )); then
+  eval "$(zoxide init zsh)"
+fi
+
+# zsh-syntax-highlighting wraps the key bindings defined before it, so it loads last.
+if (( ! ${+functions[_zsh_highlight]} )) && [[ -r "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+  source "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+fi
+unset zshPluginsPath
