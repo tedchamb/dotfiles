@@ -197,6 +197,44 @@ subjects. They run in an empty folder with only your user settings, so a repo's
 own `CLAUDE.md`, settings and hooks don't apply. Claude Code must be signed in:
 `claude auth login`. The installer links both from `~/.local/bin`.
 
+## Worktrees
+
+`wt`, in zsh, puts each change in its own
+[git worktree](https://git-scm.com/docs/git-worktree): a folder with its own
+branch. Agents, or you and an agent, can then work on several changes in one
+repo at once without touching each other's files.
+
+```bash
+wt fix-login   # start a change, and go to its worktree
+claude         # or copilot: work on it, and open a pull request
+wt             # pick another worktree, with fzf, and go there
+wt done        # once the pull request is merged, clean up
+```
+
+- **`wt NAME`** makes a branch from the latest default branch on GitHub, in
+  `.claude/worktrees/NAME` in the repo, the same folder Claude Code's own
+  `claude --worktree` uses. The branch is named `<your GitHub login>/NAME`, from
+  gh's sign-in. To name branches differently, set `git config --global
+  wt.branchPrefix`, such as to `me/`, or to `""` for no prefix. If the branch
+  already exists, `wt` checks it out there, and if it already has a worktree,
+  `wt` goes to it.
+- **`wt`** on its own picks a worktree with fzf, and goes there. Tab completes
+  the branches that have worktrees.
+- **`wt done`**, in a worktree, or `wt done NAME`, cleans up once the pull
+  request is merged. First it checks that:
+  - the pull request is merged, with gh
+  - the branch has no changes or commits that aren't in the pull request
+  - the merge changed the same lines as the pull request, which works for a
+    squash merge too
+
+  Only then does it remove the worktree and branch, update the default branch,
+  and go back to the repo's main folder. If a check fails, it removes nothing,
+  and says why. If GitHub still has the branch, it says how to delete it.
+
+A new worktree has only what git tracks, so files such as `.env` aren't there.
+The global ignore patterns leave `.claude/worktrees/` out of every repo's
+changes.
+
 ## Homebrew
 
 On macOS, `./install.sh` installs the Homebrew packages in `brew/Brewfile` that

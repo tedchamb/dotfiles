@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+
+# wt: work on each change in its own git worktree, so several agents, or you and an agent, can
+# work in one repo at once without touching each other's files.
+#
+#   wt NAME    Start a change: a new branch from the latest default branch on GitHub, in a
+#              worktree at .claude/worktrees/NAME in the repo, where Claude Code keeps its
+#              own. If the branch exists, check it out there; if it has a worktree, go there.
+#   wt         Pick a worktree with fzf, and go there. Without fzf, list them.
+#   wt done    Once the change's pull request is merged, check that the merge kept all its
+#              changes and nothing is left only here, then remove the worktree and branch,
+#              and update the default branch. Name the change to clean up another one.
+#
+# Branches are named PREFIX/NAME. PREFIX is your GitHub login, from gh, or what
+# `git config wt.branchPrefix` sets, such as "me/" or "" for none.
+#
+# The zsh function wt runs this script and goes to the folder it prints.
+
+set -euo pipefail
+
+say() { printf '%s\n' "$*" >&2; }
+usage() { sed -n '3,17p' "$0" | sed -E 's/^# ?//'; }
+fail() {
+  say "error: $*"
+  exit 1
+}
+
+# Everything runs from main, so bash has read all of this file before git changes anything.
+main() {
+  case "${1:-}" in
+    -h | --help)
+      usage
+      return
+      ;;
+    -*)
+      usage >&2
+      exit 2
+      ;;
+  esac
+  git rev-parse --is-inside-work-tree > /dev/null 2>&1 || fail "this isn't in a git repository"
+  # The main worktree is the first one git lists.
+  repo=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+  if [[ "$(git worktree list --porcelain | sed -n 2p)" == bare ]]; then
+    fail "this repository is bare, so it has no main worktree to work from"
+  fi
+  if (( $# == 0 )); then
+    pick
+  elif [[ "$1" == "done" ]]; then
+    shift
+    finish "$@"
+  elif (( $# == 1 )); then
+    start "$1"
+  else
+    usage >&2
+    exit 2
+  fi
+}
+
+# Each worktree as a line: its path, a tab, and its branch, or "(detached)".
+worktrees() {
+  git -C "$repo" worktree list --porcelain | awk '
+    /^worktree / { path = substr($0, 10); branch = "(detached)"; bare = 0 }
+    /^branch / { branch = substr($0, 8); sub(/^refs\/heads\//, "", branch) }
+    /^bare$/ { bare = 1 }
+    /^$/ { if (!bare) print path "\t" branch }'
+}
+
+# The worktree that has a branch checked out, if one does.
+worktreeOf() {
+  worktrees | awk -F '\t' -v branch="$1" '$2 == branch { print $1; exit }'
+}
+
+branchPrefix() {
+  if git -C "$repo" config --get wt.branchPrefix; then
+    return
+  fi
+  local login
+  login=$(gh config get -h github.com user 2> /dev/null || true)
+  if [[ -n "$login" ]]; then echo "$login/"; fi
+}
+
+defaultBranch() {
+  local ref branch
+  git -C "$repo" remote get-url origin > /dev/null 2>&1 || fail "this repository has no remote named origin"
+  if ref=$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD); then
+    echo "${ref#origin/}"
+    return
+  fi
+  for branch in main master; do
+    if git -C "$repo" show-ref -q --verify "refs/remotes/origin/$branch"; then
+      echo "$branch"
+      return
+    fi
+  done
+  fail "can't tell origin's default branch. Run: git remote set-head origin --auto"
+}
+
+hasBranch() { git -C "$repo" show-ref -q --verify "refs/heads/$1"; }
+hasRemoteBranch() { git -C "$repo" show-ref -q --verify "refs/remotes/origin/$1"; }
+
+start() {
+  local name=$1 prefix branch candidate path existing default
+  prefix=$(branchPrefix)
+  # A branch with the name, with or without the prefix, if there is one; a new one otherwise.
+  branch="$prefix$name"
+  for candidate in "$prefix$name" "$name"; do
+    if [[ -n "$(worktreeOf "$candidate")" ]] || hasBranch "$candidate" || hasRemoteBranch "$candidate"; then
+      branch=$candidate
+      break
+    fi
+  done
+  git check-ref-format --branch "$branch" > /dev/null 2>&1 || fail "$branch isn't a valid branch name"
+
+  existing=$(worktreeOf "$branch")
+  if [[ -n "$existing" ]]; then
+    say "==> $branch is in $existing"
+    echo "$existing"
+    return
+  fi
+
+  path="$repo/.claude/worktrees/${name//\//-}"
+  if [[ -e "$path" ]]; then
+    fail "$path is already there, and doesn't have $branch checked out"
+  fi
+  # Keep the worktrees out of the repository's changes, as Claude Code does.
+  if ! git -C "$repo" check-ignore -q .claude/worktrees/x; then
+    local gitDir
+    gitDir=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+    mkdir -p "$gitDir/info"
+    echo '.claude/worktrees/' >> "$gitDir/info/exclude"
+  fi
+
+  if hasBranch "$branch"; then
+    git -C "$repo" worktree add --quiet "$path" "$branch"
+    say "==> Checked out $branch in $path"
+  elif hasRemoteBranch "$branch"; then
+    git -C "$repo" worktree add --quiet --track -b "$branch" "$path" "origin/$branch"
+    say "==> Checked out $branch from origin in $path"
+  else
+    default=$(defaultBranch)
+    if ! git -C "$repo" fetch --quiet origin "$default"; then
+      say "warning: couldn't fetch origin's $default, so this starts from it as of the last fetch"
+    fi
+    # Not tracking origin's default branch: the first push sets the branch's own upstream.
+    git -C "$repo" worktree add --quiet --no-track -b "$branch" "$path" "origin/$default"
+    say "==> Started $branch from origin/$default, in $path"
+  fi
+  say "    When its pull request is merged, run: wt done"
+  echo "$path"
+}
+
+pick() {
+  local chosen
+  if [[ -t 2 ]] && command -v fzf > /dev/null; then
+    # fzf draws on the terminal, and the path goes to the wt function. Typing matches the
+    # branches, not the paths, which all share the repo's folder.
+    chosen=$(worktrees | awk -F '\t' '{ print $2 "\t" $1 }' |
+      fzf --delimiter '\t' --nth 1 --height 40% --reverse --no-multi --prompt 'worktree> ') || return 0
+    echo "${chosen#*$'\t'}"
+  else
+    worktrees | awk -F '\t' '{ printf "%-40s %s\n", $2, $1 }' >&2
+  fi
+}
+
+finish() {
+  local path branch prefix
+  if (( $# > 1 )); then
+    usage >&2
+    exit 2
+  elif (( $# == 1 )); then
+    prefix=$(branchPrefix)
+    for branch in "$prefix$1" "$1"; do
+      path=$(worktreeOf "$branch")
+      if [[ -n "$path" ]]; then break; fi
+    done
+    if [[ -z "$path" ]]; then
+      path="$repo/.claude/worktrees/${1//\//-}"
+      [[ -d "$path" ]] || fail "no worktree has $prefix$1 or $1 checked out"
+      branch=$(git -C "$path" symbolic-ref -q --short HEAD) || fail "$path isn't on a branch"
+    fi
+  else
+    path=$(git rev-parse --show-toplevel)
+    branch=$(git symbolic-ref -q --short HEAD) || fail "this worktree isn't on a branch"
+  fi
+
+  # Nothing is removed until every check passes.
+  if [[ -n "$(git -C "$path" status --porcelain)" ]]; then
+    fail "$path has uncommitted changes, so nothing was removed. Commit them, or remove them"
+  fi
+  command -v gh > /dev/null || fail "checking the pull request needs gh, which isn't installed"
+  local fields number state url head base merge
+  fields=$(cd "$path" && gh pr view "$branch" --json number,state,url,headRefOid,baseRefName,mergeCommit \
+    --jq '[.number, .state, .url, .headRefOid, .baseRefName, (.mergeCommit.oid // "")] | @tsv') ||
+    fail "couldn't find a pull request for $branch, so nothing was removed"
+  IFS=$'\t' read -r number state url head base merge <<< "$fields"
+  if [[ "$state" != MERGED ]]; then
+    fail "pull request #$number isn't merged, it's $(tr '[:upper:]' '[:lower:]' <<< "$state"), so nothing was removed: $url"
+  fi
+  if [[ "$branch" == "$base" ]]; then
+    fail "$branch is the branch pull request #$number merged into, so it stays"
+  fi
+
+  say "==> Checking $branch against pull request #$number"
+  git -C "$repo" fetch --quiet origin "$base" || fail "couldn't fetch origin's $base, so nothing was removed"
+  if ! git -C "$repo" cat-file -e "$head^{commit}" 2> /dev/null; then
+    git -C "$repo" fetch --quiet origin "pull/$number/head" || fail "couldn't fetch pull request #$number, so nothing was removed"
+  fi
+  git -C "$repo" cat-file -e "$merge^{commit}" 2> /dev/null || fail "couldn't find merge $merge in origin's $base, so nothing was removed"
+  if ! git -C "$repo" merge-base --is-ancestor "$branch" "$head"; then
+    fail "$branch has commits that pull request #$number doesn't, so nothing was removed. Push them, or remove the branch yourself"
+  fi
+  # A squash or rebase merge makes new commits, so compare the lines the pull request changed,
+  # from where it left the base branch, with the lines the merge changed.
+  local mergeBase
+  mergeBase=$(git -C "$repo" merge-base "$head" "$merge^")
+  if ! diff <(changedLines "$merge^" "$merge") <(changedLines "$mergeBase" "$head") > /dev/null; then
+    fail "the merge, ${merge:0:7}, doesn't change the same lines as pull request #$number, so nothing was removed. Compare them: git diff $merge^ $merge, and git diff $mergeBase $head"
+  fi
+
+  if [[ "$path" == "$repo" ]]; then
+    git -C "$repo" switch --quiet "$base"
+    say "==> Switched $repo to $base"
+  else
+    git -C "$repo" worktree remove "$path"
+    say "==> Removed $path"
+  fi
+  git -C "$repo" branch -D "$branch" >&2
+
+  if [[ "$(git -C "$repo" symbolic-ref -q --short HEAD)" != "$base" ]]; then
+    say "==> Left $repo as it is, since it isn't on $base"
+  elif [[ -n "$(git -C "$repo" status --porcelain)" ]]; then
+    say "==> Left $repo as it is, since it has uncommitted changes"
+  elif git -C "$repo" merge --quiet --ff-only "origin/$base" > /dev/null; then
+    say "==> Updated $base in $repo"
+  else
+    say "warning: couldn't fast-forward $base in $repo to origin/$base"
+  fi
+  if git -C "$repo" ls-remote --quiet --exit-code --heads origin "$branch" > /dev/null 2>&1; then
+    say "    GitHub still has the branch. To delete it, run: git push origin --delete $branch"
+  fi
+  echo "$repo"
+}
+
+# The lines a diff adds and removes, sorted, without the file names.
+changedLines() {
+  git -C "$repo" diff -U0 "$1" "$2" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | sort || true
+}
+
+main "$@"
+exit

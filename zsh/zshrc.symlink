@@ -99,6 +99,28 @@ if (( ${+commands[zoxide]} )); then
   eval "$(zoxide init zsh)"
 fi
 
+# wt NAME: start a change in its own git worktree, and go there. wt: pick a worktree to go to.
+# wt done: clean up once the change's pull request is merged. See git/wt.
+function wt {
+  local dir
+  dir=$("$DOTFILESPATH/git/wt" "$@") || return
+  if [[ -d "$dir" ]]; then
+    cd "$dir"
+  elif [[ -n "$dir" ]]; then
+    print -r -- "$dir"
+  fi
+}
+# Tab completes the branches that have worktrees.
+function _wt {
+  local -a branches
+  branches=(${(f)"$(git worktree list --porcelain 2> /dev/null | sed -n 's|^branch refs/heads/||p')"})
+  compadd -a branches
+  if (( CURRENT == 2 )); then compadd done; fi
+}
+if (( ${+functions[compdef]} )); then
+  compdef _wt wt
+fi
+
 # Ctrl+X Ctrl+A: replace what you typed, such as "find files over 100 MB changed this
 # week", with a command that does it, written by Claude Code (ai/ai-command). Check it, then
 # press Enter to run it; this doesn't run it.

@@ -27,7 +27,7 @@ jobs:
           shellcheck --version
           # The bash and sh scripts. The zsh files (zsh/zshrc.symlink, p10k/p10k.zsh.symlink)
           # are left out: ShellCheck doesn't support zsh.
-          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit | xargs -0 shellcheck --external-sources
+          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit git/wt | xargs -0 shellcheck --external-sources
 
   install:
     strategy:
@@ -155,6 +155,53 @@ jobs:
             script -qec "zsh -i '$RUNNER_TEMP/ctrl-x-ctrl-a.zsh'" /dev/null < /dev/null > /dev/null
           fi
           grep -q _dotfiles_ai_command "$RUNNER_TEMP/ctrl-x-ctrl-a"
+
+      - name: Check wt, the worktree shortcut
+        env:
+          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
+        run: |
+          set -x
+          cd "$RUNNER_TEMP"
+          g() { git -c user.name=CI -c user.email=ci@example.invalid -c commit.gpgsign=false "$@"; }
+          # A stand-in GitHub repo; work, a clone to work in; and github, a clone that merges
+          g init -q -b main seed
+          echo one > seed/file
+          g -C seed add file
+          g -C seed commit -q -m one
+          git clone -q --bare seed origin.git
+          git clone -q origin.git work
+          git clone -q origin.git github
+          git -C work config wt.branchPrefix ci/
+          # wt NAME starts a branch from origin's main in .claude/worktrees/NAME, and goes there
+          repo=$(cd work && pwd -P)
+          worktree="$repo/.claude/worktrees/feature"
+          test "$(cd work && zsh -i -c 'wt feature > /dev/null && pwd -P' 2> /dev/null | tail -n 1)" = "$worktree"
+          test "$(git -C "$worktree" symbolic-ref --short HEAD)" = ci/feature
+          # and the worktree isn't a change in the repo
+          test -z "$(git -C work status --porcelain)"
+          # Change it, push it, and squash-merge it on the stand-in GitHub
+          echo two > "$worktree/file"
+          g -C "$worktree" commit -q -am two
+          g -C "$worktree" push -q origin ci/feature
+          g -C github fetch -q origin
+          g -C github merge -q --squash origin/ci/feature
+          g -C github commit -q -m "Squashed ci/feature"
+          g -C github push -q origin main
+          # A gh that reports the pull request as merged
+          head=$(git -C "$worktree" rev-parse HEAD)
+          squash=$(git -C github rev-parse HEAD)
+          mkdir stub
+          cat > stub/gh <<EOF
+          #!/bin/sh
+          printf '1\tMERGED\thttps://github.example/pull/1\t$head\tmain\t$squash\n'
+          EOF
+          chmod +x stub/gh
+          # wt done checks the merge, removes the worktree and branch, updates main, and goes
+          # back to the repo
+          test "$(cd "$worktree" && PATH="$RUNNER_TEMP/stub:$PATH" zsh -i -c 'wt done && pwd -P' 2> /dev/null | tail -n 1)" = "$repo"
+          test ! -e "$worktree"
+          test -z "$(git -C work branch --list ci/feature)"
+          test "$(git -C work rev-parse main)" = "$squash"
 
       - name: Check commit signing
         run: |
