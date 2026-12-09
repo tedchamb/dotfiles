@@ -119,6 +119,13 @@ jobs:
           git verify-commit HEAD
           git log --show-signature -1 | grep -q 'Good "git" signature'
 
+      - name: Check Claude Code's instructions
+        run: |
+          set -x
+          # ~/.claude/CLAUDE.md imports the shared instructions, once across both runs
+          test "$(grep -cxF "@$(pwd -P)/claude/CLAUDE.md" ~/.claude/CLAUDE.md)" = 1
+          test -f claude/CLAUDE.md
+
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its
     # ~/.zshrc loads Oh My Zsh itself, and it has its own versions of the tools.
