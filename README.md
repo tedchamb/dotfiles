@@ -90,6 +90,19 @@ only a rerun of `./install.sh`. It checks:
 a codespace uses when its repo has no dev container configuration
 (`mcr.microsoft.com/devcontainers/universal`).
 
+CI also runs every Monday on main, so that a new release of something the
+installer downloads, or a change to the runners or the Codespaces image, shows
+up before a new machine needs the installer. When a weekly run fails, it opens
+an issue, "The weekly install test fails", or comments on the one that's open.
+The next weekly run that passes closes it. To do the same now, run:
+
+```bash
+gh workflow run test-install.yml -f report=true
+```
+
+GitHub turns off a public repo's weekly runs after 60 days without activity in
+it. To turn them back on, run `gh workflow enable test-install.yml`.
+
 ## AI tools
 
 The installer installs two AI coding agents on every machine, with their

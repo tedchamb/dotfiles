@@ -6,8 +6,18 @@ on:
   pull_request:
     branches: [ "main" ]
 
+  # Every Monday, so that a new release of something the installer downloads, or a change to
+  # the runners or the Codespaces image, shows up before a new machine needs the installer
+  schedule:
+    - cron: "23 6 * * 1"
+
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
+    inputs:
+      report:
+        description: Open or close the issue about the weekly run, as the weekly run does
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -510,3 +520,41 @@ jobs:
               ./install.sh
               ./install.sh
               ./doctor.sh'
+
+  report:
+    # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
+    # open, and close it once a weekly run passes again
+    if: always() && (github.event_name == 'schedule' || inputs.report)
+    needs: [ shellcheck, install, codespaces ]
+    runs-on: ubuntu-24.04-firewall
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      NEEDS: ${{ toJSON(needs) }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Open, update or close the issue
+        run: |
+          title="The weekly install test fails"
+          issue=$(gh issue list --state open --limit 200 --json number,title |
+            jq -r --arg title "$title" 'map(select(.title == $title))[0].number // empty')
+          jobs=$(jq -r 'to_entries[] | select(.value.result != "success") | "- \(.key): \(.value.result)"' <<< "$NEEDS")
+          if [[ "$FAILED" == true && -n "$issue" ]]; then
+            gh issue comment "$issue" --body "$(printf 'It still fails: %s\n\n%s' "$RUN_URL" "$jobs")"
+          elif [[ "$FAILED" == true ]]; then
+            gh issue create --title "$title" --body-file - << EOF
+          The weekly run of the install test on main didn't pass: $RUN_URL
+
+          $jobs
+
+          It tests main as it is, so the cause is usually outside this repo: a new release of something the installer downloads, or a change to the runners or the Codespaces image. Fix it in a pull request. This issue closes when a weekly run passes again.
+          EOF
+          elif [[ -n "$issue" ]]; then
+            gh issue close "$issue" --comment "It passes again: $RUN_URL"
+          else
+            echo "It passes, and no issue is open"
+          fi
