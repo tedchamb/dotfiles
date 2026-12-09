@@ -43,6 +43,12 @@ if [[ -r ~/.p10k.zsh ]]; then
   source ~/.p10k.zsh
 fi
 
+# Commands installed for this user, such as logfmtpp, go in ~/.local/bin. Append it,
+# so commands installed for the whole system come first.
+if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+  export PATH="$PATH:$HOME/.local/bin"
+fi
+
 # Add Go's bin directory to PATH.
 if (( ${+commands[go]} )); then
   goBinPath="$(go env GOPATH)/bin"

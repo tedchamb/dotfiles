@@ -83,3 +83,18 @@ jobs:
           # zsh and PowerShell both get the shared and the machine's variables
           test "$(zsh -i -c 'print -r -- "$GONOSUMDB|$DOTFILES_CI_CHECK"' 2>/dev/null | tail -1)" = 'github.com/github/*|from env.local'
           test "$(pwsh -NoLogo -Command '"$env:GONOSUMDB|$env:DOTFILES_CI_CHECK"')" = 'github.com/github/*|from env.local'
+
+      - name: Check links and logfmtpp
+        env:
+          POWERLEVEL9K_DISABLE_GITSTATUS: "true"
+        run: |
+          set -x
+          # the prompt settings and the PowerShell profile link into this repo
+          test "$(readlink ~/.p10k.zsh)" = "$(pwd -P)/p10k/p10k.zsh.symlink"
+          test "$(readlink ~/.config/powershell/Microsoft.PowerShell_profile.ps1)" = "$(pwd -P)/pwsh/Microsoft.PowerShell_profile.ps1"
+          # logfmtpp is linked from ~/.local/bin without sudo, and zsh and PowerShell find it
+          test "$(readlink ~/.local/bin/logfmtpp)" = "$(pwd -P)/logfmtpp/bin/logfmtpp"
+          test "$(zsh -i -c 'whence -p logfmtpp' 2>/dev/null | tail -1)" = "$HOME/.local/bin/logfmtpp"
+          test "$(pwsh -NoLogo -Command '(Get-Command logfmtpp).Source')" = "$HOME/.local/bin/logfmtpp"
+          # and it runs
+          printf 'level=info msg="hello from ci"\n' | ~/.local/bin/logfmtpp | grep -q 'hello from ci'
