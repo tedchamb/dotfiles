@@ -1,0 +1,22 @@
+# Homebrew packages for every Mac. On macOS, ./install.sh installs the ones that are
+# missing, through brew/install.sh; it doesn't upgrade the rest, so run `brew upgrade`
+# for that. `dotfiles doctor` lists any that are missing.
+
+# Command-line tools
+brew "git"
+brew "git-lfs"
+brew "gh"
+brew "curl"
+brew "jq"
+brew "make"
+brew "cmake"
+brew "pkgconf"
+brew "go"
+brew "golangci-lint"
+brew "go-task"
+brew "node@22", link: true
+brew "python@3.14"
+
+# Apps
+cask "git-credential-manager"
+cask "db-browser-for-sqlite"
