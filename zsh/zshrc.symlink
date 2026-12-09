@@ -13,7 +13,22 @@ if [[ -r ~/.iterm2_shell_integration.zsh ]]; then
   source ~/.iterm2_shell_integration.zsh
 fi
 
-alias dotfiles="cd '$DOTFILESPATH'"
+# dotfiles: go to this repo. dotfiles doctor: check this machine's setup (doctor.sh).
+if (( ${+aliases[dotfiles]} )); then
+  unalias dotfiles  # earlier versions defined an alias, which would hide the function
+fi
+function dotfiles {
+  if (( $# == 0 )); then
+    cd "$DOTFILESPATH"
+  elif [[ "$1" == doctor ]]; then
+    shift
+    "$DOTFILESPATH/doctor.sh" "$@"
+  else
+    print -u2 "usage: dotfiles [doctor]"
+    return 2
+  fi
+}
+
 alias ev='env | sort'
 
 # Path to oh-my-zsh installation.

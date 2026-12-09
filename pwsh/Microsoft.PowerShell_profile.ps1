@@ -13,6 +13,10 @@
         $profileTarget = Join-Path (Split-Path -Parent $profilePath) $profileTarget
     }
     $dotfilesPath = Split-Path -Parent (Split-Path -Parent $profileTarget)
+    # zsh gets DOTFILESPATH from ~/.profile, which PowerShell doesn't read.
+    if (-not $env:DOTFILESPATH) {
+        $env:DOTFILESPATH = $dotfilesPath
+    }
 
     foreach ($envFile in (Join-Path $dotfilesPath 'env/env.sh'), (Join-Path $HOME '.config/dotfiles/env.local')) {
         if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
@@ -34,6 +38,17 @@
     $pathSeparator = [System.IO.Path]::PathSeparator
     if (($env:PATH -split $pathSeparator) -notcontains $localBin) {
         $env:PATH = $env:PATH + $pathSeparator + $localBin
+    }
+}
+
+# dotfiles: go to the dotfiles repo. dotfiles doctor: check this machine's setup (doctor.sh).
+function global:dotfiles {
+    if ($args.Count -eq 0) {
+        Set-Location -LiteralPath $env:DOTFILESPATH
+    } elseif ($args[0] -eq 'doctor') {
+        & (Join-Path $env:DOTFILESPATH 'doctor.sh') @($args | Select-Object -Skip 1)
+    } else {
+        Write-Error 'usage: dotfiles [doctor]'
     }
 }
 

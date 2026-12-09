@@ -8,6 +8,25 @@ If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
 profile; the other steps still run. Install PowerShell and rerun `./install.sh`
 to add it.
 
+## Checking the setup
+
+Run `dotfiles doctor`, in zsh or PowerShell, to check this machine's setup. It
+changes nothing, and for each problem it finds it says how to fix it; most need
+only a rerun of `./install.sh`. It checks:
+
+- this repo: its branch, and whether it's behind `origin/main`
+- git: `~/.gitconfig` includes the shared settings, the global ignore patterns
+  and delta are in effect, and git has a credential helper
+- zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
+  loads Oh My Zsh once, both plugins and zoxide, without errors
+- the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
+- environment variables: zsh and PowerShell both get the ones in `env/env.sh`
+  and `env.local`
+- PowerShell: the profile loads without errors and has `~/.local/bin` and zoxide
+
+`dotfiles` on its own goes to this repo. CI runs the same checks, as
+`./doctor.sh`, after it runs the installer.
+
 ## Environment variables
 
 - `env/env.sh` holds the variables for every machine, such as the Go proxy
