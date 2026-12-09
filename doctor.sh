@@ -163,6 +163,37 @@ elif [[ -z "$helpers" ]]; then
 else
   ok "credential helper: $(printf '%s\n' "$helpers" | tail -n 1)"
 fi
+# Commit signing, which git/install.zsh sets up with an SSH key. A codespace signs commits itself.
+if [[ "${CODESPACES:-}" != true ]]; then
+  signingKey=$(gitConfig user.signingkey)
+  signingKeyFile=${signingKey/#\~/$HOME}
+  signingKeyFile=${signingKeyFile%.pub}
+  if [[ "$(gitConfig --bool commit.gpgsign)" != true ]]; then
+    if [[ "$(git config --file "$HOME/.gitconfig" --bool commit.gpgsign)" == false ]]; then
+      ok "commit signing is turned off in ~/.gitconfig"
+    elif compgen -G "$HOME/.ssh/id_*.pub" > /dev/null; then
+      warn "commits aren't signed" "$reinstall"
+    else
+      warn "commits aren't signed, and there's no SSH key in ~/.ssh to sign them with" "run: ssh-keygen -t ed25519, then $reinstall"
+    fi
+  elif [[ "$(gitConfig gpg.format)" != ssh ]]; then
+    ok "commits are signed with $(gitConfig gpg.format || echo GPG)"
+  elif [[ -z "$signingKey" ]]; then
+    problem "commit signing is on, but user.signingkey isn't set, so commits fail" "run: git config --global user.signingkey ~/.ssh/id_ed25519.pub"
+  elif [[ "$signingKey" == ssh-* || "$signingKey" == key::* ]]; then
+    ok "commits are signed with the SSH key in user.signingkey"
+  elif [[ ! -r "$signingKeyFile.pub" ]]; then
+    problem "commit signing is on, but its key $signingKey doesn't exist, so commits fail" "set user.signingkey in ~/.gitconfig to your SSH public key"
+  elif ssh-add -L 2> /dev/null | grep -qF "$(cut -d ' ' -f 2 "$signingKeyFile.pub")" ||
+    ssh-keygen -y -P '' -f "$signingKeyFile" > /dev/null 2>&1; then
+    ok "commits are signed with $signingKey"
+  else
+    # The key has a passphrase. git signs with ssh-keygen, which uses the key from the SSH agent,
+    # and asks for the passphrase when the agent doesn't have it.
+    if [[ "$(uname -s)" == Darwin ]]; then addKey="ssh-add --apple-use-keychain"; else addKey="ssh-add"; fi
+    warn "commits are signed with $signingKey, but the SSH agent doesn't have it, so each commit asks for its passphrase" "run: $addKey '$signingKeyFile'"
+  fi
+fi
 
 section "zsh"
 case "$(uname -s)" in
