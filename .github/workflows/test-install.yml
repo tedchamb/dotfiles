@@ -11,7 +11,12 @@ on:
 
 jobs:
   install:
-    runs-on: ubuntu-24.04-firewall
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04-firewall, macos-latest ]
+
+    runs-on: ${{ matrix.os }}
 
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it

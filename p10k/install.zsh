@@ -5,6 +5,5 @@ if [ ! -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/themes/powerlevel10k" ]; then
 fi
 
 if [[ ! -L "$HOME/.p10k.zsh" && ! -e "$HOME/.p10k.zsh" ]]; then
-  mkdir "$HOME/.config/powershell" --parent
   ln -s "$DOTFILESPATH/p10k/p10k.zsh.symlink" "$HOME/.p10k.zsh"
 fi
