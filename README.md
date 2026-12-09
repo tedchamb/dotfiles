@@ -8,6 +8,20 @@ If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
 profile; the other steps still run. Install PowerShell and rerun `./install.sh`
 to add it.
 
+## Setting up a new machine
+
+1. Clone this repo and run `./install.sh`. On a Mac, install
+   [Homebrew](https://brew.sh) first.
+2. Sign in to the tools that need it:
+
+   ```bash
+   gh auth login
+   claude auth login
+   ```
+
+   GitHub Copilot CLI uses gh's sign-in, so it needs no step of its own.
+3. Run `dotfiles doctor` to check the rest.
+
 ## Checking the setup
 
 Run `dotfiles doctor`, in zsh or PowerShell, to check this machine's setup. It
@@ -16,10 +30,13 @@ only a rerun of `./install.sh`. It checks:
 
 - this repo: its branch, and whether it's behind `origin/main`
 - git: `~/.gitconfig` includes the shared settings, the global ignore patterns
-  and delta are in effect, and git has a credential helper
+  and delta are in effect, git has a credential helper, and commits are signed
+  with a key git can use
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
+- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in, and
+  `~/.claude/CLAUDE.md` imports the shared instructions
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
@@ -29,6 +46,23 @@ only a rerun of `./install.sh`. It checks:
 `./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
 a codespace uses when its repo has no dev container configuration
 (`mcr.microsoft.com/devcontainers/universal`).
+
+## AI tools
+
+The installer installs two AI coding agents on every machine, with their
+official installers:
+
+- [Claude Code](https://code.claude.com/docs) (`claude`)
+- [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli)
+  (`copilot`)
+
+Both go in `~/.local/bin`, without `sudo`, and update themselves. A tool that is
+already installed, such as from Homebrew or npm, is left alone. If a download
+fails, the installer warns and goes on; `dotfiles doctor` then reports the
+missing tool.
+
+Where VS Code is installed, the installer also adds the Claude Code, GitHub
+Copilot and GitHub Copilot Chat extensions.
 
 ## Homebrew
 
@@ -117,6 +151,25 @@ on a machine, set it in `~/.gitconfig`.
   the newest commits first, and tags in version order.
 - `init.defaultBranch = main`.
 
+### Commit signing
+
+The installer signs commits and tags with your SSH key (`~/.ssh/id_ed25519.pub`,
+or else `id_ecdsa` or `id_rsa`), so GitHub shows them as Verified.
+
+- It sets this up in `~/.gitconfig`, for each machine, and only if `~/.gitconfig`
+  doesn't set `user.signingkey` or `commit.gpgsign` already. To keep a machine
+  from signing, set `commit.gpgsign = false` there.
+- It skips codespaces, where GitHub signs commits itself.
+- It writes `~/.config/git/allowed_signers`, so `git log --show-signature`
+  can check the signatures.
+- GitHub shows the commits as Verified once you add the key there as a
+  signing key, once per key:
+
+  ```bash
+  gh auth refresh -h github.com -s admin:ssh_signing_key
+  gh ssh-key add ~/.ssh/id_ed25519.pub --type signing --title "$(hostname -s)"
+  ```
+
 ### delta
 
 Diffs in `git diff`, `log -p`, `show` and `add -p` go through
@@ -134,3 +187,25 @@ Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 `./install.sh` replaces it. If tools had written settings into
 `git/gitconfig.symlink`, the installer warns: move those settings to
 `~/.gitconfig`, then discard the change in this repo.
+
+## Claude Code
+
+`claude/CLAUDE.md` holds the instructions Claude Code follows in every project:
+how to handle pull requests, how to test, and what to keep out of public repos.
+
+Claude Code reads `~/.claude/CLAUDE.md` in every project. The installer keeps
+that a regular file on each machine, and adds this line at its top:
+
+```text
+@/path/to/dotfiles/claude/CLAUDE.md
+```
+
+Claude Code loads the imported file with it, so:
+
+- Shared instructions go in `claude/CLAUDE.md`.
+- Instructions for one machine go below that line in `~/.claude/CLAUDE.md`, and
+  stay out of this public repo. So does anything Claude Code writes there when
+  asked to.
+
+To see the files Claude Code loaded, run `/context all` in a session and look
+under Memory files.

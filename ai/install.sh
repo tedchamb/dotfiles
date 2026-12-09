@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+
+# Installs the AI coding agents Claude Code (claude) and GitHub Copilot CLI (copilot) with
+# their official installers, which put them in ~/.local/bin without sudo and check the
+# download's checksum. Both update themselves after that, so a tool that is already
+# installed, from these installers, Homebrew or npm, is left alone.
+
+set -e
+
+# Put ~/.local/bin on PATH: to find tools these installers put there on an earlier run, and
+# so Copilot's installer doesn't offer to add it to a shell startup file (zsh and
+# PowerShell already have it).
+export PATH="$HOME/.local/bin:$PATH"
+
+# installAgent <name> <command> <installer URL>
+# A failed download warns instead of stopping ./install.sh; `dotfiles doctor` then reports
+# the missing tool.
+installAgent() {
+  local name=$1 command=$2 url=$3
+  if command -v "$command" > /dev/null 2>&1; then
+    echo "$name is already installed: $(command -v "$command")"
+    return 0
+  fi
+  echo "Installing $name with its installer, $url"
+  local installer
+  installer=$(mktemp)
+  if curl -fsSL --retry 5 -o "$installer" "$url" && bash "$installer" < /dev/null; then
+    rm -f "$installer"
+  else
+    rm -f "$installer"
+    echo "warning: couldn't install $name; to install it yourself, run: curl -fsSL $url | bash" >&2
+  fi
+}
+
+installAgent "Claude Code" claude https://claude.ai/install.sh
+installAgent "GitHub Copilot CLI" copilot https://gh.io/copilot-install
+
+# Say how to sign in, when a tool isn't yet. `dotfiles doctor` checks the same.
+if command -v claude > /dev/null 2>&1 && claude --help 2> /dev/null | grep -qE '^ +auth( |$)' &&
+  ! claude auth status > /dev/null 2>&1; then
+  echo "Next, sign in to Claude Code: claude auth login"
+fi
+if command -v copilot > /dev/null 2>&1 && [[ -z "${COPILOT_GITHUB_TOKEN:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
+  ! { command -v gh > /dev/null 2>&1 && gh auth status -h github.com > /dev/null 2>&1; }; then
+  echo "Next, sign in to GitHub Copilot CLI: gh auth login (Copilot CLI uses gh's sign-in), or copilot login"
+fi
