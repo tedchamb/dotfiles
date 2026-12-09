@@ -35,8 +35,8 @@ only a rerun of `./install.sh`. It checks:
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
-- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in, and
-  both read the shared instructions
+- AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
+  both read the shared instructions, and the AI shortcuts are linked
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - Ghostty: it uses the shared config, and where it's installed, it accepts it
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
@@ -65,6 +65,35 @@ missing tool.
 Where VS Code is installed, the installer also adds the Claude Code extension.
 VS Code comes with GitHub Copilot, so it needs no extension of its own.
 
+## MCP servers
+
+The installer gives Claude Code and GitHub Copilot CLI the same
+[MCP servers](https://modelcontextprotocol.io), listed in `mcp/servers.json`,
+in every project:
+
+- **`github`:** [GitHub's MCP server](https://github.com/github/github-mcp-server),
+  to read issues, pull requests, code and CI runs with their logs. It's
+  read-only, so none of its tools can change anything; Claude Code still has
+  `gh` for that. Claude Code signs in with gh's token, which
+  `mcp/github-headers.sh` gets each time it connects, so no token is stored.
+  Copilot CLI has this server built in.
+- **`microsoft-learn`:** [Microsoft's documentation](https://github.com/MicrosoftDocs/mcp),
+  current for Azure, .NET and the rest. It needs no sign-in.
+- **`context7`:** current documentation for libraries and frameworks, from
+  [Context7](https://github.com/upstash/context7). It needs no sign-in, but
+  has lower rate limits without an API key.
+
+Each tool's own command adds them: `claude mcp add-json --scope user` and
+`copilot mcp add`. A server that's already there under the same name is left
+alone, so a machine can keep its own version, such as `context7` with an API
+key. To get the shared one back, remove it, with `claude mcp remove <name> -s
+user` or `copilot mcp remove <name>`, then rerun `./install.sh`.
+`dotfiles doctor` checks both tools have them, and that gh is signed in for
+GitHub's server.
+
+Both tools ask before they use one of these servers' tools, as for their other
+tools, unless you've allowed it.
+
 ## Claude Code settings
 
 The installer adds two settings to each machine's `~/.claude/settings.json`,
@@ -88,6 +117,35 @@ which Claude Code reads everywhere it runs:
 Claude Code's settings can't include another file, so the installer merges these
 two into `~/.claude/settings.json` with `jq`, and keeps everything else in it.
 Settings for one machine, such as permission rules, stay there.
+
+## AI shortcuts
+
+Two shortcuts ask Claude Code for quick help in the shell. Neither runs anything
+you haven't seen:
+
+- **Ctrl+X Ctrl+A,** in zsh and PowerShell: type what you want to do, then
+  press it. Claude Code replaces what you typed with a command that does it, for
+  you to check and run with Enter:
+
+  ```text
+  $ find files over 100 MB changed this week      ← press Ctrl+X Ctrl+A
+  $ find . -type f -size +100M -mtime -7
+  ```
+
+  It writes for your shell and operating system, and fixes a command you typed
+  that doesn't work. From a script or another shell, `ai-command <description>`
+  prints the command.
+- **`git ai-commit`:** drafts a commit message for the staged changes, in the
+  style of the repo's recent commits, and opens your editor with it. Save to
+  commit, or delete it all to cancel. It takes `git commit`'s options, such as
+  `-s`.
+
+Both use `claude -p` with no tools, so Claude can only answer, not run commands
+or read files. The commands use the quick Haiku model and commit messages use
+Sonnet. They send only what you typed, or the staged diff and recent commit
+subjects. They run in an empty folder with only your user settings, so a repo's
+own `CLAUDE.md`, settings and hooks don't apply. Claude Code must be signed in:
+`claude auth login`. The installer links both from `~/.local/bin`.
 
 ## Homebrew
 

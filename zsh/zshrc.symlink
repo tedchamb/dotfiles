@@ -99,6 +99,30 @@ if (( ${+commands[zoxide]} )); then
   eval "$(zoxide init zsh)"
 fi
 
+# Ctrl+X Ctrl+A: replace what you typed, such as "find files over 100 MB changed this
+# week", with a command that does it, written by Claude Code (ai/ai-command). Check it, then
+# press Enter to run it; this doesn't run it.
+function _dotfiles_ai_command {
+  if [[ -z "${BUFFER//[[:space:]]/}" ]]; then
+    zle -M "Type what you want to do, then press Ctrl+X Ctrl+A"
+    return
+  fi
+  zle -M "Asking Claude Code..."
+  zle -R
+  local result
+  if result=$("$DOTFILESPATH/ai/ai-command" --shell zsh "$BUFFER" 2>&1) && [[ -n "$result" ]]; then
+    BUFFER=$result
+    CURSOR=${#BUFFER}
+    zle -M ""
+  else
+    zle -M "$result"
+  fi
+}
+if [[ -n "$TTY" && -n "$DOTFILESPATH" ]]; then
+  zle -N _dotfiles_ai_command
+  bindkey '^X^A' _dotfiles_ai_command
+fi
+
 # zsh-syntax-highlighting wraps the key bindings defined before it, so it loads last.
 if (( ! ${+functions[_zsh_highlight]} )) && [[ -r "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
   source "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
