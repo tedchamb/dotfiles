@@ -36,7 +36,7 @@ only a rerun of `./install.sh`. It checks:
   loads Oh My Zsh once, both plugins and zoxide, without errors
 - the tools: delta, fzf, zoxide and logfmtpp are on `PATH`, and run
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in, and
-  `~/.claude/CLAUDE.md` imports the shared instructions
+  both read the shared instructions
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
@@ -188,10 +188,11 @@ Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 `git/gitconfig.symlink`, the installer warns: move those settings to
 `~/.gitconfig`, then discard the change in this repo.
 
-## Claude Code
+## Instructions for AI agents
 
-`claude/CLAUDE.md` holds the instructions Claude Code follows in every project:
-how to handle pull requests, how to test, and what to keep out of public repos.
+`claude/CLAUDE.md` holds the instructions Claude Code and GitHub Copilot CLI
+follow in every project: how to handle pull requests, how to test, and what to
+keep out of public repos.
 
 Claude Code reads `~/.claude/CLAUDE.md` in every project. The installer keeps
 that a regular file on each machine, and adds this line at its top:
@@ -209,3 +210,8 @@ Claude Code loads the imported file with it, so:
 
 To see the files Claude Code loaded, run `/context all` in a session and look
 under Memory files.
+
+GitHub Copilot CLI follows the same instructions. It reads
+`~/.copilot/instructions/*.instructions.md` in every project, and the installer
+links `~/.copilot/instructions/dotfiles.instructions.md` to `claude/CLAUDE.md`.
+Instructions for one machine go in `~/.copilot/copilot-instructions.md`.

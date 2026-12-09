@@ -1,8 +1,11 @@
 # Instructions for every project
 
-These apply in every project, on every machine. They live in claude/CLAUDE.md in
-my public dotfiles repo, which each machine's ~/.claude/CLAUDE.md imports.
-Instructions for one machine go in that machine's ~/.claude/CLAUDE.md instead.
+These apply in every project, on every machine, to Claude Code and GitHub
+Copilot CLI. They live in claude/CLAUDE.md in my public dotfiles repo: each
+machine's ~/.claude/CLAUDE.md imports it, and
+~/.copilot/instructions/dotfiles.instructions.md links to it. Instructions for
+one machine go in that machine's ~/.claude/CLAUDE.md or
+~/.copilot/copilot-instructions.md instead.
 
 ## Changes and pull requests
 
