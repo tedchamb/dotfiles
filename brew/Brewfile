@@ -24,3 +24,8 @@ cask "db-browser-for-sqlite"
 # Ghostty updates itself. A Mac that got it from ghostty.org has it outside Homebrew, which
 # won't install over it, so it's left alone.
 cask "ghostty" unless File.exist?("/Applications/Ghostty.app")
+
+# Fonts. The zsh prompt's segment arrows and git branch icon are Powerline glyphs, which
+# Ghostty draws itself but Terminal.app needs a font for: set its profile's font to
+# MesloLGS NF.
+cask "font-meslo-for-powerlevel10k"

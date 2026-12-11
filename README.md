@@ -307,6 +307,13 @@ If a new terminal wouldn't find Homebrew, the installer adds the line that
 Homebrew's own installer asks you to add to `~/.zprofile`:
 `eval "$(/opt/homebrew/bin/brew shellenv)"`.
 
+It also installs the MesloLGS NF font, which powerlevel10k recommends. The zsh
+prompt's segment arrows and git branch icon are Powerline glyphs. Ghostty and
+VS Code's terminal draw them themselves, but in Terminal.app they show as `?`
+boxes until the profile uses a font that has them. The installer doesn't change
+Terminal's settings, so set it once: Terminal → Settings → Profiles → your
+default profile → Text → Font → Change, and pick MesloLGS NF.
+
 ## Environment variables
 
 - `env/env.sh` holds the variables for every machine, such as the Go proxy
