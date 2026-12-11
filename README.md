@@ -80,6 +80,8 @@ only a rerun of `./install.sh`. It checks:
 - Homebrew, on macOS: everything in `brew/Brewfile` is installed, and new
   terminals have Homebrew on `PATH`
 - Ghostty: it uses the shared config, and where it's installed, it accepts it
+- Terminal.app, when the doctor runs there: its default profile's font has the
+  prompt's Powerline glyphs
 - environment variables: zsh and PowerShell both get the ones in `env/env.sh`
   and `env.local`
 - PowerShell: the profile loads without errors, has `~/.local/bin` and zoxide,
@@ -310,9 +312,13 @@ Homebrew's own installer asks you to add to `~/.zprofile`:
 It also installs the MesloLGS NF font, which powerlevel10k recommends. The zsh
 prompt's segment arrows and git branch icon are Powerline glyphs. Ghostty and
 VS Code's terminal draw them themselves, but in Terminal.app they show as `?`
-boxes until the profile uses a font that has them. The installer doesn't change
-Terminal's settings, so set it once: Terminal → Settings → Profiles → your
-default profile → Text → Font → Change, and pick MesloLGS NF.
+boxes until the profile uses a font that has them. So when you run the installer,
+or `dotfiles update`, in Terminal, it changes the font of Terminal's default
+profile to MesloLGS NF, at the same size, unless the profile's font has the
+glyphs already. It does that only in Terminal, because from another app, macOS
+would ask whether that app may control Terminal. To set it yourself instead:
+Terminal → Settings → Profiles → your default profile → Text → Font → Change,
+and pick MesloLGS NF.
 
 ## Environment variables
 
