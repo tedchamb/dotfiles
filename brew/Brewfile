@@ -26,6 +26,6 @@ cask "db-browser-for-sqlite"
 cask "ghostty" unless File.exist?("/Applications/Ghostty.app")
 
 # Fonts. The zsh prompt's segment arrows and git branch icon are Powerline glyphs, which
-# Ghostty draws itself but Terminal.app needs a font for: set its profile's font to
-# MesloLGS NF.
+# Ghostty draws itself but Terminal.app needs a font for: fonts/install.sh sets Terminal's
+# default profile to MesloLGS NF.
 cask "font-meslo-for-powerlevel10k"

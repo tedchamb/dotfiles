@@ -613,6 +613,21 @@ if [[ -n "$ghosttyPath" ]]; then
   fi
 fi
 
+# Only in Terminal itself: from another app, macOS would ask whether that app may control it.
+if [[ "${TERM_PROGRAM:-}" == Apple_Terminal ]]; then
+  section "Terminal.app"
+  if terminalFont=$(osascript -l JavaScript "$repo/fonts/terminal-font.js" check 2> /dev/null); then
+    IFS=$'\t' read -r terminalFontStatus terminalProfile terminalFontName <<< "$terminalFont"
+    if [[ "$terminalFontStatus" == has ]]; then
+      ok "Terminal's $terminalProfile profile uses $terminalFontName, which has the prompt's Powerline glyphs"
+    else
+      warn "Terminal's $terminalProfile profile uses $terminalFontName, which lacks the prompt's Powerline glyphs, so they show as boxes" "in Terminal, $reinstall"
+    fi
+  else
+    warn "couldn't read the font of Terminal's default profile" "in Terminal's settings, give its default profile a font with Powerline glyphs, such as MesloLGS NF"
+  fi
+fi
+
 section "Environment variables"
 envLine="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
 envLoads=$(grep -cxF "$envLine" "$HOME/.profile" 2> /dev/null)
