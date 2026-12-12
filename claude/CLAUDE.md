@@ -11,7 +11,8 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 
 - Make one pull request per change, from an up-to-date default branch. When
   there are several fixes to make, start with the highest-priority one.
-- Don't merge pull requests; I merge them.
+- Leave PRs for me to merge unless I explicitly ask you to merge one. When I
+  do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
 
