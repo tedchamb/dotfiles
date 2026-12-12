@@ -3,13 +3,8 @@
 # them; the PowerShell profile reads it too. Use plain `export NAME=value` lines
 # without $variables, so PowerShell can read them.
 
-export GOPROXY='https://goproxy.githubapp.com/mod,https://proxy.golang.org/,direct'
-export GOPRIVATE=
-export GONOPROXY=
-export GONOSUMDB='github.com/github/*'
-
-# Variables for this machine only, such as Azure subscription IDs, go in env.local,
-# which is outside this public repo.
+# This repo is public, so values that are internal or for this machine only, such as
+# Go proxy settings or Azure subscription IDs, go in env.local, which is outside it.
 if [ -r "$HOME/.config/dotfiles/env.local" ]; then
   # shellcheck source=/dev/null
   . "$HOME/.config/dotfiles/env.local"

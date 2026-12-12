@@ -322,11 +322,13 @@ and pick MesloLGS NF.
 
 ## Environment variables
 
-- `env/env.sh` holds the variables for every machine, such as the Go proxy
-  settings.
-- `~/.config/dotfiles/env.local` holds the ones for this machine only, such as
-  Azure subscription IDs. It's outside this public repo, and the installer
-  creates it with the variable names commented out.
+- `env/env.sh` holds the variables for every machine whose values can be public.
+- `~/.config/dotfiles/env.local` holds the ones for this machine only, and any
+  that shouldn't be public, such as Azure subscription IDs or the settings for a
+  private Go module proxy (`GOPROXY` and `GONOSUMDB`). It's outside this public
+  repo, and the installer creates it with those names commented out. If an older
+  setup left `GOPROXY` or `GONOSUMDB` lines in `~/.profile`, the installer moves
+  them to `env.local`.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can

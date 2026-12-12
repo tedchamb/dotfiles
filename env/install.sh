@@ -24,20 +24,30 @@ if [[ ! -e "$envLocalPath" ]]; then
 # so use plain `export NAME=value` lines without $variables.
 #
 # export AzureSubscriptionId=
-# export NetworkSubscriptionId=
-# export L3_VnetInjectionNetworkServiceTests_RunnerGroupId=
-# export AZUREREGION=
+# export GOPROXY=
+# export GONOSUMDB=
 EOF
   echo "Created $envLocalPath for environment variables specific to this machine"
 fi
 
 # Earlier versions appended these settings to ~/.profile one by one. env/env.sh and
-# env.local replace them.
-oldProfileLines="^export (AzureSubscriptionId='[0-9a-fA-F-]+'|GOPROXY=https://goproxy\\.githubapp\\.com/mod,https://proxy\\.golang\\.org/,direct|GOPRIVATE=|GONOPROXY=|GONOSUMDB=github\\.com/github/\\*)\$"
+# env.local replace them. The Go proxy settings move to env.local, which keeps them out
+# of this public repo, unless env.local sets them already; the empty ones just go.
+oldProfileLines="^export (AzureSubscriptionId='[0-9a-fA-F-]+'|GOPROXY=[^\$]*|GONOSUMDB=[^\$]*|GOPRIVATE=|GONOPROXY=)\$"
 if grep -qE "$oldProfileLines" ~/.profile; then
   if grep -qE "^export AzureSubscriptionId=" ~/.profile && ! grep -qE "^export AzureSubscriptionId=." "$envLocalPath"; then
     echo "note: AzureSubscriptionId is no longer set in ~/.profile; set it in $envLocalPath" >&2
   fi
+  for name in GOPROXY GONOSUMDB; do
+    oldLine=$(grep -E "^export $name=[^\$]*\$" ~/.profile | tail -n 1)
+    if [[ -n "$oldLine" ]] && ! grep -qE "^[[:space:]]*export[[:space:]]+$name=" "$envLocalPath"; then
+      if [[ -s "$envLocalPath" && -n "$(tail -c 1 "$envLocalPath")" ]]; then
+        echo >> "$envLocalPath"  # the last line has no newline
+      fi
+      printf '%s\n' "$oldLine" >> "$envLocalPath"
+      echo "Moved $name from ~/.profile to $envLocalPath"
+    fi
+  done
   newProfile=$(mktemp)
   grep -vE "$oldProfileLines" ~/.profile > "$newProfile" || true
   cat "$newProfile" > ~/.profile
