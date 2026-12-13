@@ -7,6 +7,9 @@
 
 set -e
 
+scriptDir=$(cd "$(dirname "$0")" && pwd -P)
+bash "$scriptDir/worktrees.sh"
+
 # Put ~/.local/bin on PATH: to find tools these installers put there on an earlier run, and
 # so Copilot's installer doesn't offer to add it to a shell startup file (zsh and
 # PowerShell already have it).

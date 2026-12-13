@@ -192,6 +192,9 @@ jobs:
           claude --help | grep -E '^ +auth( |$)'
           if claude auth status < /dev/null; then exit 1; fi
 
+      - name: Check worktree setup and platform-specific locations in a throwaway home
+        run: bash ai/test-worktrees.sh
+
       - name: Check delta as git's pager
         run: |
           set -x
@@ -250,9 +253,13 @@ jobs:
           mkdir -p work/node_modules/a
           echo module > work/node_modules/a/index.js
           echo note > work/notes.txt
-          # wt NAME starts a branch from origin's main in .claude/worktrees/NAME, and goes there
+          # wt NAME starts a branch from origin's main, and goes there
           repo=$(cd work && pwd -P)
           worktree="$repo/.claude/worktrees/feature"
+          if [[ "$(uname -s)" == Darwin ]]; then
+            checksum=$(printf '%s' "$repo" | cksum | awk '{ print $1 }')
+            worktree="$HOME/.ai-worktrees/work-$checksum/feature"
+          fi
           test "$(cd work && zsh -i -c 'wt feature > /dev/null && pwd -P' 2> /dev/null | tail -n 1)" = "$worktree"
           test "$(git -C "$worktree" symbolic-ref --short HEAD)" = ci/feature
           # and the worktree isn't a change in the repo

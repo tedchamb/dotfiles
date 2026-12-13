@@ -555,6 +555,15 @@ else
 fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
+  if [[ -d "$HOME/.ai-worktrees" ]] &&
+    tmutil isexcluded "$HOME/.ai-worktrees" | grep -q '^\[Excluded\]'; then
+    ok "Time Machine excludes ~/.ai-worktrees"
+  else
+    warn "$HOME/.ai-worktrees is missing or isn't excluded from Time Machine" "$reinstall"
+  fi
+fi
+
+if [[ "$(uname -s)" == Darwin ]]; then
   section "Homebrew"
   brewCommand=$(command -v brew || true)
   for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
