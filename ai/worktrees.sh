@@ -5,7 +5,6 @@
 set -euo pipefail
 
 if [[ "$(uname -s)" != Darwin ]]; then
-  if [[ "${1:-}" == --admin ]]; then echo "No admin steps on this platform."; fi
   exit 0
 fi
 
@@ -98,7 +97,7 @@ warnAndExit() {
     echo "Run this in a terminal to verify protected settings and fix missing entries:"
   fi
   echo "  dotfiles update --admin"
-  echo "  or, from the dotfiles repo: ./install.sh --admin"
+  echo "  or, from the dotfiles repo: ./admin.sh"
   echo "========================================================================"
   exit 1
 } >&2

@@ -33,9 +33,24 @@ You can also run the command again. To clone somewhere else, set
 `./install.sh` itself.
 
 To do the same by hand: clone this repo, run `./install.sh`, sign in with
-`gh auth login` and `claude auth login`, and run `dotfiles doctor`. On a Mac,
-use `./install.sh --full` to set up the worktree exclusions too, or
-`./install.sh --admin` to do just that step.
+`gh auth login` and `claude auth login`, and run `dotfiles doctor`.
+
+### macOS admin steps
+
+After setup, run this from the dotfiles repo **as yourself**, not with `sudo`:
+
+```bash
+./admin.sh
+```
+
+It checks your account's login shell and switches it to `/bin/zsh` only if
+it isn't already zsh. It then sets up and verifies the [Time Machine and
+Spotlight exclusions](#macos-working-folders-and-exclusions). Only individual
+commands that need admin access use `sudo`. Use `./admin.sh --check` to
+check without making changes or asking for admin access.
+
+`./install.sh --admin` runs the same script. `./install.sh --full` runs the
+normal install first, then the admin steps.
 
 ## Updating a machine
 
@@ -49,16 +64,13 @@ with GitHub. It:
    an MCP server
 4. runs `dotfiles doctor`
 
-On macOS, choose how to handle the [worktree exclusions](#macos-working-folders-and-exclusions):
+On macOS, choose when to run the [admin steps](#macos-admin-steps):
 
 | Command | What it does |
 |---|---|
-| `dotfiles update` | the normal update, with a read-only check of the two System Settings lists at the end |
-| `dotfiles update --admin` | only set up and verify the exclusions, without pulling, reinstalling or running the rest of the doctor |
+| `dotfiles update` | the normal update, with a read-only check of the login shell and both exclusion lists at the end |
+| `dotfiles update --admin` | run `./admin.sh` only, without pulling, reinstalling or running the rest of the doctor |
 | `dotfiles update --full` | the normal update and doctor, then the admin steps in the same run |
-
-Run these as yourself, not with `sudo`. Only the commands that need admin
-access ask for it.
 
 Once a day, a new zsh shell checks in the background whether `main` has new
 commits on GitHub. If it has, each new shell says so, until you update:
@@ -99,8 +111,8 @@ only a rerun of `./install.sh`. It checks:
   and `env.local`
 - PowerShell: the profile loads without errors, has `~/.local/bin` and zoxide,
   and activates mise
-- macOS: `~/.ai-worktrees` appears in the Time Machine and Spotlight exclusion
-  lists in System Settings (see [macOS working folders and exclusions](#macos-working-folders-and-exclusions))
+- macOS: zsh is your login shell and `~/.ai-worktrees` appears in the Time
+  Machine and Spotlight exclusion lists in System Settings
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
 `./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
@@ -149,11 +161,7 @@ Setup creates `~/.ai-worktrees`. If Time Machine isn't already skipping it,
 setup adds a folder-level exclusion without `sudo`. That protects the contents
 but **doesn't put the folder in System Settings**.
 
-To get visible entries in both lists after setup, run:
-
-```bash
-dotfiles update --admin
-```
+The [macOS admin steps](#macos-admin-steps) handle the two visible entries:
 
 - **General > Time Machine > Options:** admin mode adds a missing fixed path
   with `sudo tmutil addexclusion -p`, then checks the list and confirms Time
@@ -162,8 +170,9 @@ dotfiles update --admin
   `sudo` when needed to read the volume's privacy list. If the entry is missing
   or unverified, it opens Spotlight settings. Click **+**, press
   **Command+Shift+G**, enter `~/.ai-worktrees`, and add it. Click **Done**,
-  then press Return in the terminal to recheck. The script never edits
-  Spotlight's private settings or disables indexing for the whole volume.
+  then press Return in the terminal to recheck. Even with admin access,
+  editing Spotlight's private file doesn't reliably apply a folder exclusion.
+  `mdutil` controls indexing for whole volumes, not individual folders.
 
 Admin mode succeeds only if it verifies both entries. `./install.sh`,
 `dotfiles update` and `dotfiles doctor` check at the end without requesting

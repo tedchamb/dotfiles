@@ -8,7 +8,8 @@ then
   fi
 fi
 
-if [[ ! "$SHELL" == */zsh ]] && [[ -n $USER ]];
+# On macOS, only the explicit admin steps change the login shell.
+if [[ "$(uname -s)" != Darwin && "$SHELL" != */zsh && -n "$USER" ]]
 then
   sudo chsh -s "$(command -v zsh)" "$USER"
 fi

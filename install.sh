@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 
 # Run ./install.sh [--admin | --full] as yourself, not with sudo.
-#   --admin  Only set up and verify the macOS worktree exclusions.
+#   --admin  Run only ./admin.sh (macOS login shell and worktree exclusions).
 #   --full   Run the normal install, then the admin steps.
 
 set -e
 
 case "$#:${1:-}" in
   0:) runAdmin=0 ;;
-  1:--admin) exec bash "$(dirname "$0")/ai/worktrees.sh" --admin ;;
+  1:--admin) exec "$(dirname "$0")/admin.sh" ;;
   1:--full) runAdmin=1; shift ;;
   *)
     sed -n '3,5p' "$0" | sed -E 's/^# ?//'
@@ -106,7 +106,7 @@ fi
 set +x
 # bootstrap.sh and update.sh check after the rest of the doctor instead.
 if (( runAdmin )); then
-  bash "$DOTFILESPATH/ai/worktrees.sh" --admin
-elif [[ "${DOTFILES_DEFER_WORKTREE_CHECK:-}" != 1 && "$(uname -s)" == Darwin ]]; then
-  bash "$DOTFILESPATH/ai/worktrees.sh" --check || echo "Setup finished with an exclusion warning." >&2
+  "$DOTFILESPATH/admin.sh"
+elif [[ "${DOTFILES_DEFER_ADMIN_CHECK:-}" != 1 && "$(uname -s)" == Darwin ]]; then
+  "$DOTFILESPATH/admin.sh" --check || echo "Setup finished with a warning. Run ./admin.sh to finish the macOS steps." >&2
 fi

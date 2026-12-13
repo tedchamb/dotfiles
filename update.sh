@@ -3,7 +3,7 @@
 # Updates this machine's setup: pulls this repo, reruns ./install.sh, then runs the doctor.
 # Run `dotfiles update [--admin | --full]` in zsh or PowerShell, or run ./update.sh.
 # It pulls only on main with no uncommitted changes; otherwise it uses the repo as it is.
-#   --admin  Only set up and verify the macOS worktree exclusions. No pull or reinstall.
+#   --admin  Run only ./admin.sh (macOS login shell and worktree exclusions). No pull or reinstall.
 #   --full   Run the normal update, then the admin steps.
 # Run as yourself. Only the individual commands that need admin access use sudo.
 
@@ -16,7 +16,7 @@ main() {
   repo=$(cd "$(dirname "$0")" && pwd -P)
   case "$#:${1:-}" in
     0:) ;;
-    1:--admin) exec "$repo/install.sh" --admin ;;
+    1:--admin) exec "$repo/admin.sh" ;;
     1:--full) runAdmin=1 ;;
     *)
       sed -n '3,8p' "$0" | sed -E 's/^# ?//'
@@ -49,16 +49,16 @@ main() {
   fi
 
   step "Running ./install.sh"
-  DOTFILES_DEFER_WORKTREE_CHECK=1 "$repo/install.sh"
+  DOTFILES_DEFER_ADMIN_CHECK=1 "$repo/install.sh"
 
   # The machine is updated even if the doctor finds a problem; its exit status says so.
   local doctorStatus=0
   step "Running the doctor"
-  DOTFILES_DEFER_WORKTREE_CHECK=$runAdmin "$repo/doctor.sh" || doctorStatus=$?
+  DOTFILES_DEFER_ADMIN_CHECK=$runAdmin "$repo/doctor.sh" || doctorStatus=$?
 
   if (( runAdmin )); then
     step "Running the admin steps"
-    "$repo/install.sh" --admin
+    "$repo/admin.sh"
   fi
 
   step "Done. Open a new terminal to use the new setup."

@@ -46,9 +46,15 @@ grep -q "warning: couldn't exclude" "$HOME/setup.err"
 # The two Settings lists are independent of the folder-level backup rule.
 checkout="$HOME/test checkout"
 mkdir -p "$checkout/ai"
-cp "$repo/install.sh" "$repo/update.sh" "$checkout/"
+cp "$repo/admin.sh" "$repo/install.sh" "$repo/update.sh" "$checkout/"
 cp "$repo/ai/worktrees.sh" "$checkout/ai/"
 checkExclusions() { bash "$checkout/ai/worktrees.sh" --check; }
+echo /usr/local/bin/zsh > "$HOME/login-shell"
+cat > "$HOME/bin/dscl" <<'EOF'
+#!/bin/sh
+test "$*" = ". -read /Users/$(id -un) UserShell" || exit 1
+printf 'UserShell: %s\n' "$(cat "$HOME/login-shell")"
+EOF
 cat > "$HOME/bin/defaults" <<'EOF'
 #!/bin/sh
 test "$*" = 'read /Library/Preferences/com.apple.TimeMachine SkipPaths' || exit 1
@@ -68,7 +74,9 @@ cat > "$HOME/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$HOME/admin.log"
 if [[ "${TEST_ADMIN_DENIED:-}" == 1 ]]; then exit 1; fi
-if [[ $# == 4 && "$*" == "/usr/bin/tmutil addexclusion -p $HOME/.ai-worktrees" ]]; then
+if [[ $# == 4 && "$*" == "/usr/bin/chsh -s /bin/zsh $(id -un)" ]]; then
+  if [[ "${TEST_SKIP_SHELL_CHANGE:-}" != 1 ]]; then echo /bin/zsh > "$HOME/login-shell"; fi
+elif [[ $# == 4 && "$*" == "/usr/bin/tmutil addexclusion -p $HOME/.ai-worktrees" ]]; then
   printf '["%s"]\n' "$HOME/.ai-worktrees" > "$HOME/options.json"
 elif [[ "$*" == "/usr/bin/plutil -extract Exclusions json -o - $HOME/Test Volume/.Spotlight-V100/VolumeConfiguration.plist" ]]; then
   cat "$HOME/privacy.json"
@@ -83,7 +91,7 @@ if [ "${TEST_CHOOSE_FOLDER:-}" = 1 ]; then
   printf '["/System/Volumes/Data%s/"]\n' "$HOME/.ai-worktrees" > "$HOME/privacy.json"
 fi
 EOF
-chmod +x "$HOME/bin/"{defaults,df,plutil,sudo,open}
+chmod +x "$HOME/bin/"{dscl,defaults,df,plutil,sudo,open}
 
 printf '["%s-old"]\n' "$HOME/.ai-worktrees" > "$HOME/options.json"
 echo '[]' > "$HOME/privacy.json"
@@ -110,6 +118,7 @@ TEST_CHOOSE_FOLDER=1 "$checkout/update.sh" --admin <<< '' > "$HOME/setup.out"
 checkExclusions
 "$checkout/update.sh" --admin < /dev/null
 test ! -e "$HOME/.profile"
+test "$(cat "$HOME/login-shell")" = /usr/local/bin/zsh
 test "$(grep -c 'tmutil addexclusion' "$HOME/admin.log")" = 1
 test "$(wc -l < "$HOME/open.log")" -eq 2
 
@@ -122,22 +131,42 @@ test ! -e "$HOME/open.log"
 if TEST_TM_STATUS=Included checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
 grep -Fq "Time Machine didn't confirm" "$HOME/check.out"
 
-# Exercise both full modes without running any unrelated installers or pulling.
+# Run the real zsh setup with local plugin folders and no unrelated installers.
 git -C "$checkout" init -q -b test
-for component in env brew fonts zsh pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
+export ZSH_CUSTOM="$HOME/.oh-my-zsh/custom"
+mkdir -p "$ZSH_CUSTOM/plugins/"{zsh-autosuggestions,zsh-syntax-highlighting} "$checkout/"{zsh,git,p10k}
+touch "$HOME/.oh-my-zsh/oh-my-zsh.sh" "$checkout/git/install.zsh" "$checkout/p10k/install.zsh"
+cp "$repo/zsh/install.sh" "$checkout/zsh/"
+for component in env brew fonts pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
   mkdir -p "$checkout/$component"
   printf '#!/bin/sh\n:\n' > "$checkout/$component/install.sh"
   chmod +x "$checkout/$component/install.sh"
 done
 printf '#!/bin/sh\necho "doctor ran"\n' > "$checkout/doctor.sh"
 chmod +x "$checkout/doctor.sh"
-TEST_PROTECTED=1 "$checkout/install.sh" > "$HOME/install.out" 2>&1
+echo /bin/bash > "$HOME/login-shell"
+SHELL=/bin/bash TEST_PROTECTED=1 "$checkout/install.sh" > "$HOME/install.out" 2>&1
 grep -Fq 'dotfiles update --admin' "$HOME/install.out"
+grep -Fq 'login shell is /bin/bash' "$HOME/install.out"
+if "$checkout/admin.sh" --check > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq './admin.sh' "$HOME/check.out"
 test ! -e "$HOME/admin.log"
+
+# Don't rely on a stale $SHELL or on chsh returning success.
+if TEST_SKIP_SHELL_CHANGE=1 "$checkout/admin.sh" > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq "couldn't confirm the switch" "$HOME/setup.out"
+rm "$HOME/admin.log"
+SHELL=/bin/zsh "$checkout/admin.sh" < /dev/null
+SHELL=/bin/bash "$checkout/admin.sh" < /dev/null
+test "$(cat "$HOME/login-shell")" = /bin/zsh
+test "$(grep -c '/usr/bin/chsh' "$HOME/admin.log")" = 1
+
 for script in install update; do
+  echo /bin/bash > "$HOME/login-shell"
   rm "$HOME/.profile"
   TEST_PROTECTED=1 "$checkout/$script.sh" --full < /dev/null > "$HOME/full.out" 2>&1
   test -f "$HOME/.profile"
+  test "$(cat "$HOME/login-shell")" = /bin/zsh
   test "$(grep -c '^System Settings lists ' "$HOME/full.out")" = 1
   if grep -q '!!! WARNING' "$HOME/full.out"; then exit 1; fi
 done
@@ -150,6 +179,8 @@ export HOME="$tempDir/linux home"
 test ! -e "$HOME"
 bash "$repo/ai/worktrees.sh" > "$tempDir/linux.out"
 checkExclusions >> "$tempDir/linux.out"
+"$checkout/admin.sh" --check >> "$tempDir/linux.out"
+"$checkout/admin.sh" > /dev/null
 test ! -e "$HOME"
 test ! -s "$tempDir/linux.out"
 export HOME="$tempDir/test home"
