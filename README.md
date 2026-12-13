@@ -122,6 +122,31 @@ missing tool.
 Where VS Code is installed, the installer also adds the Claude Code extension.
 VS Code comes with GitHub Copilot, so it needs no extension of its own.
 
+### macOS working folders and exclusions
+
+The shared agent instructions put new macOS agent worktrees, clones and temporary
+working folders under `~/.ai-worktrees`. Existing checkouts and worktrees stay
+where they are. Don't use `claude --worktree`'s default location on macOS: use
+`wt NAME`, or `git worktree add` with a path under `~/.ai-worktrees`, then start
+the agent there.
+
+On macOS, `./install.sh` creates `~/.ai-worktrees` and excludes it and its
+contents from Time Machine with `tmutil addexclusion`, without `sudo`.
+`dotfiles doctor` checks the exclusion. If it fails, setup warns how to add the
+folder manually in **System Settings > General > Time Machine > Options**.
+
+Set up the Spotlight exclusion once per Mac:
+
+1. Open **System Settings > Spotlight > Search Privacy** (called **Spotlight
+   Privacy** on some macOS versions, under **Siri & Spotlight** on older ones).
+2. Click **+**, press **Command+Shift+G**, enter `~/.ai-worktrees`, and add it.
+
+Setup prints this reminder; it doesn't modify Spotlight's private settings.
+`mdutil` controls indexing for whole volumes, not individual folders.
+
+These working folders aren't backed up. Push work you need to keep, and don't
+store the only copy of important files there.
+
 ## GitHub CLI
 
 The installer installs the [GitHub CLI](https://cli.github.com) (`gh`) on every
@@ -255,8 +280,11 @@ wt done        # once the pull request is merged, clean up
 ```
 
 - **`wt NAME`** makes a branch from the latest default branch on GitHub, in
+  `~/.ai-worktrees/REPO-CHECKSUM/NAME` on macOS. The checksum of the main
+  checkout's path keeps same-named repositories separate. Elsewhere it uses
   `.claude/worktrees/NAME` in the repo, the same folder Claude Code's own
-  `claude --worktree` uses. The branch is named `<your GitHub login>/NAME`, from
+  `claude --worktree` uses. Existing worktrees are reused wherever they are.
+  The branch is named `<your GitHub login>/NAME`, from
   gh's sign-in. To name branches differently, set `git config --global
   wt.branchPrefix`, such as to `me/`, or to `""` for no prefix. If the branch
   already exists, `wt` checks it out there, and if it already has a worktree,

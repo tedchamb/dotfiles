@@ -4,8 +4,8 @@
 # work in one repo at once without touching each other's files.
 #
 #   wt NAME    Start a change: a new branch from the latest default branch on GitHub, in a
-#              worktree at .claude/worktrees/NAME in the repo, where Claude Code keeps its
-#              own. If the branch exists, check it out there; if it has a worktree, go there.
+#              worktree under ~/.ai-worktrees on macOS, or .claude/worktrees in the repo
+#              elsewhere. If the branch exists, use it; if it has a worktree, go there.
 #              A new worktree gets copies of the files git ignores that the repo's
 #              .worktreeinclude lists, such as .env, as Claude Code's own worktrees do.
 #   wt         Pick a worktree with fzf, and go there. Without fzf, list them.
@@ -100,6 +100,16 @@ defaultBranch() {
 hasBranch() { git -C "$repo" show-ref -q --verify "refs/heads/$1"; }
 hasRemoteBranch() { git -C "$repo" show-ref -q --verify "refs/remotes/origin/$1"; }
 
+worktreePath() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    local checksum
+    checksum=$(printf '%s' "$repo" | cksum | awk '{ print $1 }')
+    printf '%s\n' "$HOME/.ai-worktrees/${repo##*/}-$checksum/${1//\//-}"
+  else
+    printf '%s\n' "$repo/.claude/worktrees/${1//\//-}"
+  fi
+}
+
 start() {
   local name=$1 prefix branch candidate path existing default
   prefix=$(branchPrefix)
@@ -120,12 +130,12 @@ start() {
     return
   fi
 
-  path="$repo/.claude/worktrees/${name//\//-}"
+  path=$(worktreePath "$name")
   if [[ -e "$path" ]]; then
     fail "$path is already there, and doesn't have $branch checked out"
   fi
   # Keep the worktrees out of the repository's changes, as Claude Code does.
-  if ! git -C "$repo" check-ignore -q .claude/worktrees/x; then
+  if [[ "$path" == "$repo/.claude/worktrees/"* ]] && ! git -C "$repo" check-ignore -q .claude/worktrees/x; then
     local gitDir
     gitDir=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
     mkdir -p "$gitDir/info"
@@ -247,7 +257,7 @@ finish() {
       if [[ -n "$path" ]]; then break; fi
     done
     if [[ -z "$path" ]]; then
-      path="$repo/.claude/worktrees/${1//\//-}"
+      path=$(worktreePath "$1")
       [[ -d "$path" ]] || fail "no worktree has $prefix$1 or $1 checked out"
       branch=$(git -C "$path" symbolic-ref -q --short HEAD) || fail "$path isn't on a branch"
     fi
