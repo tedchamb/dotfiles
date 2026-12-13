@@ -24,7 +24,7 @@ function dotfiles {
   elif [[ "$1" == doctor || "$1" == update ]]; then
     "$DOTFILESPATH/$1.sh" "${@:2}"
   else
-    print -u2 "usage: dotfiles [doctor | update]"
+    print -u2 "usage: dotfiles [doctor | update [--admin | --full]]"
     return 2
   fi
 }

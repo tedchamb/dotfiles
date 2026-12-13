@@ -21,7 +21,11 @@ cat > "$HOME/bin/tmutil" <<'EOF'
 printf '%s\n' "$@" >> "$TM_LOG"
 if [[ "${TEST_TM_FAIL:-}" == 1 ]]; then exit 1; fi
 if [[ "$1" == isexcluded ]]; then
-  printf '[%s] %s\n' "${TEST_TM_STATUS:-Excluded}" "$2"
+  status=Included
+  if [[ -f "$HOME/backup-rule" ]]; then status=Excluded; fi
+  printf '[%s] %s\n' "${TEST_TM_STATUS:-$status}" "$2"
+elif [[ "$1" == addexclusion && "$2" == "$HOME/.ai-worktrees" ]]; then
+  touch "$HOME/backup-rule"
 fi
 EOF
 chmod +x "$HOME/bin/uname" "$HOME/bin/tmutil"
@@ -30,21 +34,122 @@ chmod +x "$HOME/bin/uname" "$HOME/bin/tmutil"
 for _ in 1 2; do
   bash "$repo/ai/worktrees.sh" > "$HOME/setup.out"
   test -d "$HOME/.ai-worktrees"
-  grep -q '^Time Machine excludes ' "$HOME/setup.out"
-  grep -q 'Spotlight setup' "$HOME/setup.out"
+  test -f "$HOME/backup-rule"
 done
-test "$(grep -cxF "$HOME/.ai-worktrees" "$TM_LOG")" = 4
+test "$(grep -cxF addexclusion "$TM_LOG")" = 1
 TEST_TM_FAIL=1 bash "$repo/ai/worktrees.sh" > "$HOME/setup.out" 2> "$HOME/setup.err"
 grep -q "warning: couldn't exclude" "$HOME/setup.err"
 if grep -q '^Time Machine excludes ' "$HOME/setup.out"; then exit 1; fi
 TEST_TM_STATUS=Included bash "$repo/ai/worktrees.sh" > "$HOME/setup.out" 2> "$HOME/setup.err"
 grep -q "warning: couldn't exclude" "$HOME/setup.err"
 
+# The two Settings lists are independent of the folder-level backup rule.
+checkout="$HOME/test checkout"
+mkdir -p "$checkout/ai"
+cp "$repo/install.sh" "$repo/update.sh" "$checkout/"
+cp "$repo/ai/worktrees.sh" "$checkout/ai/"
+checkExclusions() { bash "$checkout/ai/worktrees.sh" --check; }
+cat > "$HOME/bin/defaults" <<'EOF'
+#!/bin/sh
+test "$*" = 'read /Library/Preferences/com.apple.TimeMachine SkipPaths' || exit 1
+cat "$HOME/options.json"
+EOF
+cat > "$HOME/bin/df" <<'EOF'
+#!/bin/sh
+printf 'Mounted on\n/dev/mock 100 50 50 50%% %s\n' "$HOME/Test Volume"
+EOF
+cat > "$HOME/bin/plutil" <<'EOF'
+#!/bin/sh
+if [ "$1" = -convert ]; then cat; exit; fi
+if [ "${TEST_PROTECTED:-}" = 1 ]; then exit 1; fi
+cat "$HOME/privacy.json"
+EOF
+cat > "$HOME/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$HOME/admin.log"
+if [[ "${TEST_ADMIN_DENIED:-}" == 1 ]]; then exit 1; fi
+if [[ $# == 4 && "$*" == "/usr/bin/tmutil addexclusion -p $HOME/.ai-worktrees" ]]; then
+  printf '["%s"]\n' "$HOME/.ai-worktrees" > "$HOME/options.json"
+elif [[ "$*" == "/usr/bin/plutil -extract Exclusions json -o - $HOME/Test Volume/.Spotlight-V100/VolumeConfiguration.plist" ]]; then
+  cat "$HOME/privacy.json"
+else
+  exit 1
+fi
+EOF
+cat > "$HOME/bin/open" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$HOME/open.log"
+if [ "${TEST_CHOOSE_FOLDER:-}" = 1 ]; then
+  printf '["/System/Volumes/Data%s/"]\n' "$HOME/.ai-worktrees" > "$HOME/privacy.json"
+fi
+EOF
+chmod +x "$HOME/bin/"{defaults,df,plutil,sudo,open}
+
+printf '["%s-old"]\n' "$HOME/.ai-worktrees" > "$HOME/options.json"
+echo '[]' > "$HOME/privacy.json"
+if checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq 'Time Machine > Options: missing' "$HOME/check.out"
+grep -Fq 'Spotlight > Search Privacy: missing' "$HOME/check.out"
+grep -Fq 'dotfiles update --admin' "$HOME/check.out"
+test ! -e "$HOME/admin.log"
+test ! -e "$HOME/open.log"
+
+# A failed privileged change must not be reported as success or prompt again.
+if TEST_ADMIN_DENIED=1 "$checkout/update.sh" --admin < /dev/null > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq "couldn't add the fixed path" "$HOME/setup.out"
+test "$(wc -l < "$HOME/admin.log")" -eq 1
+test ! -e "$HOME/open.log"
+rm "$HOME/admin.log"
+
+# --admin doesn't need a git remote, reinstall or doctor. Opening the privacy
+# pane isn't success: check the choice after Return and don't add entries twice.
+if "$checkout/install.sh" --admin <<< '' > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq 'Time Machine > Options: listed' "$HOME/setup.out"
+grep -Fq 'Spotlight > Search Privacy: missing' "$HOME/setup.out"
+TEST_CHOOSE_FOLDER=1 "$checkout/update.sh" --admin <<< '' > "$HOME/setup.out"
+checkExclusions
+"$checkout/update.sh" --admin < /dev/null
+test ! -e "$HOME/.profile"
+test "$(grep -c 'tmutil addexclusion' "$HOME/admin.log")" = 1
+test "$(wc -l < "$HOME/open.log")" -eq 2
+
+# A protected list isn't a pass or a claim that the folder is missing.
+rm "$HOME/admin.log" "$HOME/open.log"
+if TEST_PROTECTED=1 checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq 'Spotlight > Search Privacy: unverified' "$HOME/check.out"
+test ! -e "$HOME/admin.log"
+test ! -e "$HOME/open.log"
+if TEST_TM_STATUS=Included checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq "Time Machine didn't confirm" "$HOME/check.out"
+
+# Exercise both full modes without running any unrelated installers or pulling.
+git -C "$checkout" init -q -b test
+for component in env brew fonts zsh pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
+  mkdir -p "$checkout/$component"
+  printf '#!/bin/sh\n:\n' > "$checkout/$component/install.sh"
+  chmod +x "$checkout/$component/install.sh"
+done
+printf '#!/bin/sh\necho "doctor ran"\n' > "$checkout/doctor.sh"
+chmod +x "$checkout/doctor.sh"
+TEST_PROTECTED=1 "$checkout/install.sh" > "$HOME/install.out" 2>&1
+grep -Fq 'dotfiles update --admin' "$HOME/install.out"
+test ! -e "$HOME/admin.log"
+for script in install update; do
+  rm "$HOME/.profile"
+  TEST_PROTECTED=1 "$checkout/$script.sh" --full < /dev/null > "$HOME/full.out" 2>&1
+  test -f "$HOME/.profile"
+  test "$(grep -c '^System Settings lists ' "$HOME/full.out")" = 1
+  if grep -q '!!! WARNING' "$HOME/full.out"; then exit 1; fi
+done
+grep -qx 'doctor ran' "$HOME/full.out"
+test ! -e "$HOME/open.log"
+
 # Non-macOS setup does nothing.
 export TEST_OS=Linux
 export HOME="$tempDir/linux home"
 test ! -e "$HOME"
 bash "$repo/ai/worktrees.sh" > "$tempDir/linux.out"
+checkExclusions >> "$tempDir/linux.out"
 test ! -e "$HOME"
 test ! -s "$tempDir/linux.out"
 export HOME="$tempDir/test home"
@@ -110,12 +215,17 @@ test "$linuxPath" = "$second/.claude/worktrees/linux-feature"
 test "$(cat "$linuxPath/.env")" = local-value
 test -z "$(git -C "$second" status --porcelain)"
 
-# Exercise the real Time Machine command only inside the throwaway home.
+# Exercise the macOS plist tools and Time Machine only inside the throwaway home.
 if [[ "$(/usr/bin/uname -s)" == Darwin ]]; then
   export TEST_OS=Darwin
+  rm "$HOME/bin/plutil"
+  store="$HOME/Test Volume/.Spotlight-V100"
+  mkdir -p "$store"
+  plutil -create xml1 "$store/VolumeConfiguration.plist"
+  plutil -insert Exclusions -json "$(cat "$HOME/privacy.json")" "$store/VolumeConfiguration.plist"
+  checkExclusions
   rm "$HOME/bin/tmutil"
   bash "$repo/ai/worktrees.sh" > "$HOME/setup.out"
-  grep -q '^Time Machine excludes ' "$HOME/setup.out"
   /usr/bin/tmutil isexcluded "$HOME/.ai-worktrees" | grep '^\[Excluded\]' > /dev/null
 fi
 

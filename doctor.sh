@@ -555,15 +555,6 @@ else
 fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
-  if [[ -d "$HOME/.ai-worktrees" ]] &&
-    tmutil isexcluded "$HOME/.ai-worktrees" | grep -q '^\[Excluded\]'; then
-    ok "Time Machine excludes ~/.ai-worktrees"
-  else
-    warn "$HOME/.ai-worktrees is missing or isn't excluded from Time Machine" "$reinstall"
-  fi
-fi
-
-if [[ "$(uname -s)" == Darwin ]]; then
   section "Homebrew"
   brewCommand=$(command -v brew || true)
   for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
@@ -727,6 +718,13 @@ EOF
     else
       problem "it doesn't activate mise" "$reinstall"
     fi
+  fi
+fi
+
+if [[ "$(uname -s)" == Darwin && "${DOTFILES_DEFER_WORKTREE_CHECK:-}" != 1 ]]; then
+  section "AI worktree exclusions"
+  if ! bash "$repo/ai/worktrees.sh" --check; then
+    warnings=$((warnings + 1))
   fi
 fi
 
