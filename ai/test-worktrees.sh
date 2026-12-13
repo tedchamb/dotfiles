@@ -102,9 +102,15 @@ grep -Fq 'dotfiles update --admin' "$HOME/check.out"
 test ! -e "$HOME/admin.log"
 test ! -e "$HOME/open.log"
 
-# A failed privileged change must not be reported as success or prompt again.
+# If Time Machine blocks the change, give manual steps for both lists without
+# opening Settings or prompting for the unchecked Spotlight list.
 if TEST_ADMIN_DENIED=1 "$checkout/update.sh" --admin < /dev/null > "$HOME/setup.out" 2>&1; then exit 1; fi
 grep -Fq "couldn't add the fixed path" "$HOME/setup.out"
+grep -Fq 'System Settings > General > Time Machine > Options' "$HOME/setup.out"
+grep -Fq 'System Settings > Spotlight > Search Privacy' "$HOME/setup.out"
+grep -Fq 'Command+Shift+G' "$HOME/setup.out"
+grep -Fq "$HOME/.ai-worktrees" "$HOME/setup.out"
+grep -Fq 'System Settings > Privacy & Security > Full Disk Access' "$HOME/setup.out"
 test "$(wc -l < "$HOME/admin.log")" -eq 1
 test ! -e "$HOME/open.log"
 rm "$HOME/admin.log"
@@ -130,6 +136,15 @@ test ! -e "$HOME/admin.log"
 test ! -e "$HOME/open.log"
 if TEST_TM_STATUS=Included checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
 grep -Fq "Time Machine didn't confirm" "$HOME/check.out"
+
+# If only Spotlight is inaccessible, don't ask for a Time Machine entry again.
+if TEST_ADMIN_DENIED=1 "$checkout/admin.sh" <<< '' > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq 'Spotlight > Search Privacy: unverified' "$HOME/setup.out"
+grep -Fq 'System Settings > Spotlight > Search Privacy' "$HOME/setup.out"
+if grep -Fq 'System Settings > General > Time Machine > Options' "$HOME/setup.out"; then exit 1; fi
+test "$(wc -l < "$HOME/admin.log")" -eq 1
+test ! -e "$HOME/open.log"
+rm "$HOME/admin.log"
 
 # Run the real zsh setup with local plugin folders and no unrelated installers.
 git -C "$checkout" init -q -b test
