@@ -167,12 +167,20 @@ The [macOS admin steps](#macos-admin-steps) handle the two visible entries:
   with `sudo tmutil addexclusion -p`, then checks the list and confirms Time
   Machine excludes the folder. Your terminal needs Full Disk Access for this.
 - **Spotlight > Search Privacy** (or **Spotlight Privacy**): the script uses
-  `sudo` when needed to read the volume's privacy list. If the entry is missing
-  or unverified, it opens Spotlight settings. Click **+**, press
-  **Command+Shift+G**, enter `~/.ai-worktrees`, and add it. Click **Done**,
-  then press Return in the terminal to recheck. Even with admin access,
-  editing Spotlight's private file doesn't reliably apply a folder exclusion.
-  `mdutil` controls indexing for whole volumes, not individual folders.
+  `sudo` when needed to read the volume's privacy list. If it can read the
+  list and the entry is missing, it opens Spotlight settings. Add the folder,
+  then press Return in the terminal to recheck. `mdutil` controls indexing for
+  whole volumes, not individual folders.
+
+If macOS denies access, admin mode prints the manual steps instead of asking
+again. You don't need to grant your terminal Full Disk Access to use System
+Settings. In each list above where the folder is missing, click **+**, press
+**Command+Shift+G**, enter `~/.ai-worktrees`, press Return, select the folder
+and click **Done**.
+
+To allow `tmutil` to add the path instead, enable the app running your terminal
+in **System Settings > Privacy & Security > Full Disk Access**. Quit and reopen
+that app, then run `dotfiles update --admin` again.
 
 Admin mode succeeds only if it verifies both entries. `./install.sh`,
 `dotfiles update` and `dotfiles doctor` check at the end without requesting

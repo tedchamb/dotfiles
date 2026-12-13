@@ -85,6 +85,12 @@ spotlightStatus() {
   fi
 }
 
+folderPickerSteps() {
+  echo "  Click +, press Command+Shift+G, and enter:"
+  echo "    $worktrees"
+  echo "  Press Return, select the folder, then click Done."
+}
+
 warnAndExit() {
   echo
   echo "========================================================================"
@@ -92,7 +98,21 @@ warnAndExit() {
   echo "  Time Machine > Options: $1"
   echo "  Spotlight > Search Privacy: $2"
   if [[ "$admin" == true ]]; then
-    echo "Check the lists above and your terminal's Full Disk Access, then rerun:"
+    echo
+    echo "To finish manually without giving your terminal Full Disk Access:"
+    if [[ "$1" != listed ]]; then
+      echo "  System Settings > General > Time Machine > Options (Exclude from Backups)"
+    fi
+    if [[ "$2" != listed ]]; then
+      echo "  System Settings > Spotlight > Search Privacy (or Spotlight Privacy)"
+    fi
+    echo "In each list above, add the folder only if it's missing:"
+    folderPickerSteps
+    echo
+    echo "If macOS requires Full Disk Access for the command, you can optionally:"
+    echo "  Open System Settings > Privacy & Security > Full Disk Access."
+    echo "  Enable the app running your terminal (use + if needed), then quit and reopen it."
+    echo "To retry:"
   else
     echo "Run this in a terminal to verify protected settings and fix missing entries:"
   fi
@@ -116,10 +136,9 @@ fi
 
 if [[ "$admin" == true ]]; then echo "Checking Spotlight Search Privacy (may require admin access)."; fi
 spotlight=$(spotlightStatus)
-if [[ "$admin" == true && "$spotlight" != listed ]]; then
-  echo "In Spotlight > Search Privacy (or Spotlight Privacy), add this folder if it's missing:"
-  echo "  $worktrees"
-  echo "Click +, press Command+Shift+G, enter the path, then click Choose and Done."
+if [[ "$admin" == true && "$spotlight" == missing ]]; then
+  echo "In Spotlight > Search Privacy (or Spotlight Privacy), add the folder:"
+  folderPickerSteps
   open 'x-apple.systempreferences:com.apple.Spotlight-Settings.extension' ||
     echo "Couldn't open Spotlight settings. Open System Settings > Spotlight manually." >&2
   if ! read -r -p "Press Return after closing the privacy list to verify it. "; then
