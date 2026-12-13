@@ -35,6 +35,23 @@ You can also run the command again. To clone somewhere else, set
 To do the same by hand: clone this repo, run `./install.sh`, sign in with
 `gh auth login` and `claude auth login`, and run `dotfiles doctor`.
 
+### macOS admin steps
+
+After setup, run this from the dotfiles repo **as yourself**, not with `sudo`:
+
+```bash
+./admin.sh
+```
+
+It checks your account's login shell and switches it to `/bin/zsh` only if
+it isn't already zsh. It then sets up and verifies the [Time Machine and
+Spotlight exclusions](#macos-working-folders-and-exclusions). Only individual
+commands that need admin access use `sudo`. Use `./admin.sh --check` to
+check without making changes or asking for admin access.
+
+`./install.sh --admin` runs the same script. `./install.sh --full` runs the
+normal install first, then the admin steps.
+
 ## Updating a machine
 
 Run `dotfiles update`, in zsh or PowerShell, to bring this machine up to date
@@ -46,6 +63,14 @@ with GitHub. It:
 3. reruns `./install.sh`, which sets up what's new, such as a tool, a skill or
    an MCP server
 4. runs `dotfiles doctor`
+
+On macOS, choose when to run the [admin steps](#macos-admin-steps):
+
+| Command | What it does |
+|---|---|
+| `dotfiles update` | the normal update, with a read-only check of the login shell and both exclusion lists at the end |
+| `dotfiles update --admin` | run `./admin.sh` only, without pulling, reinstalling or running the rest of the doctor |
+| `dotfiles update --full` | the normal update and doctor, then the admin steps in the same run |
 
 Once a day, a new zsh shell checks in the background whether `main` has new
 commits on GitHub. If it has, each new shell says so, until you update:
@@ -86,6 +111,8 @@ only a rerun of `./install.sh`. It checks:
   and `env.local`
 - PowerShell: the profile loads without errors, has `~/.local/bin` and zoxide,
   and activates mise
+- macOS: zsh is your login shell and `~/.ai-worktrees` appears in the Time
+  Machine and Spotlight exclusion lists in System Settings
 
 `dotfiles` on its own goes to this repo. CI runs the same checks, as
 `./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
@@ -130,19 +157,28 @@ where they are. Don't use `claude --worktree`'s default location on macOS: use
 `wt NAME`, or `git worktree add` with a path under `~/.ai-worktrees`, then start
 the agent there.
 
-On macOS, `./install.sh` creates `~/.ai-worktrees` and excludes it and its
-contents from Time Machine with `tmutil addexclusion`, without `sudo`.
-`dotfiles doctor` checks the exclusion. If it fails, setup warns how to add the
-folder manually in **System Settings > General > Time Machine > Options**.
+Setup creates `~/.ai-worktrees`. If Time Machine isn't already skipping it,
+setup adds a folder-level exclusion without `sudo`. That protects the contents
+but **doesn't put the folder in System Settings**.
 
-Set up the Spotlight exclusion once per Mac:
+The [macOS admin steps](#macos-admin-steps) handle the two visible entries:
 
-1. Open **System Settings > Spotlight > Search Privacy** (called **Spotlight
-   Privacy** on some macOS versions, under **Siri & Spotlight** on older ones).
-2. Click **+**, press **Command+Shift+G**, enter `~/.ai-worktrees`, and add it.
+- **General > Time Machine > Options:** admin mode adds a missing fixed path
+  with `sudo tmutil addexclusion -p`, then checks the list and confirms Time
+  Machine excludes the folder. Your terminal needs Full Disk Access for this.
+- **Spotlight > Search Privacy** (or **Spotlight Privacy**): the script uses
+  `sudo` when needed to read the volume's privacy list. If the entry is missing
+  or unverified, it opens Spotlight settings. Click **+**, press
+  **Command+Shift+G**, enter `~/.ai-worktrees`, and add it. Click **Done**,
+  then press Return in the terminal to recheck. Even with admin access,
+  editing Spotlight's private file doesn't reliably apply a folder exclusion.
+  `mdutil` controls indexing for whole volumes, not individual folders.
 
-Setup prints this reminder; it doesn't modify Spotlight's private settings.
-`mdutil` controls indexing for whole volumes, not individual folders.
+Admin mode succeeds only if it verifies both entries. `./install.sh`,
+`dotfiles update` and `dotfiles doctor` check at the end without requesting
+admin access for these lists. They print a warning with the command to run
+if an entry is missing or a list can't be read. A protected Spotlight list can
+still show as **unverified** after setup; that doesn't mean the entry is missing.
 
 These working folders aren't backed up. Push work you need to keep, and don't
 store the only copy of important files there.

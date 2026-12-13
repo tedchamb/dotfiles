@@ -1,23 +1,35 @@
 #!/usr/bin/env bash
 
 # Updates this machine's setup: pulls this repo, reruns ./install.sh, then runs the doctor.
-# Run it as `dotfiles update` in zsh or PowerShell, or as ./update.sh. It pulls only on main
-# with no uncommitted changes, so it can't lose work or mix it in; otherwise it sets the
-# machine up from the repo as it is.
+# Run `dotfiles update [--admin | --full]` in zsh or PowerShell, or run ./update.sh.
+# It pulls only on main with no uncommitted changes; otherwise it uses the repo as it is.
+#   --admin  Run only ./admin.sh (macOS login shell and worktree exclusions). No pull or reinstall.
+#   --full   Run the normal update, then the admin steps.
+# Run as yourself. Only the individual commands that need admin access use sudo.
 
 set -euo pipefail
 
 # Everything runs from this function, so bash has read all of it before the pull can change
 # this file.
 main() {
-  if [[ $# -gt 0 ]]; then
-    sed -n '3,6p' "$0" | sed -E 's/^# ?//'
-    if [[ "$1" == -h || "$1" == --help ]]; then exit 0; fi
-    exit 2
+  local repo branch before runAdmin=0
+  repo=$(cd "$(dirname "$0")" && pwd -P)
+  case "$#:${1:-}" in
+    0:) ;;
+    1:--admin) exec "$repo/admin.sh" ;;
+    1:--full) runAdmin=1 ;;
+    *)
+      sed -n '3,8p' "$0" | sed -E 's/^# ?//'
+      if [[ $# == 1 && ( "$1" == -h || "$1" == --help ) ]]; then return; fi
+      return 2
+      ;;
+  esac
+
+  if (( runAdmin && EUID == 0 )) && [[ "$(uname -s)" == Darwin ]]; then
+    echo "Run dotfiles update --full as yourself, without sudo." >&2
+    return 1
   fi
 
-  local repo branch before
-  repo=$(cd "$(dirname "$0")" && pwd -P)
   branch=$(git -C "$repo" symbolic-ref -q --short HEAD || true)
   if [[ "$branch" != main ]]; then
     step "Not pulling $repo, since it's on ${branch:-a detached HEAD}"
@@ -37,12 +49,17 @@ main() {
   fi
 
   step "Running ./install.sh"
-  "$repo/install.sh"
+  DOTFILES_DEFER_ADMIN_CHECK=1 "$repo/install.sh"
 
   # The machine is updated even if the doctor finds a problem; its exit status says so.
   local doctorStatus=0
   step "Running the doctor"
-  "$repo/doctor.sh" || doctorStatus=$?
+  DOTFILES_DEFER_ADMIN_CHECK=$runAdmin "$repo/doctor.sh" || doctorStatus=$?
+
+  if (( runAdmin )); then
+    step "Running the admin steps"
+    "$repo/admin.sh"
+  fi
 
   step "Done. Open a new terminal to use the new setup."
   return "$doctorStatus"

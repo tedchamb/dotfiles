@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 
-set -xe
+# Run ./install.sh [--admin | --full] as yourself, not with sudo.
+#   --admin  Run only ./admin.sh (macOS login shell and worktree exclusions).
+#   --full   Run the normal install, then the admin steps.
+
+set -e
+
+case "$#:${1:-}" in
+  0:) runAdmin=0 ;;
+  1:--admin) exec "$(dirname "$0")/admin.sh" ;;
+  1:--full) runAdmin=1; shift ;;
+  *)
+    sed -n '3,5p' "$0" | sed -E 's/^# ?//'
+    if [[ $# == 1 && ( "$1" == -h || "$1" == --help ) ]]; then exit 0; fi
+    exit 2
+    ;;
+esac
+
+if (( runAdmin && EUID == 0 )) && [[ "$(uname -s)" == Darwin ]]; then
+  echo "Run ./install.sh --full as yourself, without sudo." >&2
+  exit 1
+fi
+
+set -x
 
 cd "$(dirname "$0")" || exit
 DOTFILESPATH=$(pwd -P)
@@ -80,3 +102,11 @@ fi
 "$DOTFILESPATH/mcp/install.sh"
 
 "$DOTFILESPATH/skills/install.sh"
+
+set +x
+# bootstrap.sh and update.sh check after the rest of the doctor instead.
+if (( runAdmin )); then
+  "$DOTFILESPATH/admin.sh"
+elif [[ "${DOTFILES_DEFER_ADMIN_CHECK:-}" != 1 && "$(uname -s)" == Darwin ]]; then
+  "$DOTFILESPATH/admin.sh" --check || echo "Setup finished with a warning. Run ./admin.sh to finish the macOS steps." >&2
+fi
