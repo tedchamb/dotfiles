@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
-if [[ "$(uname -s)" == "Linux" ]] && ! dpkg -s fonts-powerline &> /dev/null; then
-  sudo apt-get install -y fonts-powerline
-fi
+# shellcheck source=./lib/system-packages.sh
+source "$DOTFILESPATH/lib/system-packages.sh"
+
+installSystemPackage fonts-powerline powerline-fonts
 
 # In Terminal.app, the zsh prompt's Powerline glyphs show as boxes unless the profile's font
 # has them. Set the default profile's font to MesloLGS NF, which brew/Brewfile installs, unless

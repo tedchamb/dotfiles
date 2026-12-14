@@ -9,6 +9,8 @@
 set -e
 
 scriptDir=$(cd "$(dirname "$0")" && pwd -P)
+# shellcheck source=lib/claude-homes.sh
+source "$scriptDir/../lib/claude-homes.sh"
 
 # linkSkills <agent> <skills folder>
 linkSkills() {
@@ -38,5 +40,5 @@ linkSkills() {
   echo "$agent has the shared skills: ${linked[*]}"
 }
 
-linkSkills "Claude Code" "$HOME/.claude/skills"
+linkSkills "Claude Code" "$claudeHome/skills"
 linkSkills "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/skills"

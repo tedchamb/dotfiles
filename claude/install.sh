@@ -7,11 +7,13 @@
 set -e
 
 DOTFILESPATH=${DOTFILESPATH:-$(cd "$(dirname "$0")/.." && pwd -P)}
+# shellcheck source=lib/claude-homes.sh
+source "$DOTFILESPATH/lib/claude-homes.sh"
 
-# Claude Code reads ~/.claude/CLAUDE.md in every project. It imports the shared
+# Claude Code reads the profile's CLAUDE.md in every project. It imports the shared
 # instructions in claude/CLAUDE.md. (Claude Code also won't edit a CLAUDE.md that is a
 # symlink.)
-userInstructions="$HOME/.claude/CLAUDE.md"
+userInstructions="$claudeHome/CLAUDE.md"
 importLine="@$DOTFILESPATH/claude/CLAUDE.md"
 if ! grep -qxF "$importLine" "$userInstructions" 2>/dev/null; then
   # Import the shared instructions first, then keep what the file had. Claude Code strips
@@ -33,10 +35,10 @@ if ! grep -qxF "$importLine" "$userInstructions" 2>/dev/null; then
 fi
 
 # Claude Code's settings have no way to include another file, so the shared ones are merged
-# into ~/.claude/settings.json, keeping the rest of it: the status line in
+# into the profile's settings.json, keeping the rest of it: the status line in
 # claude/statusline.sh, unless this machine has a status line of its own, and the
 # notification hook in claude/notify.sh. Permission rules stay each machine's own.
-userSettings="$HOME/.claude/settings.json"
+userSettings="$claudeHome/settings.json"
 if ! command -v jq > /dev/null 2>&1; then
   echo "warning: jq isn't installed, so Claude Code's shared settings weren't added to $userSettings" >&2
 elif [[ -s "$userSettings" ]] && ! jq -e 'type == "object"' "$userSettings" > /dev/null 2>&1; then
