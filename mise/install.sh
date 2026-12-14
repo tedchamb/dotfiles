@@ -10,6 +10,8 @@ set -e
 scriptDir=$(cd "$(dirname "$0")" && pwd -P)
 # shellcheck source=lib/github-release.sh
 source "$scriptDir/../lib/github-release.sh"
+# shellcheck source=lib/system-packages.sh
+source "$scriptDir/../lib/system-packages.sh"
 
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) asset=mise-@TAG@-macos-arm64.tar.gz ;;
@@ -56,10 +58,8 @@ installTools "the search tools, ripgrep, fd and yq" ripgrep fd yq
 
 # Node.js's Linux builds need libatomic.so.1, which minimal Ubuntu installs, such as WSL's,
 # don't have. Without it, mise downloads Node.js, the default or a project's, but it can't run.
-if [[ "$(uname -s)" == Linux ]] && command -v apt-get &> /dev/null && ! dpkg -s libatomic1 &> /dev/null; then
-  if ! sudo apt-get install -y libatomic1; then
-    echo "warning: couldn't install libatomic1, which Node.js needs; to try again, run: ./install.sh" >&2
-  fi
+if [[ "$(systemPackageManager)" == apt ]] && ! installSystemPackage libatomic1 ""; then
+  echo "warning: couldn't install libatomic1, which Node.js needs; to try again, run: ./install.sh" >&2
 fi
 
 # The default Node.js, Python and uv in mise/tools.toml. A dev container's own config chooses
@@ -68,8 +68,6 @@ if [[ "${CODESPACES:-}" == true || "${REMOTE_CONTAINERS:-}" == true ]]; then
   echo "Skipping the default Node.js, Python and uv: in a dev container, its own config chooses them"
 else
   # On Omarchy, no default Python; see mise/tools.omarchy.toml.
-  # shellcheck source=lib/system-packages.sh
-  source "$scriptDir/../lib/system-packages.sh"
   if isOmarchy; then
     linkConfig tools.omarchy.toml dotfiles-tools.toml
     installTools "the default Node.js and uv" node uv

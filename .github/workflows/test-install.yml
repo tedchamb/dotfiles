@@ -195,7 +195,7 @@ jobs:
       - name: Check worktree setup and platform-specific locations in a throwaway home
         run: bash ai/test-worktrees.sh
 
-      - name: Check that apt reinstalls a removed package with leftover configuration
+      - name: Check that apt reinstalls removed and partially installed packages
         if: runner.os == 'Linux'
         run: |
           set -x
@@ -203,10 +203,22 @@ jobs:
           sudo() { echo "$*"; }
           test -z "$(installSystemPackage zsh zsh)"
           mkdir "$RUNNER_TEMP/dpkg"
-          dpkg -s zsh | sed 's/^Status:.*/Status: deinstall ok config-files/' > "$RUNNER_TEMP/dpkg/status"
+          {
+            dpkg -s zsh | sed 's/^Status:.*/Status: deinstall ok config-files/'
+            echo
+            dpkg -s libatomic1 | sed 's/^Status:.*/Status: install reinstreq half-installed/'
+          } > "$RUNNER_TEMP/dpkg/status"
           export DPKG_ADMINDIR="$RUNNER_TEMP/dpkg"
           dpkg -s zsh | grep -x 'Status: deinstall ok config-files'
           test "$(installSystemPackage zsh zsh)" = 'apt-get install -y zsh'
+          # Even a dev container needs the library for projects that pin Node.js.
+          dpkg -s libatomic1 | grep -x 'Status: install reinstreq half-installed'
+          home="$RUNNER_TEMP/mise-test"
+          mkdir -p "$home/bin"
+          ln -s /bin/true "$home/bin/mise"
+          ln -s /bin/echo "$home/bin/sudo"
+          HOME="$home" PATH="$home/bin:$PATH" REMOTE_CONTAINERS=true ./mise/install.sh |
+            grep -x 'apt-get install -y libatomic1'
 
       - name: Check delta as git's pager
         run: |
