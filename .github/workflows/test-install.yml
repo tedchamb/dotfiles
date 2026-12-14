@@ -696,6 +696,8 @@ jobs:
           for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
             zsh -i -c "command -v $tool" 2> /dev/null | tail -n 1 | grep -v '^/mnt/'
           done
+
+  report:
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
     # open, and close it once a weekly run passes again. Only for runs on main, which the
     # issue is about.
