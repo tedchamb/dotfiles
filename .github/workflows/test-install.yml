@@ -37,7 +37,7 @@ jobs:
           shellcheck --version
           # The bash and sh scripts. The zsh files (zsh/zshrc.symlink, p10k/p10k.zsh.symlink)
           # are left out: ShellCheck doesn't support zsh.
-          git ls-files -z -- '*.sh' '*/install.zsh' ai/ai-command ai/git-ai-commit git/wt git/push-guard | xargs -0 shellcheck --external-sources
+          git ls-files -z -- '*.sh' '*/install.zsh' bash/dotfiles.bash ai/ai-command ai/git-ai-commit git/wt git/push-guard | xargs -0 shellcheck --external-sources
 
   install:
     strategy:
@@ -194,6 +194,19 @@ jobs:
 
       - name: Check worktree setup and platform-specific locations in a throwaway home
         run: bash ai/test-worktrees.sh
+
+      - name: Check that apt reinstalls a removed package with leftover configuration
+        if: runner.os == 'Linux'
+        run: |
+          set -x
+          source lib/system-packages.sh
+          sudo() { echo "$*"; }
+          test -z "$(installSystemPackage zsh zsh)"
+          mkdir "$RUNNER_TEMP/dpkg"
+          dpkg -s zsh | sed 's/^Status:.*/Status: deinstall ok config-files/' > "$RUNNER_TEMP/dpkg/status"
+          export DPKG_ADMINDIR="$RUNNER_TEMP/dpkg"
+          dpkg -s zsh | grep -x 'Status: deinstall ok config-files'
+          test "$(installSystemPackage zsh zsh)" = 'apt-get install -y zsh'
 
       - name: Check delta as git's pager
         run: |
@@ -420,6 +433,41 @@ jobs:
             rm ~/.config/ghostty/local.ghostty
           fi
 
+      - name: Check Windows VS Code extension paths and cleanup in WSL
+        if: runner.os == 'Linux'
+        run: |
+          export HOME="$RUNNER_TEMP/wsl-test" WSL_DISTRO_NAME=Ubuntu
+          winTemp="$HOME/Windows Temp"
+          mkdir -p "$winTemp"
+          # Stand in for the Windows launcher without needing a mounted drive.
+          hash -p /mnt/c/code code
+          function /mnt/c/code {
+            case "$1" in
+              --list-extensions) echo anthropic.claude-code ;;
+              --install-extension) echo "$2" >> "$HOME/installed" ;;
+            esac
+          }
+          cmd.exe() { printf 'C:\\Windows Temp\r\n'; }
+          wslpath() {
+            if [[ "$1" == -u ]]; then echo "$winTemp"
+            elif [[ "$2" == "$winTemp/"*/courier.vsix ]]; then echo 'C:\Windows Temp\courier.vsix'
+            else return 1
+            fi
+          }
+          curl() {
+            if [[ "$1" == -fsSI ]]; then echo https://example.invalid/releases/tag/v1
+            else touch "$5"
+            fi
+          }
+          # Conversion fails for the first extension. The second still installs and both clean up.
+          (source vscode/install.sh) 2> "$HOME/path.err"
+          grep -q '^warning: .*tedchamb.pinpoint' "$HOME/path.err"
+          test "$(cat "$HOME/installed")" = 'C:\Windows Temp\courier.vsix'
+          test -z "$(ls -A "$winTemp")"
+          # A Windows temp folder can exist but not be writable.
+          (mktemp() { return 1; }; source vscode/install.sh) 2> "$HOME/temp.err"
+          grep -q '^warning: .*tedchamb.courier' "$HOME/temp.err"
+
       - name: Check Claude Code's instructions
         run: |
           set -x
@@ -443,6 +491,24 @@ jobs:
           # without a token, it fails and says how to sign in
           if env -u GH_TOKEN -u GITHUB_TOKEN mcp/github-headers.sh 2> "$RUNNER_TEMP/no-token"; then exit 1; fi
           grep -q 'gh auth login' "$RUNNER_TEMP/no-token"
+
+      - name: Check that the installer and doctor use the selected Claude profile
+        run: |
+          set -x
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/another profile"
+          mkdir "$CLAUDE_CONFIG_DIR"
+          config="$CLAUDE_CONFIG_DIR/.claude.json"
+          echo '{"mcpServers":{"context7":{"type":"http","url":"https://example.invalid/mcp"}}}' > "$config"
+          ./claude/install.sh
+          ./mcp/install.sh
+          ./skills/install.sh
+          grep -Fx "@$(pwd -P)/claude/CLAUDE.md" "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+          test -s "$CLAUDE_CONFIG_DIR/settings.json"
+          test "$CLAUDE_CONFIG_DIR/skills/clean-up-merged-pr" -ef skills/clean-up-merged-pr
+          test "$(jq -c '.mcpServers | keys' "$config")" = '["context7","github","microsoft-learn"]'
+          test "$(jq -r .mcpServers.context7.url "$config")" = https://example.invalid/mcp
+          ./doctor.sh > "$RUNNER_TEMP/doctor-profile"
+          grep -F "Claude Code has its own context7 MCP server, set in $config" "$RUNNER_TEMP/doctor-profile"
 
       - name: Check the shared skills
         run: |

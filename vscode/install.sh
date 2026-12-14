@@ -26,6 +26,19 @@ if ! "$codeCli" --version > /dev/null 2>&1; then
     exit 0
 fi
 
+# In WSL, code is usually Windows' VS Code, which won't open a file under \\wsl.localhost
+# (ERR_UNC_HOST_NOT_ALLOWED). For it, download each .vsix to Windows' temp folder instead, and
+# give VS Code its Windows path. In a VS Code WSL window's terminal, code is the WSL server's
+# own command, which takes Linux paths.
+windowsTempDir=
+if [[ -n "${WSL_DISTRO_NAME:-}" && "$codeCli" == /mnt/* ]]; then
+    if ! windowsTemp=$(cmd.exe /d /c 'echo %TEMP%' 2> /dev/null) || [[ -z "$windowsTemp" ]] ||
+        ! windowsTempDir=$(wslpath -u "${windowsTemp%$'\r'}" 2> /dev/null) || [[ ! -d "$windowsTempDir" ]]; then
+        echo "warning: couldn't find Windows' temp folder, so VS Code may refuse the extensions downloaded here" >&2
+        windowsTempDir=
+    fi
+fi
+
 # installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name>
 installExtensionFromGitHubRelease() {
     local repo=$1
@@ -49,13 +62,22 @@ installExtensionFromGitHubRelease() {
     fi
 
     echo "Installing $extensionId $latestVersion from https://github.com/$repo/releases/tag/$latestTag"
-    local tempDir
-    tempDir=$(mktemp -d)
-    if ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
-        ! "$codeCli" --install-extension "$tempDir/$assetName" --force; then
+    local tempDir vsixArgument tempArgs=(-d)
+    if [[ -n "$windowsTempDir" ]]; then tempArgs+=(-p "$windowsTempDir"); fi
+    if ! tempDir=$(mktemp "${tempArgs[@]}") || [[ ! -d "$tempDir" ]]; then
+        echo "warning: couldn't create a temporary folder for $extensionId; skipping it" >&2
+        return 0
+    fi
+    vsixArgument=$tempDir/$assetName
+    if [[ -n "$windowsTempDir" ]] && ! vsixArgument=$(wslpath -w "$vsixArgument"); then
+        echo "warning: couldn't get a Windows path for $extensionId; skipping it" >&2
+    elif ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
+        ! "$codeCli" --install-extension "$vsixArgument" --force; then
         echo "warning: couldn't install $extensionId $latestVersion" >&2
     fi
-    rm -rf "$tempDir"
+    if ! rm -f "$tempDir/$assetName" || ! rmdir "$tempDir"; then
+        echo "warning: couldn't clean up $tempDir after installing $extensionId" >&2
+    fi
 }
 
 # Claude Code. GitHub Copilot comes with VS Code: its Copilot Chat extension is built in, and

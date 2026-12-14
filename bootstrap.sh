@@ -55,12 +55,15 @@ case "$(uname -s)" in
     ;;
   Linux)
     if ! command -v git > /dev/null; then
-      if ! command -v apt-get > /dev/null; then
+      step "Installing git"
+      if command -v apt-get > /dev/null; then
+        sudo apt-get update
+        sudo apt-get install -y git
+      elif command -v pacman > /dev/null; then
+        sudo pacman -S --needed --noconfirm git
+      else
         fail "install git, then run this again"
       fi
-      step "Installing git"
-      sudo apt-get update
-      sudo apt-get install -y git
     fi
     ;;
   *)

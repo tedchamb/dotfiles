@@ -42,33 +42,54 @@ then
   echo "$dotFilesPathCommand" >> "$profilePath"
 fi
 
+# shellcheck source=./lib/system-packages.sh
+source "$DOTFILESPATH/lib/system-packages.sh"
+
 # shellcheck source=./env/install.sh
 source "$DOTFILESPATH/env/install.sh"
 
 if [[ "$(uname -s)" == "Linux" ]]
 then
-  sudo apt-get update
+  updateSystemPackageIndex
 
   if ! command -v curl &> /dev/null
   then
-    sudo apt-get install -y curl
+    installSystemPackage curl curl
   fi
 
   # claude/install.sh merges Claude Code's shared settings with jq; macOS 15 and later have it.
   if ! command -v jq &> /dev/null
   then
-    sudo apt-get install -y jq
+    installSystemPackage jq jq
+  fi
+
+  # git/gitconfig.symlink requires git-lfs's filter; on macOS, brew/Brewfile installs it.
+  if ! command -v git-lfs &> /dev/null
+  then
+    installSystemPackage git-lfs git-lfs
   fi
 fi
 
 # On macOS, the Homebrew packages in brew/Brewfile
 "$DOTFILESPATH/brew/install.sh"
 
-# shellcheck source=./fonts/install.sh
-source "$DOTFILESPATH/fonts/install.sh"
+if isOmarchy
+then
+  # Omarchy's shell setup is in bash, so keep bash, and add the shared settings to it. Its
+  # JetBrainsMono Nerd Font already has the powerline symbols.
+  # shellcheck source=./bash/install.sh
+  source "$DOTFILESPATH/bash/install.sh"
 
-# shellcheck source=./zsh/install.sh
-source "$DOTFILESPATH/zsh/install.sh"
+  # zsh/install.sh sets up git everywhere else.
+  # shellcheck source=./git/install.zsh
+  source "$DOTFILESPATH/git/install.zsh"
+else
+  # shellcheck source=./fonts/install.sh
+  source "$DOTFILESPATH/fonts/install.sh"
+
+  # shellcheck source=./zsh/install.sh
+  source "$DOTFILESPATH/zsh/install.sh"
+fi
 
 if command -v pwsh &> /dev/null
 then
