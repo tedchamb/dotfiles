@@ -26,6 +26,22 @@ if ! "$codeCli" --version > /dev/null 2>&1; then
     exit 0
 fi
 
+# In WSL, code is usually Windows' VS Code, which won't open a file under \\wsl.localhost
+# (ERR_UNC_HOST_NOT_ALLOWED). For it, download each .vsix to Windows' temp folder instead, and
+# give VS Code its Windows path. In a VS Code WSL window's terminal, code is the WSL server's
+# own command, which takes Linux paths.
+windowsTempDir=
+if [[ -n "${WSL_DISTRO_NAME:-}" && "$codeCli" == /mnt/* ]]; then
+    windowsTemp=$(cmd.exe /c 'echo %TEMP%' 2> /dev/null | tr -d '\r') || true
+    if [[ -n "$windowsTemp" ]]; then
+        windowsTempDir=$(wslpath -u "$windowsTemp" 2> /dev/null) || true
+    fi
+    if [[ ! -d "$windowsTempDir" ]]; then
+        echo "warning: couldn't find Windows' temp folder, so VS Code may refuse the extensions downloaded here" >&2
+        windowsTempDir=
+    fi
+fi
+
 # installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name>
 installExtensionFromGitHubRelease() {
     local repo=$1
@@ -49,10 +65,16 @@ installExtensionFromGitHubRelease() {
     fi
 
     echo "Installing $extensionId $latestVersion from https://github.com/$repo/releases/tag/$latestTag"
-    local tempDir
-    tempDir=$(mktemp -d)
+    local tempDir vsixArgument
+    if [[ -n "$windowsTempDir" ]]; then
+        tempDir=$(mktemp -d -p "$windowsTempDir")
+        vsixArgument=$(wslpath -w "$tempDir/$assetName")
+    else
+        tempDir=$(mktemp -d)
+        vsixArgument=$tempDir/$assetName
+    fi
     if ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
-        ! "$codeCli" --install-extension "$tempDir/$assetName" --force; then
+        ! "$codeCli" --install-extension "$vsixArgument" --force; then
         echo "warning: couldn't install $extensionId $latestVersion" >&2
     fi
     rm -rf "$tempDir"
