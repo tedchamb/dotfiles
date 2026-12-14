@@ -152,6 +152,9 @@ export ZSH_CUSTOM="$HOME/.oh-my-zsh/custom"
 mkdir -p "$ZSH_CUSTOM/plugins/"{zsh-autosuggestions,zsh-syntax-highlighting} "$checkout/"{zsh,git,p10k}
 touch "$HOME/.oh-my-zsh/oh-my-zsh.sh" "$checkout/git/install.zsh" "$checkout/p10k/install.zsh"
 cp "$repo/zsh/install.sh" "$checkout/zsh/"
+# install.sh and zsh/install.sh install Linux packages through this.
+mkdir -p "$checkout/lib"
+cp "$repo/lib/system-packages.sh" "$checkout/lib/"
 for component in env brew fonts pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
   mkdir -p "$checkout/$component"
   printf '#!/bin/sh\n:\n' > "$checkout/$component/install.sh"
