@@ -656,9 +656,13 @@ jobs:
         run: |
           set -x
           test "$(id -un)" = dotfiles
-          # The checkout is on Windows' drive, under /mnt, and owned by Windows' user.
-          git -c safe.directory='*' clone -q --no-checkout "$PWD" ~/.dotfiles
-          git -C ~/.dotfiles checkout -q --detach "$(git -c safe.directory='*' rev-parse HEAD)"
+          # The checkout is on Windows' drive, under /mnt, and owned by Windows' user. Trust it
+          # in a global config of its own: a local clone ignores safe.directory given with -c.
+          trust=$(mktemp)
+          git config --file "$trust" safe.directory '*'
+          GIT_CONFIG_GLOBAL=$trust git clone -q --no-checkout "$PWD" ~/.dotfiles
+          git -C ~/.dotfiles checkout -q --detach "$(GIT_CONFIG_GLOBAL=$trust git rev-parse HEAD)"
+          rm "$trust"
           mkdir -p ~/.ssh
           ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
 
