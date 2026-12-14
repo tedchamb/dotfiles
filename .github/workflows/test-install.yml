@@ -621,12 +621,86 @@ jobs:
               ./install.sh
               ./doctor.sh'
 
-  report:
+  wsl:
+    # Ubuntu in the Windows Subsystem for Linux, on a Windows runner: as on a Windows machine,
+    # with Windows' folders under /mnt, and Windows' PATH after Linux's own.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: wsl-bash {0}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Ubuntu in WSL
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+
+      - name: Add a user who can use sudo, as Ubuntu's first start asks for
+        run: |
+          useradd --create-home --shell /bin/bash dotfiles
+          echo 'dotfiles ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/dotfiles
+
+      - name: Run the next steps as that user
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-shell-user: dotfiles
+
+      - name: Clone this checkout to ~/.dotfiles, in Linux's own file system
+        run: |
+          set -x
+          # The checkout is on Windows' drive, under /mnt, and owned by Windows' user.
+          git -c safe.directory='*' clone -q --no-checkout "$PWD" ~/.dotfiles
+          git -C ~/.dotfiles checkout -q --detach "$(git -c safe.directory='*' rev-parse HEAD)"
+          mkdir -p ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
+
+      - name: Run bootstrap.sh, which runs ./install.sh
+        run: |
+          cd ~/.dotfiles
+          ./bootstrap.sh < /dev/null | tee /tmp/bootstrap.out
+          set -x
+          grep -x "==> Using $HOME/.dotfiles as it is, on a detached HEAD" /tmp/bootstrap.out
+          grep -x '  gh auth login' /tmp/bootstrap.out
+          grep -x '  claude auth login' /tmp/bootstrap.out
+
+      - name: Run ./update.sh, which reruns ./install.sh and runs the doctor
+        run: |
+          cd ~/.dotfiles
+          ./update.sh < /dev/null | tee /tmp/update.out
+          set -x
+          grep -x "==> Not pulling $HOME/.dotfiles, since it's on a detached HEAD" /tmp/update.out
+          grep -x '==> Done. Open a new terminal to use the new setup.' /tmp/update.out
+
+      - name: Run the doctor
+        run: |
+          cd ~/.dotfiles
+          ./doctor.sh
+          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor' > /dev/null
+
+      - name: Check the setup in WSL
+        run: |
+          set -x
+          export POWERLEVEL9K_DISABLE_GITSTATUS=true
+          # It is WSL, with Windows' programs on PATH
+          test -n "$WSL_DISTRO_NAME"
+          grep -qi microsoft /proc/version
+          command -v cmd.exe | grep '^/mnt/'
+          # zsh is the login shell
+          test "$(getent passwd "$USER" | cut -d: -f7)" = "$(command -v zsh)"
+          # A new shell runs the Linux tools, not ones on Windows' PATH, such as Windows' npm
+          for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
+            zsh -i -c "command -v $tool" 2> /dev/null | tail -n 1 | grep -v '^/mnt/'
+          done
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
     # open, and close it once a weekly run passes again. Only for runs on main, which the
     # issue is about.
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.report)
-    needs: [ shellcheck, install, codespaces ]
+    needs: [ shellcheck, install, codespaces, wsl ]
     runs-on: ubuntu-latest
     permissions:
       issues: write
