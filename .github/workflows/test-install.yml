@@ -649,10 +649,13 @@ jobs:
         with:
           distribution: Ubuntu-24.04
           wsl-shell-user: dotfiles
+          # The default, which it needs to be given to remake wsl-bash for the user
+          wsl-shell-command: bash --noprofile --norc -euo pipefail
 
       - name: Clone this checkout to ~/.dotfiles, in Linux's own file system
         run: |
           set -x
+          test "$(id -un)" = dotfiles
           # The checkout is on Windows' drive, under /mnt, and owned by Windows' user.
           git -c safe.directory='*' clone -q --no-checkout "$PWD" ~/.dotfiles
           git -C ~/.dotfiles checkout -q --detach "$(git -c safe.directory='*' rev-parse HEAD)"
