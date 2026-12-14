@@ -1,0 +1,294 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+tempDir=$(mktemp -d)
+tempDir=$(cd "$tempDir" && pwd -P)
+trap 'rm -rf "$tempDir"' EXIT
+export HOME="$tempDir/test home"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+mkdir -p "$HOME/bin"
+export PATH="$HOME/bin:$PATH"
+export TEST_OS=Darwin TM_LOG="$HOME/tmutil.log"
+
+cat > "$HOME/bin/uname" <<'EOF'
+#!/usr/bin/env bash
+echo "$TEST_OS"
+EOF
+cat > "$HOME/bin/tmutil" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$TM_LOG"
+if [[ "${TEST_TM_FAIL:-}" == 1 ]]; then exit 1; fi
+if [[ "$1" == isexcluded ]]; then
+  status=Included
+  if [[ -f "$HOME/backup-rule" ]]; then status=Excluded; fi
+  printf '[%s] %s\n' "${TEST_TM_STATUS:-$status}" "$2"
+elif [[ "$1" == addexclusion && "$2" == "$HOME/.ai-worktrees" ]]; then
+  touch "$HOME/backup-rule"
+fi
+EOF
+chmod +x "$HOME/bin/uname" "$HOME/bin/tmutil"
+
+# Setup is repeatable, quotes the path, and verifies the exclusion.
+for _ in 1 2; do
+  bash "$repo/ai/worktrees.sh" > "$HOME/setup.out"
+  test -d "$HOME/.ai-worktrees"
+  test -f "$HOME/backup-rule"
+done
+test "$(grep -cxF addexclusion "$TM_LOG")" = 1
+TEST_TM_FAIL=1 bash "$repo/ai/worktrees.sh" > "$HOME/setup.out" 2> "$HOME/setup.err"
+grep -q "warning: couldn't exclude" "$HOME/setup.err"
+if grep -q '^Time Machine excludes ' "$HOME/setup.out"; then exit 1; fi
+TEST_TM_STATUS=Included bash "$repo/ai/worktrees.sh" > "$HOME/setup.out" 2> "$HOME/setup.err"
+grep -q "warning: couldn't exclude" "$HOME/setup.err"
+
+# The two Settings lists are independent of the folder-level backup rule.
+checkout="$HOME/test checkout"
+mkdir -p "$checkout/ai"
+cp "$repo/admin.sh" "$repo/install.sh" "$repo/update.sh" "$checkout/"
+cp "$repo/ai/worktrees.sh" "$checkout/ai/"
+checkExclusions() { bash "$checkout/ai/worktrees.sh" --check; }
+echo /usr/local/bin/zsh > "$HOME/login-shell"
+cat > "$HOME/bin/dscl" <<'EOF'
+#!/bin/sh
+test "$*" = ". -read /Users/$(id -un) UserShell" || exit 1
+printf 'UserShell: %s\n' "$(cat "$HOME/login-shell")"
+EOF
+cat > "$HOME/bin/defaults" <<'EOF'
+#!/bin/sh
+test "$*" = 'read /Library/Preferences/com.apple.TimeMachine SkipPaths' || exit 1
+cat "$HOME/options.json"
+EOF
+cat > "$HOME/bin/df" <<'EOF'
+#!/bin/sh
+printf 'Mounted on\n/dev/mock 100 50 50 50%% %s\n' "$HOME/Test Volume"
+EOF
+cat > "$HOME/bin/plutil" <<'EOF'
+#!/bin/sh
+if [ "$1" = -convert ]; then cat; exit; fi
+if [ "${TEST_PROTECTED:-}" = 1 ]; then exit 1; fi
+cat "$HOME/privacy.json"
+EOF
+cat > "$HOME/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$HOME/admin.log"
+if [[ "${TEST_ADMIN_DENIED:-}" == 1 ]]; then exit 1; fi
+if [[ $# == 4 && "$*" == "/usr/bin/chsh -s /bin/zsh $(id -un)" ]]; then
+  if [[ "${TEST_SKIP_SHELL_CHANGE:-}" != 1 ]]; then echo /bin/zsh > "$HOME/login-shell"; fi
+elif [[ $# == 4 && "$*" == "/usr/bin/tmutil addexclusion -p $HOME/.ai-worktrees" ]]; then
+  printf '["%s"]\n' "$HOME/.ai-worktrees" > "$HOME/options.json"
+elif [[ "$*" == "/usr/bin/plutil -extract Exclusions json -o - $HOME/Test Volume/.Spotlight-V100/VolumeConfiguration.plist" ]]; then
+  cat "$HOME/privacy.json"
+else
+  exit 1
+fi
+EOF
+cat > "$HOME/bin/open" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$HOME/open.log"
+if [ "${TEST_CHOOSE_FOLDER:-}" = 1 ]; then
+  printf '["/System/Volumes/Data%s/"]\n' "$HOME/.ai-worktrees" > "$HOME/privacy.json"
+fi
+EOF
+chmod +x "$HOME/bin/"{dscl,defaults,df,plutil,sudo,open}
+
+printf '["%s-old"]\n' "$HOME/.ai-worktrees" > "$HOME/options.json"
+echo '[]' > "$HOME/privacy.json"
+if checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq 'Time Machine > Options: missing' "$HOME/check.out"
+grep -Fq 'Spotlight > Search Privacy: missing' "$HOME/check.out"
+grep -Fq 'dotfiles update --admin' "$HOME/check.out"
+test ! -e "$HOME/admin.log"
+test ! -e "$HOME/open.log"
+
+# If Time Machine blocks the change, give manual steps for both lists without
+# opening Settings or prompting for the unchecked Spotlight list.
+if TEST_ADMIN_DENIED=1 "$checkout/update.sh" --admin < /dev/null > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq "couldn't add the fixed path" "$HOME/setup.out"
+grep -Fq 'System Settings > General > Time Machine > Options' "$HOME/setup.out"
+grep -Fq 'System Settings > Spotlight > Search Privacy' "$HOME/setup.out"
+grep -Fq 'Command+Shift+G' "$HOME/setup.out"
+grep -Fq "$HOME/.ai-worktrees" "$HOME/setup.out"
+grep -Fq 'System Settings > Privacy & Security > Full Disk Access' "$HOME/setup.out"
+test "$(wc -l < "$HOME/admin.log")" -eq 1
+test ! -e "$HOME/open.log"
+rm "$HOME/admin.log"
+
+# --admin doesn't need a git remote, reinstall or doctor. Opening the privacy
+# pane isn't success: check the choice after Return and don't add entries twice.
+if "$checkout/install.sh" --admin <<< '' > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq 'Time Machine > Options: listed' "$HOME/setup.out"
+grep -Fq 'Spotlight > Search Privacy: missing' "$HOME/setup.out"
+TEST_CHOOSE_FOLDER=1 "$checkout/update.sh" --admin <<< '' > "$HOME/setup.out"
+checkExclusions
+"$checkout/update.sh" --admin < /dev/null
+test ! -e "$HOME/.profile"
+test "$(cat "$HOME/login-shell")" = /usr/local/bin/zsh
+test "$(grep -c 'tmutil addexclusion' "$HOME/admin.log")" = 1
+test "$(wc -l < "$HOME/open.log")" -eq 2
+
+# A protected list isn't a pass or a claim that the folder is missing.
+rm "$HOME/admin.log" "$HOME/open.log"
+if TEST_PROTECTED=1 checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq 'Spotlight > Search Privacy: unverified' "$HOME/check.out"
+test ! -e "$HOME/admin.log"
+test ! -e "$HOME/open.log"
+if TEST_TM_STATUS=Included checkExclusions > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq "Time Machine didn't confirm" "$HOME/check.out"
+
+# If only Spotlight is inaccessible, don't ask for a Time Machine entry again.
+if TEST_ADMIN_DENIED=1 "$checkout/admin.sh" <<< '' > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq 'Spotlight > Search Privacy: unverified' "$HOME/setup.out"
+grep -Fq 'System Settings > Spotlight > Search Privacy' "$HOME/setup.out"
+if grep -Fq 'System Settings > General > Time Machine > Options' "$HOME/setup.out"; then exit 1; fi
+test "$(wc -l < "$HOME/admin.log")" -eq 1
+test ! -e "$HOME/open.log"
+rm "$HOME/admin.log"
+
+# Run the real zsh setup with local plugin folders and no unrelated installers.
+git -C "$checkout" init -q -b test
+export ZSH_CUSTOM="$HOME/.oh-my-zsh/custom"
+mkdir -p "$ZSH_CUSTOM/plugins/"{zsh-autosuggestions,zsh-syntax-highlighting} "$checkout/"{zsh,git,p10k}
+touch "$HOME/.oh-my-zsh/oh-my-zsh.sh" "$checkout/git/install.zsh" "$checkout/p10k/install.zsh"
+cp "$repo/zsh/install.sh" "$checkout/zsh/"
+# install.sh and zsh/install.sh install Linux packages through this.
+mkdir -p "$checkout/lib"
+cp "$repo/lib/system-packages.sh" "$checkout/lib/"
+for component in env brew fonts pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
+  mkdir -p "$checkout/$component"
+  printf '#!/bin/sh\n:\n' > "$checkout/$component/install.sh"
+  chmod +x "$checkout/$component/install.sh"
+done
+printf '#!/bin/sh\necho "doctor ran"\n' > "$checkout/doctor.sh"
+chmod +x "$checkout/doctor.sh"
+echo /bin/bash > "$HOME/login-shell"
+SHELL=/bin/bash TEST_PROTECTED=1 "$checkout/install.sh" > "$HOME/install.out" 2>&1
+grep -Fq 'dotfiles update --admin' "$HOME/install.out"
+grep -Fq 'login shell is /bin/bash' "$HOME/install.out"
+if "$checkout/admin.sh" --check > "$HOME/check.out" 2>&1; then exit 1; fi
+grep -Fq './admin.sh' "$HOME/check.out"
+test ! -e "$HOME/admin.log"
+
+# Don't rely on a stale $SHELL or on chsh returning success.
+if TEST_SKIP_SHELL_CHANGE=1 "$checkout/admin.sh" > "$HOME/setup.out" 2>&1; then exit 1; fi
+grep -Fq "couldn't confirm the switch" "$HOME/setup.out"
+rm "$HOME/admin.log"
+SHELL=/bin/zsh "$checkout/admin.sh" < /dev/null
+SHELL=/bin/bash "$checkout/admin.sh" < /dev/null
+test "$(cat "$HOME/login-shell")" = /bin/zsh
+test "$(grep -c '/usr/bin/chsh' "$HOME/admin.log")" = 1
+
+for script in install update; do
+  echo /bin/bash > "$HOME/login-shell"
+  rm "$HOME/.profile"
+  TEST_PROTECTED=1 "$checkout/$script.sh" --full < /dev/null > "$HOME/full.out" 2>&1
+  test -f "$HOME/.profile"
+  test "$(cat "$HOME/login-shell")" = /bin/zsh
+  test "$(grep -c '^System Settings lists ' "$HOME/full.out")" = 1
+  if grep -q '!!! WARNING' "$HOME/full.out"; then exit 1; fi
+done
+grep -qx 'doctor ran' "$HOME/full.out"
+test ! -e "$HOME/open.log"
+
+# Non-macOS setup does nothing.
+export TEST_OS=Linux
+export HOME="$tempDir/linux home"
+test ! -e "$HOME"
+bash "$repo/ai/worktrees.sh" > "$tempDir/linux.out"
+checkExclusions >> "$tempDir/linux.out"
+"$checkout/admin.sh" --check >> "$tempDir/linux.out"
+"$checkout/admin.sh" > /dev/null
+test ! -e "$HOME"
+test ! -s "$tempDir/linux.out"
+export HOME="$tempDir/test home"
+
+g() { git -c user.name=CI -c user.email=ci@example.invalid -c commit.gpgsign=false "$@"; }
+g init -q -b main "$HOME/seed"
+echo one > "$HOME/seed/file"
+printf '%s\n' .env .claude/worktrees/ > "$HOME/seed/.gitignore"
+echo .env > "$HOME/seed/.worktreeinclude"
+g -C "$HOME/seed" add file .gitignore .worktreeinclude
+g -C "$HOME/seed" commit -q -m one
+git clone -q --bare "$HOME/seed" "$HOME/origin.git"
+for parent in one two; do
+  git clone -q "$HOME/origin.git" "$HOME/$parent/project"
+  git -C "$HOME/$parent/project" config wt.branchPrefix ci/
+  echo local-value > "$HOME/$parent/project/.env"
+done
+
+first=$(cd "$HOME/one/project" && pwd -P)
+second=$(cd "$HOME/two/project" && pwd -P)
+export TEST_OS=Darwin
+firstPath=$(cd "$first" && bash "$repo/git/wt" feature)
+secondPath=$(cd "$second" && bash "$repo/git/wt" feature)
+[[ "$firstPath" == "$HOME/.ai-worktrees/project-"*/feature ]]
+[[ "$secondPath" == "$HOME/.ai-worktrees/project-"*/feature ]]
+test "$firstPath" != "$secondPath"
+test "$(git -C "$firstPath" symbolic-ref --short HEAD)" = ci/feature
+test "$(cat "$firstPath/.env")" = local-value
+test -z "$(git -C "$first" status --porcelain)"
+# Starting from another worktree still reuses the same location.
+test "$(cd "$firstPath" && bash "$repo/git/wt" feature)" = "$firstPath"
+
+# Existing worktrees, including the old macOS location, stay where they are.
+legacy="$first/.claude/worktrees/legacy"
+git -C "$first" worktree add -q -b ci/legacy "$legacy"
+test "$(cd "$first" && bash "$repo/git/wt" legacy)" = "$legacy"
+
+# Named cleanup finds the external worktree after a squash merge.
+echo two > "$firstPath/file"
+g -C "$firstPath" commit -q -am two
+g -C "$firstPath" push -q origin ci/feature
+git clone -q "$HOME/origin.git" "$HOME/github"
+g -C "$HOME/github" merge -q --squash origin/ci/feature
+g -C "$HOME/github" commit -q -m squash
+g -C "$HOME/github" push -q origin main
+export TEST_HEAD TEST_MERGE
+TEST_HEAD=$(git -C "$firstPath" rev-parse HEAD)
+TEST_MERGE=$(git -C "$HOME/github" rev-parse HEAD)
+cat > "$HOME/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '1\tMERGED\thttps://github.example/pull/1\t%s\tmain\t%s\n' "$TEST_HEAD" "$TEST_MERGE"
+EOF
+chmod +x "$HOME/bin/gh"
+test "$(cd "$first" && bash "$repo/git/wt" 'done' feature)" = "$first"
+test ! -e "$firstPath"
+test -z "$(git -C "$first" branch --list ci/feature)"
+test "$(git -C "$first" rev-parse main)" = "$TEST_MERGE"
+
+# Linux keeps the old location and ignored-file copying.
+export TEST_OS=Linux
+linuxPath=$(cd "$second" && bash "$repo/git/wt" linux-feature)
+test "$linuxPath" = "$second/.claude/worktrees/linux-feature"
+test "$(cat "$linuxPath/.env")" = local-value
+test -z "$(git -C "$second" status --porcelain)"
+
+# Omarchy's ga can visit an existing worktree. Neither that nor asking for help should
+# grant trust to the mise config in a folder we haven't reviewed.
+(
+  cd "$second"
+  DOTFILESPATH="$repo" bash --noprofile --norc -ic '
+    mise() { echo "$*" >> "$HOME/mise.log"; }
+    source "$DOTFILESPATH/bash/dotfiles.bash"
+    ga --help > /dev/null && ga linux-feature && pwd -P
+  ' < /dev/null > "$HOME/ga.out"
+  test "$(cat "$HOME/ga.out")" = "$linuxPath"
+  test ! -e "$HOME/mise.log"
+)
+
+# Exercise the macOS plist tools and Time Machine only inside the throwaway home.
+if [[ "$(/usr/bin/uname -s)" == Darwin ]]; then
+  export TEST_OS=Darwin
+  rm "$HOME/bin/plutil"
+  store="$HOME/Test Volume/.Spotlight-V100"
+  mkdir -p "$store"
+  plutil -create xml1 "$store/VolumeConfiguration.plist"
+  plutil -insert Exclusions -json "$(cat "$HOME/privacy.json")" "$store/VolumeConfiguration.plist"
+  checkExclusions
+  rm "$HOME/bin/tmutil"
+  bash "$repo/ai/worktrees.sh" > "$HOME/setup.out"
+  /usr/bin/tmutil isexcluded "$HOME/.ai-worktrees" | grep '^\[Excluded\]' > /dev/null
+fi
+
+echo "Worktree tests passed"

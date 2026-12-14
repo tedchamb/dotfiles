@@ -7,7 +7,7 @@
 #   $ ai-command find files over 100 MB changed this week
 #   find . -type f -size +100M -mtime -7
 #
-# It never runs the command. zsh and PowerShell call it from Ctrl+X Ctrl+A, which replaces
+# It never runs the command. zsh, bash and PowerShell call it from Ctrl+X Ctrl+A, which replaces
 # the description on the command line with the command. --shell names the shell to write
 # for; it defaults to the one in $SHELL.
 

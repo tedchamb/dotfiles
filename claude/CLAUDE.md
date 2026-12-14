@@ -11,9 +11,22 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 
 - Make one pull request per change, from an up-to-date default branch. When
   there are several fixes to make, start with the highest-priority one.
-- Don't merge pull requests; I merge them.
+- Leave PRs for me to merge unless I explicitly ask you to merge one. When I
+  do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
+
+## Working folders on macOS
+
+- Put new agent worktrees, clones and temporary working folders under
+  `~/.ai-worktrees`, so Time Machine and Spotlight can exclude them. Use a
+  separate folder for each repository and change; `wt NAME` does this for git
+  worktrees. Leave existing checkouts and worktrees where they are.
+- Don't use Claude Code's default `claude --worktree` location on macOS;
+  create the worktree with `wt` or `git worktree add` under `~/.ai-worktrees`
+  and start the agent there instead.
+- These folders aren't backed up. Push work you need to keep, and don't keep
+  the only copy of important files there.
 
 ## Testing
 

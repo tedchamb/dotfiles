@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 
-set -xe
+# Run ./install.sh [--admin | --full] as yourself, not with sudo.
+#   --admin  Run only ./admin.sh (macOS login shell and worktree exclusions).
+#   --full   Run the normal install, then the admin steps.
+
+set -e
+
+case "$#:${1:-}" in
+  0:) runAdmin=0 ;;
+  1:--admin) exec "$(dirname "$0")/admin.sh" ;;
+  1:--full) runAdmin=1; shift ;;
+  *)
+    sed -n '3,5p' "$0" | sed -E 's/^# ?//'
+    if [[ $# == 1 && ( "$1" == -h || "$1" == --help ) ]]; then exit 0; fi
+    exit 2
+    ;;
+esac
+
+if (( runAdmin && EUID == 0 )) && [[ "$(uname -s)" == Darwin ]]; then
+  echo "Run ./install.sh --full as yourself, without sudo." >&2
+  exit 1
+fi
+
+set -x
 
 cd "$(dirname "$0")" || exit
 DOTFILESPATH=$(pwd -P)
@@ -20,33 +42,54 @@ then
   echo "$dotFilesPathCommand" >> "$profilePath"
 fi
 
+# shellcheck source=./lib/system-packages.sh
+source "$DOTFILESPATH/lib/system-packages.sh"
+
 # shellcheck source=./env/install.sh
 source "$DOTFILESPATH/env/install.sh"
 
 if [[ "$(uname -s)" == "Linux" ]]
 then
-  sudo apt-get update
+  updateSystemPackageIndex
 
   if ! command -v curl &> /dev/null
   then
-    sudo apt-get install -y curl
+    installSystemPackage curl curl
   fi
 
   # claude/install.sh merges Claude Code's shared settings with jq; macOS 15 and later have it.
   if ! command -v jq &> /dev/null
   then
-    sudo apt-get install -y jq
+    installSystemPackage jq jq
+  fi
+
+  # git/gitconfig.symlink requires git-lfs's filter; on macOS, brew/Brewfile installs it.
+  if ! command -v git-lfs &> /dev/null
+  then
+    installSystemPackage git-lfs git-lfs
   fi
 fi
 
 # On macOS, the Homebrew packages in brew/Brewfile
 "$DOTFILESPATH/brew/install.sh"
 
-# shellcheck source=./fonts/install.sh
-source "$DOTFILESPATH/fonts/install.sh"
+if isOmarchy
+then
+  # Omarchy's shell setup is in bash, so keep bash, and add the shared settings to it. Its
+  # JetBrainsMono Nerd Font already has the powerline symbols.
+  # shellcheck source=./bash/install.sh
+  source "$DOTFILESPATH/bash/install.sh"
 
-# shellcheck source=./zsh/install.sh
-source "$DOTFILESPATH/zsh/install.sh"
+  # zsh/install.sh sets up git everywhere else.
+  # shellcheck source=./git/install.zsh
+  source "$DOTFILESPATH/git/install.zsh"
+else
+  # shellcheck source=./fonts/install.sh
+  source "$DOTFILESPATH/fonts/install.sh"
+
+  # shellcheck source=./zsh/install.sh
+  source "$DOTFILESPATH/zsh/install.sh"
+fi
 
 if command -v pwsh &> /dev/null
 then
@@ -80,3 +123,11 @@ fi
 "$DOTFILESPATH/mcp/install.sh"
 
 "$DOTFILESPATH/skills/install.sh"
+
+set +x
+# bootstrap.sh and update.sh check after the rest of the doctor instead.
+if (( runAdmin )); then
+  "$DOTFILESPATH/admin.sh"
+elif [[ "${DOTFILES_DEFER_ADMIN_CHECK:-}" != 1 && "$(uname -s)" == Darwin ]]; then
+  "$DOTFILESPATH/admin.sh" --check || echo "Setup finished with a warning. Run ./admin.sh to finish the macOS steps." >&2
+fi

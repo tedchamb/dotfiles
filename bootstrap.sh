@@ -55,12 +55,15 @@ case "$(uname -s)" in
     ;;
   Linux)
     if ! command -v git > /dev/null; then
-      if ! command -v apt-get > /dev/null; then
+      step "Installing git"
+      if command -v apt-get > /dev/null; then
+        sudo apt-get update
+        sudo apt-get install -y git
+      elif command -v pacman > /dev/null; then
+        sudo pacman -S --needed --noconfirm git
+      else
         fail "install git, then run this again"
       fi
-      step "Installing git"
-      sudo apt-get update
-      sudo apt-get install -y git
     fi
     ;;
   *)
@@ -88,7 +91,7 @@ else
 fi
 
 step "Running ./install.sh"
-"$dotfilesDir/install.sh"
+DOTFILES_DEFER_ADMIN_CHECK=1 "$dotfilesDir/install.sh"
 
 # ai/install.sh installs Claude Code there.
 export PATH="$HOME/.local/bin:$PATH"

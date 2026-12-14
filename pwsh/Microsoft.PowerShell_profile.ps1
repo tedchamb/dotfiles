@@ -51,7 +51,7 @@ function global:dotfiles {
     } elseif ($args[0] -eq 'update') {
         & (Join-Path $env:DOTFILESPATH 'update.sh') @($args | Select-Object -Skip 1)
     } else {
-        Write-Error 'usage: dotfiles [doctor | update]'
+        Write-Error 'usage: dotfiles [doctor | update [--admin | --full]]'
     }
 }
 
