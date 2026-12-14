@@ -479,6 +479,10 @@ in `mise/search-tools.toml`, which the installer links into
 `~/.config/mise/config.toml`. Go isn't included: Homebrew installs it on macOS,
 and `go` itself downloads the newer version a project's `go.mod` asks for.
 
+On Debian and Ubuntu, including WSL, the installer also installs `libatomic1`
+with apt if it's missing. Node.js's Linux builds need it, and minimal installs
+don't have it.
+
 Homebrew installed Node.js and Python on Macs set up before this. They stay
 installed, but mise's come first on `PATH`; to remove them, run
 `brew uninstall node python`, which Homebrew refuses if another package needs

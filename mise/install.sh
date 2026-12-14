@@ -54,6 +54,14 @@ installTools() {
 linkConfig search-tools.toml dotfiles-search-tools.toml
 installTools "the search tools, ripgrep, fd and yq" ripgrep fd yq
 
+# Node.js's Linux builds need libatomic.so.1, which minimal Ubuntu installs, such as WSL's,
+# don't have. Without it, mise downloads Node.js, the default or a project's, but it can't run.
+if [[ "$(uname -s)" == Linux ]] && command -v apt-get &> /dev/null && ! dpkg -s libatomic1 &> /dev/null; then
+  if ! sudo apt-get install -y libatomic1; then
+    echo "warning: couldn't install libatomic1, which Node.js needs; to try again, run: ./install.sh" >&2
+  fi
+fi
+
 # The default Node.js, Python and uv in mise/tools.toml. A dev container's own config chooses
 # its tools, and a default here would come first on PATH and override them.
 if [[ "${CODESPACES:-}" == true || "${REMOTE_CONTAINERS:-}" == true ]]; then
