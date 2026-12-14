@@ -34,7 +34,8 @@ installSystemPackage() {
   local aptPackage=$1 pacmanPackage=$2
   case "$(systemPackageManager)" in
     apt)
-      if [[ -n "$aptPackage" ]] && ! dpkg -s "$aptPackage" &> /dev/null; then
+      # dpkg -s also succeeds for removed packages that still have configuration files.
+      if [[ -n "$aptPackage" && "$(dpkg-query -W -f='${db:Status-Status}' "$aptPackage" 2> /dev/null)" != installed ]]; then
         sudo apt-get install -y "$aptPackage"
       fi
       ;;

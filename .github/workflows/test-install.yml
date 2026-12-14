@@ -195,6 +195,19 @@ jobs:
       - name: Check worktree setup and platform-specific locations in a throwaway home
         run: bash ai/test-worktrees.sh
 
+      - name: Check that apt reinstalls a removed package with leftover configuration
+        if: runner.os == 'Linux'
+        run: |
+          set -x
+          source lib/system-packages.sh
+          sudo() { echo "$*"; }
+          test -z "$(installSystemPackage zsh zsh)"
+          mkdir "$RUNNER_TEMP/dpkg"
+          dpkg -s zsh | sed 's/^Status:.*/Status: deinstall ok config-files/' > "$RUNNER_TEMP/dpkg/status"
+          export DPKG_ADMINDIR="$RUNNER_TEMP/dpkg"
+          dpkg -s zsh | grep -x 'Status: deinstall ok config-files'
+          test "$(installSystemPackage zsh zsh)" = 'apt-get install -y zsh'
+
       - name: Check delta as git's pager
         run: |
           set -x
@@ -443,6 +456,24 @@ jobs:
           # without a token, it fails and says how to sign in
           if env -u GH_TOKEN -u GITHUB_TOKEN mcp/github-headers.sh 2> "$RUNNER_TEMP/no-token"; then exit 1; fi
           grep -q 'gh auth login' "$RUNNER_TEMP/no-token"
+
+      - name: Check that the installer and doctor use the selected Claude profile
+        run: |
+          set -x
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/another profile"
+          mkdir "$CLAUDE_CONFIG_DIR"
+          config="$CLAUDE_CONFIG_DIR/.claude.json"
+          echo '{"mcpServers":{"context7":{"type":"http","url":"https://example.invalid/mcp"}}}' > "$config"
+          ./claude/install.sh
+          ./mcp/install.sh
+          ./skills/install.sh
+          grep -Fx "@$(pwd -P)/claude/CLAUDE.md" "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+          test -s "$CLAUDE_CONFIG_DIR/settings.json"
+          test "$CLAUDE_CONFIG_DIR/skills/clean-up-merged-pr" -ef skills/clean-up-merged-pr
+          test "$(jq -c '.mcpServers | keys' "$config")" = '["context7","github","microsoft-learn"]'
+          test "$(jq -r .mcpServers.context7.url "$config")" = https://example.invalid/mcp
+          ./doctor.sh > "$RUNNER_TEMP/doctor-profile"
+          grep -F "Claude Code has its own context7 MCP server, set in $config" "$RUNNER_TEMP/doctor-profile"
 
       - name: Check the shared skills
         run: |

@@ -63,18 +63,13 @@ _dotfiles_wt_complete() {
 complete -F _dotfiles_wt_complete wt
 
 # Omarchy's ga and gd make worktrees too, beside the repo as ../REPO--BRANCH. These replace
-# them with wt, so there's one kind of worktree: ga NAME starts a change as wt NAME does, and
-# trusts its mise config as Omarchy's ga did; gd cleans up the change you're in as wt done
-# does, once its pull request is merged. To get Omarchy's back, remove these two.
+# them with wt. Leave mise trust to the user: wt can also visit an existing branch.
 ga() {
-  if (( $# != 1 )); then
+  if (( $# != 1 )) || [[ "$1" == "done" ]]; then
     echo "usage: ga NAME (the same as: wt NAME)" >&2
     return 2
   fi
-  wt "$1" || return
-  if command -v mise &> /dev/null; then
-    mise trust --quiet "$PWD" &> /dev/null || true
-  fi
+  wt "$1"
 }
 gd() {
   wt "done" "$@"

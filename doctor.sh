@@ -53,8 +53,6 @@ envLocalValue() {
 }
 
 # The shell new terminals start: zsh, or bash on Omarchy, which keeps its own bash setup.
-# shellcheck source=lib/system-packages.sh
-source "$repo/lib/system-packages.sh"
 # shellcheck source=lib/claude-homes.sh
 source "$repo/lib/claude-homes.sh"
 shellName=zsh
@@ -513,7 +511,7 @@ else
   fi
 fi
 # claude/install.sh adds the shared status line and notification hook to Claude Code's settings.
-claudeSettings="$HOME/.claude/settings.json"
+claudeSettings="$claudeHome/settings.json"
 if ! command -v jq > /dev/null 2>&1; then
   warn "jq isn't installed, so Claude Code's shared settings can't be added or checked" "install jq, then $reinstall"
 elif [[ -s "$claudeSettings" ]] && ! jq -e 'type == "object"' "$claudeSettings" > /dev/null 2>&1; then
@@ -570,20 +568,20 @@ else
     claudeServers=$(jq -c --arg root "$repo" 'with_entries(
       if .value.headersHelper then .value.headersHelper |= ($root + "/" + .
         | if test("^[A-Za-z0-9_./-]+$") then . else @sh end) else . end)' "$repo/mcp/servers.json")
-    mcpCheck "Claude Code" "$HOME/.claude.json" "$claudeServers"
+    claudeConfig="${claudeConfigDir:-$HOME}/.claude.json"
+    mcpCheck "Claude Code" "$claudeConfig" "$claudeServers"
     # Each Claude account added in Omarchy has a config home of its own. Omarchy links its
     # settings, instructions and skills to ~/.claude's, and mcp/install.sh adds the servers.
-    while IFS= read -r claudeHome; do
-      if [[ "$claudeHome" == "$HOME/.claude" ]]; then continue; fi
-      mcpCheck "Claude Code's account in $claudeHome" "$(claudeAccountFile "$claudeHome")" "$claudeServers"
+    while IFS= read -r accountHome; do
+      mcpCheck "Claude Code's account in $accountHome" "$accountHome/.claude.json" "$claudeServers"
       for shared in settings.json CLAUDE.md skills; do
-        if [[ ! "$claudeHome/$shared" -ef "$HOME/.claude/$shared" ]]; then
-          warn "Claude Code's account in $claudeHome has its own $shared, so it doesn't get the shared one in ~/.claude" "move $claudeHome/$shared aside, then run: omarchy-agent-account-state link claude '$claudeHome'"
+        if [[ ! "$accountHome/$shared" -ef "$claudeHome/$shared" ]]; then
+          warn "Claude Code's account in $accountHome has its own $shared, so it doesn't get the shared one in ~/.claude" "move $accountHome/$shared aside, then run: omarchy-agent-account-state link claude '$accountHome'"
         fi
       done
-    done < <(claudeHomes)
+    done < <(omarchyClaudeHomes)
     # GitHub's server signs in with gh's token, through mcp/github-headers.sh.
-    if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$HOME/.claude.json" > /dev/null 2>&1 &&
+    if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$claudeConfig" > /dev/null 2>&1 &&
       [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
       ! { ghPath=$(findTool gh) && [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; }; then
       warn "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
@@ -595,13 +593,13 @@ else
       select(.value.headersHelper == null) | .value += {tools: ["*"]})' "$repo/mcp/servers.json")"
   fi
 fi
-# claude/install.sh makes ~/.claude/CLAUDE.md import the shared instructions.
-claudeInstructions="$HOME/.claude/CLAUDE.md"
+# claude/install.sh makes the profile's CLAUDE.md import the shared instructions.
+claudeInstructions="$claudeHome/CLAUDE.md"
 claudeImport=$(grep -E '^@.*/claude/CLAUDE\.md$' "$claudeInstructions" 2> /dev/null | head -n 1 || true)
 if [[ "$claudeImport" == "@$repo/claude/CLAUDE.md" ]]; then
-  ok "Claude Code reads the shared instructions: ~/.claude/CLAUDE.md imports claude/CLAUDE.md"
+  ok "Claude Code reads the shared instructions: $claudeInstructions imports claude/CLAUDE.md"
 elif [[ -n "$claudeImport" ]]; then
-  warn "Claude Code's ~/.claude/CLAUDE.md imports ${claudeImport#@} instead of this repo's claude/CLAUDE.md" "remove that line, then $reinstall"
+  warn "Claude Code's $claudeInstructions imports ${claudeImport#@} instead of this repo's claude/CLAUDE.md" "remove that line, then $reinstall"
 else
   warn "Claude Code doesn't read the shared instructions in claude/CLAUDE.md" "$reinstall"
 fi
@@ -638,7 +636,7 @@ skillsCheck() {
   if (( ${#skillsOwn[@]} )); then ok "$agent has its own ${skillsOwn[*]} skill, in $skillsDir"; fi
   if (( ${#skillsMissing[@]} )); then warn "$agent doesn't have the shared skills: ${skillsMissing[*]}" "$reinstall"; fi
 }
-skillsCheck "Claude Code" "$HOME/.claude/skills"
+skillsCheck "Claude Code" "$claudeHome/skills"
 skillsCheck "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/skills"
 # ai/install.sh links the AI shortcuts from ~/.local/bin.
 missingShortcuts=

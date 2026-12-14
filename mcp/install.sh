@@ -42,11 +42,10 @@ readServer() {
 # shellcheck source=lib/claude-homes.sh
 source "$dotfilesPath/lib/claude-homes.sh"
 
-# addClaudeServers <config home>: adds the shared servers that home doesn't have yet.
+# addClaudeServers <config directory, empty for the implicit default>
 addClaudeServers() {
-  local home=$1 claudeConfig name wanted existing added=() where=""
-  claudeConfig=$(claudeAccountFile "$home")
-  if [[ "$home" != "$HOME/.claude" ]]; then where=" for the account in $home"; fi
+  local home=$1 claudeConfig="${1:-$HOME}/.claude.json" name wanted existing added=() where=""
+  if [[ -n "$home" ]]; then where=" for the account in $home"; fi
   if [[ -s "$claudeConfig" ]] && ! jq -e 'type == "object"' "$claudeConfig" > /dev/null 2>&1; then
     echo "warning: $claudeConfig isn't valid JSON, so Claude Code's MCP servers weren't added$where" >&2
     return 0
@@ -69,11 +68,11 @@ addClaudeServers() {
   fi
 }
 
-# Every Claude Code config home: ~/.claude, and on Omarchy, each added account's.
 if command -v claude > /dev/null 2>&1; then
-  while IFS= read -r claudeHome; do
-    addClaudeServers "$claudeHome"
-  done < <(claudeHomes)
+  addClaudeServers "$claudeConfigDir"
+  while IFS= read -r accountHome; do
+    addClaudeServers "$accountHome"
+  done < <(omarchyClaudeHomes)
 fi
 
 # Copilot CLI has GitHub's server built in, so it gets the others.

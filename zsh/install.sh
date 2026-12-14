@@ -11,7 +11,11 @@ fi
 # On macOS, only the explicit admin steps change the login shell.
 if [[ "$(uname -s)" != Darwin && "$SHELL" != */zsh && -n "$USER" ]]
 then
-  sudo chsh -s "$(command -v zsh)" "$USER"
+  if ! zshPath=$(type -P zsh) || [[ "$zshPath" != /* || ! -x "$zshPath" ]]; then
+    echo "error: couldn't find zsh on PATH; your login shell wasn't changed" >&2
+    exit 1
+  fi
+  sudo chsh -s "$zshPath" "$USER"
 fi
 
 # ~/.zshrc is a regular file on each machine that sources the shared settings

@@ -50,8 +50,9 @@ Omarchy doesn't have: the `dotfiles` command, `wt`, Ctrl+X Ctrl+A and the daily
 update check. `dotfiles doctor` checks bash there instead of zsh.
 
 Omarchy's own worktree commands, `ga` and `gd`, use `wt` too, so there's one
-kind of worktree: `ga NAME` starts a change as `wt NAME` does, and trusts its
-mise config as Omarchy's `ga` did, and `gd` cleans it up as `wt done` does.
+kind of worktree: `ga NAME` starts a change as `wt NAME` does, and `gd` cleans
+it up as `wt done` does. Unlike Omarchy's `ga`, this doesn't grant mise trust.
+Review the worktree's config before running `mise trust` yourself.
 
 Claude Code's notifications work in foot, Omarchy's terminal, as well as
 Ghostty. Ghostty keeps Omarchy's own config; the installer says how to move it
@@ -276,6 +277,11 @@ key. To get the shared one back, remove it, with `claude mcp remove <name> -s
 user` or `copilot mcp remove <name>`, then rerun `./install.sh`.
 `dotfiles doctor` checks both tools have them, and that gh is signed in for
 GitHub's server.
+
+If you set `CLAUDE_CONFIG_DIR`, the installer and doctor use that Claude
+profile for MCP servers, settings, instructions and skills instead of the
+default one. [Omarchy](#omarchy) manages its own accounts: they share settings,
+instructions and skills through `~/.claude`, but each has its own MCP servers.
 
 Both tools ask before they use one of these servers' tools, as for their other
 tools, unless you've allowed it.

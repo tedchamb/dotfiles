@@ -264,6 +264,19 @@ test "$linuxPath" = "$second/.claude/worktrees/linux-feature"
 test "$(cat "$linuxPath/.env")" = local-value
 test -z "$(git -C "$second" status --porcelain)"
 
+# Omarchy's ga can visit an existing worktree. Neither that nor asking for help should
+# grant trust to the mise config in a folder we haven't reviewed.
+(
+  cd "$second"
+  DOTFILESPATH="$repo" bash --noprofile --norc -ic '
+    mise() { echo "$*" >> "$HOME/mise.log"; }
+    source "$DOTFILESPATH/bash/dotfiles.bash"
+    ga --help > /dev/null && ga linux-feature && pwd -P
+  ' < /dev/null > "$HOME/ga.out"
+  test "$(cat "$HOME/ga.out")" = "$linuxPath"
+  test ! -e "$HOME/mise.log"
+)
+
 # Exercise the macOS plist tools and Time Machine only inside the throwaway home.
 if [[ "$(/usr/bin/uname -s)" == Darwin ]]; then
   export TEST_OS=Darwin
