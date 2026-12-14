@@ -433,6 +433,41 @@ jobs:
             rm ~/.config/ghostty/local.ghostty
           fi
 
+      - name: Check Windows VS Code extension paths and cleanup in WSL
+        if: runner.os == 'Linux'
+        run: |
+          export HOME="$RUNNER_TEMP/wsl-test" WSL_DISTRO_NAME=Ubuntu
+          winTemp="$HOME/Windows Temp"
+          mkdir -p "$winTemp"
+          # Stand in for the Windows launcher without needing a mounted drive.
+          hash -p /mnt/c/code code
+          function /mnt/c/code {
+            case "$1" in
+              --list-extensions) echo anthropic.claude-code ;;
+              --install-extension) echo "$2" >> "$HOME/installed" ;;
+            esac
+          }
+          cmd.exe() { printf 'C:\\Windows Temp\r\n'; }
+          wslpath() {
+            if [[ "$1" == -u ]]; then echo "$winTemp"
+            elif [[ "$2" == "$winTemp/"*/courier.vsix ]]; then echo 'C:\Windows Temp\courier.vsix'
+            else return 1
+            fi
+          }
+          curl() {
+            if [[ "$1" == -fsSI ]]; then echo https://example.invalid/releases/tag/v1
+            else touch "$5"
+            fi
+          }
+          # Conversion fails for the first extension. The second still installs and both clean up.
+          (source vscode/install.sh) 2> "$HOME/path.err"
+          grep -q '^warning: .*tedchamb.pinpoint' "$HOME/path.err"
+          test "$(cat "$HOME/installed")" = 'C:\Windows Temp\courier.vsix'
+          test -z "$(ls -A "$winTemp")"
+          # A Windows temp folder can exist but not be writable.
+          (mktemp() { return 1; }; source vscode/install.sh) 2> "$HOME/temp.err"
+          grep -q '^warning: .*tedchamb.courier' "$HOME/temp.err"
+
       - name: Check Claude Code's instructions
         run: |
           set -x

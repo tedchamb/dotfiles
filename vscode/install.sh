@@ -32,11 +32,8 @@ fi
 # own command, which takes Linux paths.
 windowsTempDir=
 if [[ -n "${WSL_DISTRO_NAME:-}" && "$codeCli" == /mnt/* ]]; then
-    windowsTemp=$(cmd.exe /c 'echo %TEMP%' 2> /dev/null | tr -d '\r') || true
-    if [[ -n "$windowsTemp" ]]; then
-        windowsTempDir=$(wslpath -u "$windowsTemp" 2> /dev/null) || true
-    fi
-    if [[ ! -d "$windowsTempDir" ]]; then
+    if ! windowsTemp=$(cmd.exe /d /c 'echo %TEMP%' 2> /dev/null) || [[ -z "$windowsTemp" ]] ||
+        ! windowsTempDir=$(wslpath -u "${windowsTemp%$'\r'}" 2> /dev/null) || [[ ! -d "$windowsTempDir" ]]; then
         echo "warning: couldn't find Windows' temp folder, so VS Code may refuse the extensions downloaded here" >&2
         windowsTempDir=
     fi
@@ -65,19 +62,22 @@ installExtensionFromGitHubRelease() {
     fi
 
     echo "Installing $extensionId $latestVersion from https://github.com/$repo/releases/tag/$latestTag"
-    local tempDir vsixArgument
-    if [[ -n "$windowsTempDir" ]]; then
-        tempDir=$(mktemp -d -p "$windowsTempDir")
-        vsixArgument=$(wslpath -w "$tempDir/$assetName")
-    else
-        tempDir=$(mktemp -d)
-        vsixArgument=$tempDir/$assetName
+    local tempDir vsixArgument tempArgs=(-d)
+    if [[ -n "$windowsTempDir" ]]; then tempArgs+=(-p "$windowsTempDir"); fi
+    if ! tempDir=$(mktemp "${tempArgs[@]}") || [[ ! -d "$tempDir" ]]; then
+        echo "warning: couldn't create a temporary folder for $extensionId; skipping it" >&2
+        return 0
     fi
-    if ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
+    vsixArgument=$tempDir/$assetName
+    if [[ -n "$windowsTempDir" ]] && ! vsixArgument=$(wslpath -w "$vsixArgument"); then
+        echo "warning: couldn't get a Windows path for $extensionId; skipping it" >&2
+    elif ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
         ! "$codeCli" --install-extension "$vsixArgument" --force; then
         echo "warning: couldn't install $extensionId $latestVersion" >&2
     fi
-    rm -rf "$tempDir"
+    if ! rm -f "$tempDir/$assetName" || ! rmdir "$tempDir"; then
+        echo "warning: couldn't clean up $tempDir after installing $extensionId" >&2
+    fi
 }
 
 # Claude Code. GitHub Copilot comes with VS Code: its Copilot Chat extension is built in, and
