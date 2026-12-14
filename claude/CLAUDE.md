@@ -15,6 +15,8 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
+- Whenever you mention a GitHub issue, use a clickable Markdown link to its
+  full URL. Don't rely on the client to turn an issue number into a link.
 
 ## Working folders on macOS
 
