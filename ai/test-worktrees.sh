@@ -152,6 +152,9 @@ export ZSH_CUSTOM="$HOME/.oh-my-zsh/custom"
 mkdir -p "$ZSH_CUSTOM/plugins/"{zsh-autosuggestions,zsh-syntax-highlighting} "$checkout/"{zsh,git,p10k}
 touch "$HOME/.oh-my-zsh/oh-my-zsh.sh" "$checkout/git/install.zsh" "$checkout/p10k/install.zsh"
 cp "$repo/zsh/install.sh" "$checkout/zsh/"
+# install.sh and zsh/install.sh install Linux packages through this.
+mkdir -p "$checkout/lib"
+cp "$repo/lib/system-packages.sh" "$checkout/lib/"
 for component in env brew fonts pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
   mkdir -p "$checkout/$component"
   printf '#!/bin/sh\n:\n' > "$checkout/$component/install.sh"
@@ -260,6 +263,19 @@ linuxPath=$(cd "$second" && bash "$repo/git/wt" linux-feature)
 test "$linuxPath" = "$second/.claude/worktrees/linux-feature"
 test "$(cat "$linuxPath/.env")" = local-value
 test -z "$(git -C "$second" status --porcelain)"
+
+# Omarchy's ga can visit an existing worktree. Neither that nor asking for help should
+# grant trust to the mise config in a folder we haven't reviewed.
+(
+  cd "$second"
+  DOTFILESPATH="$repo" bash --noprofile --norc -ic '
+    mise() { echo "$*" >> "$HOME/mise.log"; }
+    source "$DOTFILESPATH/bash/dotfiles.bash"
+    ga --help > /dev/null && ga linux-feature && pwd -P
+  ' < /dev/null > "$HOME/ga.out"
+  test "$(cat "$HOME/ga.out")" = "$linuxPath"
+  test ! -e "$HOME/mise.log"
+)
 
 # Exercise the macOS plist tools and Time Machine only inside the throwaway home.
 if [[ "$(/usr/bin/uname -s)" == Darwin ]]; then

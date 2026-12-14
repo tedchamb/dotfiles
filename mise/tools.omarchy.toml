@@ -1,0 +1,12 @@
+# The tools that Omarchy machines get outside projects that pin their own, in place of
+# mise/tools.toml: Node.js and uv, but no Python. Omarchy puts mise's shims ahead of /usr/bin
+# for the whole session, so a default Python from mise would replace Arch's python3, and
+# Omarchy's scripts that run python3 from PATH, such as omarchy-camera-relay-daemon, need
+# Arch's, with its packages such as PyGObject. Projects still get the Python they pin, and
+# uv can install one for a project: uv python install.
+#
+# mise/install.sh links this file to ~/.config/mise/conf.d/dotfiles-tools.toml on Omarchy.
+
+[tools]
+node = "latest"
+uv = "latest"

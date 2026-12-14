@@ -16,6 +16,22 @@ if ! grep -qxF "$loadEnvCommand" ~/.profile; then
   echo "$loadEnvCommand" >> ~/.profile
 fi
 
+# On Omarchy, uwsm sets up the desktop session's environment, and reads ~/.profile only when
+# Hyprland starts from a login shell. Give the session the variables and DOTFILESPATH through
+# a file in uwsm's env.d, so apps started from the launcher or a keybinding get them too, such
+# as VS Code and Claude Code. They take effect from the next login.
+if isOmarchy; then
+  uwsmEnvPath="${XDG_CONFIG_HOME:-$HOME/.config}/uwsm/env.d/dotfiles"
+  uwsmEnv="# Written by the dotfiles installer (env/install.sh); rerunning it rewrites this file.
+export DOTFILESPATH='$DOTFILESPATH'
+$loadEnvCommand"
+  if [[ "$(cat "$uwsmEnvPath" 2> /dev/null)" != "$uwsmEnv" ]]; then
+    mkdir -p "$(dirname "$uwsmEnvPath")"
+    printf '%s\n' "$uwsmEnv" > "$uwsmEnvPath"
+    echo "The desktop session gets the environment variables through $uwsmEnvPath, from your next login"
+  fi
+fi
+
 if [[ ! -e "$envLocalPath" ]]; then
   mkdir -p "$(dirname "$envLocalPath")"
   cat > "$envLocalPath" <<'EOF'

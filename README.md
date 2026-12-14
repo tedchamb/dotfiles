@@ -32,6 +32,51 @@ You can also run the command again. To clone somewhere else, set
 `DOTFILES_DIR`. A codespace doesn't need it: it clones the repo and runs
 `./install.sh` itself.
 
+On Linux, the installer installs the packages it needs from the distribution,
+such as zsh and git-lfs: with apt on Debian, Ubuntu and WSL, or with pacman on
+Arch. Where pacman already installed a tool that the installer would download
+from GitHub, such as gh or mise, it uses that one, and on Arch it installs delta
+with pacman too.
+
+### Omarchy
+
+[Omarchy](https://omarchy.org) sets up its shell in bash: its aliases and
+functions, its themed starship prompt, mise, fzf and zoxide, and the switching
+between Claude accounts. So on Omarchy the installer keeps bash as your login
+shell, and doesn't install zsh, Oh My Zsh, Powerlevel10k or the powerline fonts
+(Omarchy's Nerd Font has those symbols). Instead it adds a line to `~/.bashrc`,
+after Omarchy's setup, that loads `bash/dotfiles.bash`. That gives bash what
+Omarchy doesn't have: the `dotfiles` command, `wt`, Ctrl+X Ctrl+A and the daily
+update check. `dotfiles doctor` checks bash there instead of zsh.
+
+Omarchy's own worktree commands, `ga` and `gd`, use `wt` too, so there's one
+kind of worktree: `ga NAME` starts a change as `wt NAME` does, and `gd` cleans
+it up as `wt done` does. Unlike Omarchy's `ga`, this doesn't grant mise trust.
+Review the worktree's config before running `mise trust` yourself.
+
+Claude Code's notifications work in foot, Omarchy's terminal, as well as
+Ghostty. Ghostty keeps Omarchy's own config; the installer says how to move it
+to `~/.config/ghostty/local.ghostty` if you want the shared one.
+
+Each Claude account you add in Omarchy has a config folder of its own, whose
+settings, instructions and skills Omarchy links to `~/.claude`'s, so they get
+the shared ones. Omarchy copies the MCP servers to a new account only when you
+add it, so the installer adds the shared servers to each account too.
+`dotfiles doctor` checks every account. After adding an account, run
+`dotfiles update`.
+
+On Omarchy, mise doesn't get a default Python (`mise/tools.omarchy.toml` has
+only Node.js and uv). Omarchy puts mise's commands ahead of `/usr/bin` for the
+whole session, so a default Python from mise would replace Arch's `python3`,
+which Omarchy's own scripts need with its packages. Projects still get the
+Python they pin.
+
+Omarchy's desktop session doesn't read `~/.profile` unless Hyprland starts from
+a login shell, so the installer also writes `~/.config/uwsm/env.d/dotfiles`,
+which gives the session `DOTFILESPATH` and the variables in `env/env.sh` and
+`env.local`. Apps started from the launcher or a keybinding, such as VS Code
+and Claude Code, then get them too, from your next login.
+
 To do the same by hand: clone this repo, run `./install.sh`, sign in with
 `gh auth login` and `claude auth login`, and run `dotfiles doctor`.
 
@@ -54,7 +99,7 @@ normal install first, then the admin steps.
 
 ## Updating a machine
 
-Run `dotfiles update`, in zsh or PowerShell, to bring this machine up to date
+Run `dotfiles update`, in zsh, bash or PowerShell, to bring this machine up to date
 with GitHub. It:
 
 1. pulls this repo, if it's on `main` with no uncommitted changes. Otherwise it
@@ -72,7 +117,7 @@ On macOS, choose when to run the [admin steps](#macos-admin-steps):
 | `dotfiles update --admin` | run `./admin.sh` only, without pulling, reinstalling or running the rest of the doctor |
 | `dotfiles update --full` | the normal update and doctor, then the admin steps in the same run |
 
-Once a day, a new zsh shell checks in the background whether `main` has new
+Once a day, a new zsh or bash shell checks in the background whether `main` has new
 commits on GitHub. If it has, each new shell says so, until you update:
 
 ```text
@@ -86,7 +131,7 @@ but not your files; `dotfiles update` does that.
 
 ## Checking the setup
 
-Run `dotfiles doctor`, in zsh or PowerShell, to check this machine's setup. It
+Run `dotfiles doctor`, in zsh, bash or PowerShell, to check this machine's setup. It
 changes nothing, and for each problem it finds it says how to fix it; most need
 only a rerun of `./install.sh`. It checks:
 
@@ -95,10 +140,13 @@ only a rerun of `./install.sh`. It checks:
   and delta are in effect, git has a credential helper, commits are signed
   with a key git can use, and git runs the push guard, with values to look for
 - zsh: `~/.zshrc` and `~/.p10k.zsh` load the shared settings, and a new shell
-  loads Oh My Zsh once, both plugins and zoxide, without errors
+  loads Oh My Zsh once, both plugins and zoxide, without errors. On Omarchy,
+  bash instead: it's your login shell, `~/.bashrc` loads `bash/dotfiles.bash`,
+  and a new shell has `dotfiles` and zoxide, without errors
 - the tools: delta, fzf, zoxide, mise, gh and logfmtpp are on `PATH`, and run;
   zsh activates mise, mise uses the shared settings, and it has installed the
-  search tools and the default Node.js, Python and uv
+  search tools and the default Node.js, Python and uv (on Omarchy, Node.js and
+  uv, and no default Python)
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions and have the shared skills, and the AI
   shortcuts are linked
@@ -230,6 +278,11 @@ user` or `copilot mcp remove <name>`, then rerun `./install.sh`.
 `dotfiles doctor` checks both tools have them, and that gh is signed in for
 GitHub's server.
 
+If you set `CLAUDE_CONFIG_DIR`, the installer and doctor use that Claude
+profile for MCP servers, settings, instructions and skills instead of the
+default one. [Omarchy](#omarchy) manages its own accounts: they share settings,
+instructions and skills through `~/.claude`, but each has its own MCP servers.
+
 Both tools ask before they use one of these servers' tools, as for their other
 tools, unless you've allowed it.
 
@@ -285,7 +338,7 @@ Settings for one machine, such as permission rules, stay there.
 Two shortcuts ask Claude Code for quick help in the shell. Neither runs anything
 you haven't seen:
 
-- **Ctrl+X Ctrl+A,** in zsh and PowerShell: type what you want to do, then
+- **Ctrl+X Ctrl+A,** in zsh, PowerShell, and bash on Omarchy: type what you want to do, then
   press it. Claude Code replaces what you typed with a command that does it, for
   you to check and run with Enter:
 
@@ -311,7 +364,7 @@ own `CLAUDE.md`, settings and hooks don't apply. Claude Code must be signed in:
 
 ## Worktrees
 
-`wt`, in zsh, puts each change in its own
+`wt`, in zsh, and bash on Omarchy, puts each change in its own
 [git worktree](https://git-scm.com/docs/git-worktree): a folder with its own
 branch. Agents, or you and an agent, can then work on several changes in one
 repo at once without touching each other's files.
@@ -458,7 +511,8 @@ node --version     # the pinned version
   The shared agent instructions ask agents to run `mise install` in a project
   that pins versions.
 - Where nothing is pinned, the default versions run: the newest Node.js,
-  Python and uv, from `mise/tools.toml`. So `node`, `npx`, `python`, `pip`,
+  Python and uv, from `mise/tools.toml` (on Omarchy, `mise/tools.omarchy.toml`,
+  without Python). So `node`, `npx`, `python`, `pip`,
   `uv` and `uvx` work on a new machine, for MCP servers and scripts too.
   Rerunning `./install.sh`, or `dotfiles update`, moves them to the newest
   releases.

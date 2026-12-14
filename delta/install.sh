@@ -17,4 +17,11 @@ case "$(uname -s)/$(uname -m)" in
   *) asset= ;;
 esac
 
+# On Arch and Omarchy, pacman's git-delta is current, and updates with the rest of the system.
+# shellcheck source=lib/system-packages.sh
+source "$scriptDir/../lib/system-packages.sh"
+if [[ "$(systemPackageManager)" == pacman ]] && ! command -v delta &> /dev/null; then
+  installSystemPackage "" git-delta
+fi
+
 installGitHubRelease dandavison/delta delta "$asset" "$scriptDir/bin"
