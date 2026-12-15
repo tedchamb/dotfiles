@@ -625,6 +625,11 @@ jobs:
     # Ubuntu in the Windows Subsystem for Linux, on a Windows runner: as on a Windows machine,
     # with Windows' folders under /mnt, and Windows' PATH after Linux's own.
     runs-on: windows-latest
+    env:
+      # Pass these two variables from Windows to WSL. We test the sign-in instructions
+      # without signing in to either service.
+      WSLENV: DOTFILES_CI_SIGNED_OUT/u:GITHUB_REPOSITORY/u
+      DOTFILES_CI_SIGNED_OUT: "1"
     defaults:
       run:
         shell: wsl-bash {0}
@@ -638,6 +643,14 @@ jobs:
         uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-24.04
+          additional-packages: software-properties-common
+
+      - name: Install Git with support for hooks in git config
+        run: |
+          # Ubuntu 24.04 ships Git 2.43. The push guard needs 2.54 or later.
+          add-apt-repository -y ppa:git-core/ppa
+          apt-get install -y git
+          git version
 
       - name: Add a user who can use sudo, as Ubuntu's first start asks for
         run: |
@@ -663,8 +676,15 @@ jobs:
           GIT_CONFIG_GLOBAL=$trust git clone -q --no-checkout "$PWD" ~/.dotfiles
           git -C ~/.dotfiles checkout -q --detach "$(GIT_CONFIG_GLOBAL=$trust git rev-parse HEAD)"
           rm "$trust"
-          mkdir -p ~/.ssh
+
+      - name: Set up Git signing, an in-memory credential helper and a value for the push guard
+        run: |
+          cd "$HOME"
+          umask 077
+          mkdir -p ~/.ssh ~/.config/dotfiles
           ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
+          git config --global credential.helper cache
+          echo ci-private-value.example > ~/.config/dotfiles/private-values
 
       - name: Run bootstrap.sh, which runs ./install.sh
         run: |
@@ -674,6 +694,7 @@ jobs:
           grep -x "==> Using $HOME/.dotfiles as it is, on a detached HEAD" /tmp/bootstrap.out
           grep -x '  gh auth login' /tmp/bootstrap.out
           grep -x '  claude auth login' /tmp/bootstrap.out
+          grep -Fx 'Everything looks good.' /tmp/bootstrap.out
 
       - name: Run ./update.sh, which reruns ./install.sh and runs the doctor
         run: |
@@ -682,12 +703,30 @@ jobs:
           set -x
           grep -x "==> Not pulling $HOME/.dotfiles, since it's on a detached HEAD" /tmp/update.out
           grep -x '==> Done. Open a new terminal to use the new setup.' /tmp/update.out
+          grep -Fx 'Everything looks good.' /tmp/update.out
 
-      - name: Run the doctor
+      - name: Run the doctor and check that only sign-ins are pending
         run: |
           cd ~/.dotfiles
-          ./doctor.sh
-          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor' > /dev/null
+          ./doctor.sh | tee /tmp/doctor.out
+          test "$(grep -c ' (expected in CI)$' /tmp/doctor.out)" = 3
+          grep -Fx 'Everything looks good.' /tmp/doctor.out
+          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor' | grep -Fx 'Everything looks good.'
+
+      - name: Check that Git runs the push guard
+        run: |
+          git init -q -b main ~/guard-check
+          cd ~/guard-check
+          test "$(git config credential.helper)" = cache
+          git commit -q --allow-empty -m ci-private-value.example
+          # Give the hook the refs of a first push, without pushing anything.
+          echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main 0000000000000000000000000000000000000000" > refs
+          if git hook run --to-stdin=refs pre-push -- origin "https://github.com/$GITHUB_REPOSITORY" 2> guard.err; then
+            echo "The push guard let the test value through" >&2
+            exit 1
+          fi
+          cat guard.err
+          grep -F 'its message: the value on line 1 of the list' guard.err
 
       - name: Check the setup in WSL
         run: |
