@@ -162,10 +162,15 @@ only a rerun of `./install.sh`. It checks:
 - macOS: zsh is your login shell and `~/.ai-worktrees` appears in the Time
   Machine and Spotlight exclusion lists in System Settings
 
-`dotfiles` on its own goes to this repo. CI runs the same checks, as
-`./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
-a codespace uses when its repo has no dev container configuration
+`dotfiles` on its own goes to this repo. CI runs `./doctor.sh` after it runs the
+installer on Ubuntu, on macOS, in Ubuntu under WSL on a Windows runner, and in
+the image a codespace uses when its repo has no dev container configuration
 (`mcr.microsoft.com/devcontainers/universal`).
+
+The WSL job uses Git from the git-core PPA and Git's in-memory credential
+helper. It checks that the push guard blocks a sample value and that setup
+prints the sign-in instructions. Only in this job does the doctor report
+missing sign-ins as expected instead of warning about them.
 
 CI also runs every Monday on main, so that a new release of something the
 installer downloads, or a change to the runners or the Codespaces image, shows

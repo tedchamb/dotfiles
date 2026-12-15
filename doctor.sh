@@ -468,6 +468,14 @@ if [[ -n "$misePath" ]]; then
 fi
 
 section "AI tools"
+# WSL CI checks the sign-in instructions on a machine deliberately left signed out.
+signedOut() {
+  if [[ "${DOTFILES_CI_SIGNED_OUT:-}" == 1 ]]; then
+    printf '  - %s (expected in CI)\n' "$1"
+  else
+    warn "$@"
+  fi
+}
 # ai/install.sh installs both agents. findTool prefers the path a new shell finds.
 findTool() {
   local found
@@ -487,7 +495,7 @@ else
     claudeAuth=$(printf '%s\n' "$claudeStatus" | sed -nE 's/.*"authMethod" *: *"([^"]+)".*/\1/p' | head -n 1)
     ok "Claude Code $claudeVersion, signed in${claudeAuth:+ with $claudeAuth}"
   else
-    warn "Claude Code $claudeVersion isn't signed in" "run: claude auth login"
+    signedOut "Claude Code $claudeVersion isn't signed in" "run: claude auth login"
   fi
 fi
 copilotPath=$(findTool copilot)
@@ -507,7 +515,7 @@ else
   elif [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; then
     ok "GitHub Copilot CLI $copilotVersion, which can use gh's sign-in"
   else
-    warn "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
+    signedOut "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
   fi
 fi
 # claude/install.sh adds the shared status line and notification hook to Claude Code's settings.
@@ -584,7 +592,7 @@ else
     if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$claudeConfig" > /dev/null 2>&1 &&
       [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
       ! { ghPath=$(findTool gh) && [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; }; then
-      warn "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
+      signedOut "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
     fi
   fi
   if [[ -n "$copilotPath" ]]; then
