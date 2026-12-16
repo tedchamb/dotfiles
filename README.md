@@ -435,6 +435,10 @@ other machines: see [Toolchains](#toolchains). It doesn't upgrade the ones alrea
 installed; run `brew upgrade` for that. Without Homebrew it skips this step;
 install it from [brew.sh](https://brew.sh) first, or let `bootstrap.sh` do it.
 
+Go Task and Taskwarrior both call their command `task`. When `task` points to
+Homebrew's Go Task, the zsh prompt skips the Taskwarrior count so it doesn't
+start the build tool in every new terminal.
+
 If a new terminal wouldn't find Homebrew, the installer adds the line that
 Homebrew's own installer asks you to add to `~/.zprofile`:
 `eval "$(/opt/homebrew/bin/brew shellenv)"`.
