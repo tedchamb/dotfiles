@@ -232,6 +232,18 @@ jobs:
           # git add -p gets the same lines back from delta --color-only
           test "$(PATH="$HOME/.local/bin:$PATH" sh -c "$(git config interactive.diffFilter)" < ab.diff | wc -l)" = "$(wc -l < ab.diff)"
 
+      - name: Check the zsh prompt doesn't mistake Go Task for Taskwarrior
+        if: runner.os == 'macOS'
+        run: |
+          set -x
+          # The Brewfile installs Go Task. Another task earlier on PATH could be Taskwarrior.
+          PATH="$(brew --prefix)/bin:$PATH" zsh -f -c '
+            source ~/.p10k.zsh && (( ! ${POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS[(Ie)taskwarrior]} ))'
+          mkdir "$RUNNER_TEMP/taskwarrior"
+          ln -s /usr/bin/true "$RUNNER_TEMP/taskwarrior/task"
+          PATH="$RUNNER_TEMP/taskwarrior:$PATH" zsh -f -c '
+            source ~/.p10k.zsh && (( ${POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS[(Ie)taskwarrior]} ))'
+
       - name: Check fzf's key bindings in a terminal
         env:
           POWERLEVEL9K_DISABLE_GITSTATUS: "true"
