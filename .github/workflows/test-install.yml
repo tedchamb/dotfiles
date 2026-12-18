@@ -924,6 +924,13 @@ jobs:
           Assert ($output -match "couldn't pull") 'the failed pull'
           Assert ($output -notmatch 'Running install\.ps1') 'install.ps1 after a failed pull'
 
+          # once the clone is fixed, it pulls again. This also leaves $LASTEXITCODE at 0, which
+          # the step exits with.
+          git -C $clone reset -q --hard origin/main
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull after a fix'
+          Assert ($output -match '==> Done\.') 'done after a fix'
+
   report:
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
     # open, and close it once a weekly run passes again. Only for runs on main, which the
