@@ -15,6 +15,9 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
+- When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
+  remote branch without asking if it's in the same repository and still
+  points to the PR's head commit. Never delete the base or default branch.
 - Whenever you mention a GitHub issue, use a clickable Markdown link to its
   full URL. Don't rely on the client to turn an issue number into a link.
 
