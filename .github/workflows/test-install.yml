@@ -755,12 +755,121 @@ jobs:
             zsh -i -c "command -v $tool" 2> /dev/null | tail -n 1 | grep -v '^/mnt/'
           done
 
+  windows:
+    # Windows itself, without WSL: install.ps1, in PowerShell 7, and in Windows PowerShell 5.1,
+    # which a new machine has before PowerShell 7 is installed.
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [ pwsh, powershell ]
+
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the checkout has LF line endings, which the bash scripts need
+        run: |
+          # Git for Windows checks text files out with CRLF unless .gitattributes says otherwise
+          $crlf = git ls-files --eol | Select-String 'w/crlf'
+          if ($crlf) { $crlf; throw 'These files have CRLF line endings in the checkout' }
+
+      - name: Give Claude Code instructions and settings of this machine's own
+        run: |
+          New-Item -ItemType Directory -Force ~/.claude | Out-Null
+          Set-Content -NoNewline ~/.claude/CLAUDE.md "# This machine`n"
+          Set-Content -NoNewline ~/.claude/settings.json '{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{"Notification":[{"hooks":[{"type":"command","command":"my-hook.sh"}]}]}}'
+
+      - name: Run install.ps1 twice, in ${{ matrix.shell }}
+        run: |
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+          if ($LASTEXITCODE) { throw "install.ps1 failed: $LASTEXITCODE" }
+          $second = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 2>&1 | Out-String
+          $second
+          if ($LASTEXITCODE) { throw "install.ps1 failed the second time: $LASTEXITCODE" }
+          # the second run finds everything in place
+          if ($second -match 'now (reads|uses|loads)') { throw 'The second run changed the setup' }
+
+      - name: Check Claude Code's instructions, settings and skills
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          $repo = (Get-Location).Path
+          $repoForBash = $repo -replace '\\', '/'
+          # ~/.claude/CLAUDE.md imports the shared instructions once, above this machine's own
+          $instructions = Get-Content ~/.claude/CLAUDE.md
+          $instructions
+          Assert (@($instructions | Where-Object { $_ -ceq "@$repoForBash/claude/CLAUDE.md" }).Count -eq 1) 'the import, once'
+          Assert ($instructions -contains '# This machine') "this machine's instructions"
+          # the shared status line and notification hook as Git Bash commands, after this machine's own hook
+          Get-Content ~/.claude/settings.json
+          $settings = Get-Content -Raw ~/.claude/settings.json | ConvertFrom-Json
+          Assert ($settings.statusLine.command -ceq "$repoForBash/claude/statusline.sh") 'the status line'
+          $hooks = @($settings.hooks.Notification | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
+          Assert (($hooks -join ',') -ceq "my-hook.sh,$repoForBash/claude/notify.sh") 'the notification hooks'
+          Assert ($settings.permissions.allow -contains 'Bash(ls:*)') "this machine's permissions"
+          # each skill is a junction into skills/, for both agents
+          foreach ($skill in Get-ChildItem skills -Directory) {
+            foreach ($skillsFolder in "$HOME\.claude\skills", "$HOME\.copilot\skills") {
+              $link = Get-Item -Force (Join-Path $skillsFolder $skill.Name)
+              Assert ($link.LinkType -eq 'Junction' -and @($link.Target)[0] -eq $skill.FullName) "$($skill.Name) in $skillsFolder"
+            }
+          }
+
+      - name: Check the status line and notification hook in Git Bash, as Claude Code runs them
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          # Not bash from PATH, which can be WSL's
+          $bash = 'C:\Program Files\Git\bin\bash.exe'
+          jq --version
+          $settings = Get-Content -Raw ~/.claude/settings.json | ConvertFrom-Json
+          # Claude Code on Windows gives the folder with backslashes
+          $repo = (Get-Location).Path
+          $name = Split-Path -Leaf $repo
+          $session = @{ model = @{ display_name = 'Opus' }; workspace = @{ current_dir = $repo }; context_window = @{ used_percentage = 23.4 } } | ConvertTo-Json -Compress
+          $line = $session | & $bash -c $settings.statusLine.command
+          $line
+          if ($line -cnotmatch "^Opus $([char]0xB7) $([regex]::Escape($name)) \(.+\) $([char]0xB7) 23% context$") { throw 'Unexpected status line' }
+          # Windows Terminal gets a notification, and other terminals the bell
+          $notify = (@($settings.hooks.Notification)[-1]).hooks[0].command
+          $notification = '{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "C:\\x\\dotfiles"}'
+          $env:WT_SESSION = 'ci'
+          $sequence = ($notification | & $bash -c $notify | ConvertFrom-Json).terminalSequence
+          if ($sequence -cne "$([char]27)]9;Claude Code: dotfiles: Claude needs your permission$([char]7)") { throw "Unexpected sequence for Windows Terminal: $sequence" }
+          Remove-Item env:WT_SESSION
+          $sequence = ($notification | & $bash -c $notify | ConvertFrom-Json).terminalSequence
+          if ($sequence -cne [string][char]7) { throw "Unexpected sequence for another terminal: $sequence" }
+
+      - name: Check that the installer uses the selected Claude profile
+        run: |
+          $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'another profile'
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\claude\install.ps1
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\skills\install.ps1
+          $repoForBash = (Get-Location).Path -replace '\\', '/'
+          if ((Get-Content "$env:CLAUDE_CONFIG_DIR\CLAUDE.md") -notcontains "@$repoForBash/claude/CLAUDE.md") { throw 'No import in the selected profile' }
+          if (-not (Get-Content -Raw "$env:CLAUDE_CONFIG_DIR\settings.json" | ConvertFrom-Json).statusLine) { throw 'No status line in the selected profile' }
+          if ((Get-Item -Force "$env:CLAUDE_CONFIG_DIR\skills\clean-up-merged-pr").LinkType -ne 'Junction') { throw 'No skills in the selected profile' }
+
+      - name: Check that PowerShell 7 loads the shared profile
+        run: |
+          # Not -NoProfile: a new PowerShell 7, as you'd open one
+          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update' 2>&1 | Out-String
+          $result
+          if ($result -notmatch 'errors=0') { throw 'The profile had errors' }
+          if ($result -notmatch [regex]::Escape("DOTFILESPATH=$((Get-Location).Path)")) { throw "The profile didn't find the repo" }
+          # dotfiles update runs bash scripts elsewhere; on Windows it says what to run instead
+          if ($result -notmatch "dotfiles update isn't on Windows yet") { throw 'Unexpected dotfiles update' }
+
   report:
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
     # open, and close it once a weekly run passes again. Only for runs on main, which the
     # issue is about.
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.report)
-    needs: [ shellcheck, install, codespaces, wsl ]
+    needs: [ shellcheck, install, codespaces, wsl, windows ]
     runs-on: ubuntu-latest
     permissions:
       issues: write

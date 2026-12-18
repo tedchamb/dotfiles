@@ -22,10 +22,14 @@ IFS=$'\x1f' read -r model folder used < <(jq -r '[
     .workspace.current_dir // .cwd // "",
     (.context_window.used_percentage // null | if . == null then "" else (. | round | tostring) end)
   ] | join("\u001f")' <<< "$input" 2> /dev/null)
+# jq for Windows ends its output with CRLF when Git Bash runs it.
+used=${used%$'\r'}
 
 line=${model:-Claude}
 if [[ -n "$folder" ]]; then
-  if [[ "$folder" == "$HOME" ]]; then name="~"; else name=${folder##*/}; fi
+  # Claude Code on Windows gives the folder with backslashes, such as C:\Users\me\dotfiles.
+  if [[ "$folder" == [A-Za-z]:\\* ]]; then folder=${folder//\\//}; fi
+  if [[ "$folder" == "$HOME" || "$folder" == "${USERPROFILE//\\//}" ]]; then name="~"; else name=${folder##*/}; fi
   branch=$(git -C "$folder" --no-optional-locks branch --show-current 2> /dev/null)
   if [[ -z "$branch" ]]; then
     # Detached HEAD, or not a repo (then nothing).

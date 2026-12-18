@@ -1,0 +1,4 @@
+# Check out text files with LF line endings on every OS. Git for Windows otherwise
+# converts them to CRLF, and bash then fails on the scripts that Claude Code runs
+# through Git Bash, such as claude/statusline.sh.
+* text=auto eol=lf
