@@ -16,8 +16,10 @@ if ! command -v jq > /dev/null 2>&1; then
   exit 0
 fi
 
-# Only the notifications that need you. Older versions send no notification_type.
-case "$(jq -r '.notification_type // ""' <<< "$input" 2> /dev/null)" in
+# Only the notifications that need you. Older versions send no notification_type. jq for
+# Windows ends its output with CRLF when Git Bash runs it.
+notificationType=$(jq -r '.notification_type // ""' <<< "$input" 2> /dev/null)
+case "${notificationType%$'\r'}" in
   "" | permission_prompt | idle_prompt | elicitation_dialog | elicitation_url_dialog | agent_needs_input | agent_completed) ;;
   *) exit 0 ;;
 esac
@@ -25,6 +27,8 @@ esac
 # Control characters would end the escape sequence early, and Claude Code ignores a
 # sequence with anything it doesn't allow.
 folder=$(jq -r '.cwd // ""' <<< "$input" 2> /dev/null | tr -d '\000-\037')
+# Claude Code on Windows gives the folder with backslashes, such as C:\Users\me\dotfiles.
+if [[ "$folder" == [A-Za-z]:\\* ]]; then folder=${folder//\\//}; fi
 title="Claude Code${folder:+: ${folder##*/}}"
 body=$(jq -r '.message // "Claude Code needs your attention"' <<< "$input" 2> /dev/null | tr -d '\000-\037')
 

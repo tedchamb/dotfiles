@@ -10,7 +10,8 @@ to add it.
 
 ## Setting up a new machine
 
-On macOS, Linux or WSL, run:
+On macOS, Linux or WSL, run the command below. On Windows itself, without WSL, see
+[Windows](#windows).
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/tedchamb/dotfiles/main/bootstrap.sh)"
@@ -79,6 +80,47 @@ and Claude Code, then get them too, from your next login.
 
 To do the same by hand: clone this repo, run `./install.sh`, sign in with
 `gh auth login` and `claude auth login`, and run `dotfiles doctor`.
+
+### Windows
+
+On Windows itself, without WSL, `install.ps1` sets up Claude Code and PowerShell 7
+so far. It doesn't install tools or set up git yet. In PowerShell 7, run:
+
+```powershell
+git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
+& $HOME\.dotfiles\install.ps1
+```
+
+Windows PowerShell 5.1, which a new machine has, doesn't run scripts unless you
+allow it: run `powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1`.
+It writes the same settings, but with wider JSON formatting.
+
+It sets up what `./install.sh` does for Claude Code, in Windows' own way:
+
+- **Instructions:** `~/.claude/CLAUDE.md` imports `claude/CLAUDE.md`, as on the
+  other machines. The import has forward slashes, which Claude Code needs on
+  Windows.
+- **Settings:** the shared status line and notification hook go in
+  `~/.claude/settings.json`. Claude Code runs them through Git Bash, which comes
+  with Git for Windows, so without it the installer skips them. Both read
+  Claude Code's JSON with jq: `winget install jqlang.jq`. Notifications work in
+  Windows Terminal.
+- **Skills:** each skill is a directory junction in `~/.claude/skills` and
+  `~/.copilot/skills`. Unlike symbolic links, junctions need no Developer Mode
+  or admin rights.
+- **PowerShell 7's profile** gets a line at the top that runs
+  `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
+  it. Windows PowerShell 5.1's own profile is left alone.
+
+`.gitattributes` checks text files out with LF line endings on every machine.
+Git for Windows would otherwise check them out with CRLF, and bash can't run
+the scripts then. A clone made before `.gitattributes` keeps its CRLF files
+until they're checked out again: with no changes in the clone, run
+`git rm -r --cached -q .` and then `git reset --hard`.
+
+`dotfiles update` and `dotfiles doctor` aren't on Windows yet. To update, pull
+this repo and rerun `install.ps1`. CI runs `install.ps1` twice on a Windows
+runner, in both PowerShell versions, and checks the result.
 
 ### macOS admin steps
 

@@ -5,7 +5,8 @@
 & {
     param([string]$profilePath)
 
-    # This profile is a symlink into the dotfiles repo; find the repo through it.
+    # This profile is a symlink into the dotfiles repo, or on Windows, PowerShell's own
+    # profile runs it from there (pwsh/install.ps1); find the repo through it.
     $profileTarget = (Get-Item -LiteralPath $profilePath).LinkTarget
     if (-not $profileTarget) {
         $profileTarget = $profilePath
@@ -46,6 +47,10 @@
 function global:dotfiles {
     if ($args.Count -eq 0) {
         Set-Location -LiteralPath $env:DOTFILESPATH
+    } elseif ($IsWindows -and ($args[0] -eq 'doctor' -or $args[0] -eq 'update')) {
+        # The bash scripts set up macOS, Linux and WSL, and Windows would open them in another
+        # app. install.ps1 sets up Windows; it has no doctor yet.
+        Write-Error "dotfiles $($args[0]) isn't on Windows yet. To update, run: git -C `"$env:DOTFILESPATH`" pull; & `"$env:DOTFILESPATH\install.ps1`""
     } elseif ($args[0] -eq 'doctor') {
         & (Join-Path $env:DOTFILESPATH 'doctor.sh') @($args | Select-Object -Skip 1)
     } elseif ($args[0] -eq 'update') {
@@ -57,7 +62,8 @@ function global:dotfiles {
 
 # Ctrl+X Ctrl+A: replace what you typed with a command that does it, written by Claude Code
 # (ai/ai-command), as in zsh. Check it, then press Enter to run it; this doesn't run it.
-if ($env:DOTFILESPATH -and (Get-Command Set-PSReadLineKeyHandler -ErrorAction Ignore)) {
+# ai/ai-command is a bash script, which PowerShell can't run on Windows, so not there yet.
+if ($env:DOTFILESPATH -and -not $IsWindows -and (Get-Command Set-PSReadLineKeyHandler -ErrorAction Ignore)) {
     Set-PSReadLineKeyHandler -Chord 'Ctrl+x,Ctrl+a' -BriefDescription AiCommand -Description 'Replace what you typed with a command written by Claude Code' -ScriptBlock {
         $line = $null
         $cursor = $null
