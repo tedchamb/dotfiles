@@ -781,9 +781,9 @@ jobs:
 
       - name: Give Claude Code instructions and settings of this machine's own
         run: |
-          New-Item -ItemType Directory -Force ~/.claude | Out-Null
-          Set-Content -NoNewline ~/.claude/CLAUDE.md "# This machine`n"
-          Set-Content -NoNewline ~/.claude/settings.json '{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{"Notification":[{"hooks":[{"type":"command","command":"my-hook.sh"}]}]}}'
+          New-Item -ItemType Directory -Force "$HOME\.claude" | Out-Null
+          Set-Content -LiteralPath "$HOME\.claude\CLAUDE.md" -Value '# This machine'
+          Set-Content -LiteralPath "$HOME\.claude\settings.json" -Value '{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{"Notification":[{"hooks":[{"type":"command","command":"my-hook.sh"}]}]}}'
 
       - name: Run install.ps1 twice, in ${{ matrix.shell }}
         run: |
