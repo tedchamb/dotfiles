@@ -1,6 +1,6 @@
 ---
 name: clean-up-merged-pr
-description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the worktree (including its Xcode DerivedData on macOS) and local branch, and updates the default branch. Use when the user says a pull request was merged, or asks to clean up a merged branch or worktree.
+description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the worktree (including its Xcode DerivedData on macOS), the local branch and the unchanged remote branch, and updates the base branch. Use when the user says a pull request was merged, or asks to clean up a merged branch or worktree.
 ---
 
 # Clean up after a pull request is merged
@@ -11,7 +11,7 @@ you found.
 1. **The pull request is merged.** Get its details, by number or branch name:
 
    ```bash
-   gh pr view PR --json state,url,headRefName,headRefOid,baseRefName,mergeCommit
+   gh pr view PR --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository
    ```
 
    If `state` isn't `MERGED`, stop. Then run `git fetch origin`, and if `headRefOid` isn't
@@ -65,9 +65,23 @@ you found.
    Then delete the local branch with `git branch -D BRANCH`. It needs `-D`, because
    git doesn't count a squash-merged branch as merged; step 3 checked that it is.
 
-5. **The remote branch.** If `git ls-remote --heads origin BRANCH` still lists it, the
-   repository doesn't delete merged branches by itself. Ask before deleting it with
-   `git push origin --delete BRANCH`.
+5. **Delete the remote branch without asking.** Skip this step for a fork
+   (`isCrossRepository` is true). Check that `origin` fetches from and pushes
+   only to the repository in the PR URL. Never delete the base branch or the
+   repository's default branch (`gh repo view OWNER/REPO --json defaultBranchRef`).
+
+   Use the PR's `headRefName` for `BRANCH` and its `headRefOid` for `HEADREFOID`.
+   Check `git ls-remote --heads origin "refs/heads/BRANCH"`. If the branch is
+   already gone, there's nothing to do. Only if that exact ref still points to
+   `HEADREFOID`, delete it:
+
+   ```bash
+   git push --delete --force-with-lease="refs/heads/BRANCH:HEADREFOID" origin "refs/heads/BRANCH"
+   ```
+
+   The lease prevents deletion if someone pushes between the check and the
+   delete. If the branch moved, a check is inconclusive or the push fails,
+   leave the branch alone and say why. Never retry without the lease.
 
 6. **Update the base branch.** In the main checkout, if it's on the base branch with no
    changes, run `git pull --ff-only`. Otherwise leave it, and say so.
