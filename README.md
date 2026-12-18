@@ -118,9 +118,12 @@ the scripts then. A clone made before `.gitattributes` keeps its CRLF files
 until they're checked out again: with no changes in the clone, run
 `git rm -r --cached -q .` and then `git reset --hard`.
 
-`dotfiles update` and `dotfiles doctor` aren't on Windows yet. To update, pull
-this repo and rerun `install.ps1`. CI runs `install.ps1` twice on a Windows
-runner, in both PowerShell versions, and checks the result.
+To update Windows later, run `dotfiles update` in PowerShell 7, or `.\update.ps1`
+in this repo. It pulls this repo, if it's on `main` with no uncommitted changes,
+lists what's new on `main`, and reruns `install.ps1`. It takes no options, and
+`dotfiles doctor` isn't on Windows yet. CI runs `install.ps1` twice on a Windows
+runner, in both PowerShell versions, checks the result, and runs `update.ps1`
+against a local copy of the repo.
 
 ### macOS admin steps
 
@@ -150,6 +153,9 @@ with GitHub. It:
 3. reruns `./install.sh`, which sets up what's new, such as a tool, a skill or
    an MCP server
 4. runs `dotfiles doctor`
+
+On Windows, it runs `update.ps1` instead, which reruns `install.ps1` and has no
+doctor yet. See [Windows](#windows).
 
 On macOS, choose when to run the [admin steps](#macos-admin-steps):
 
