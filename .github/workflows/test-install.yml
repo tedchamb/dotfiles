@@ -857,12 +857,79 @@ jobs:
       - name: Check that PowerShell 7 loads the shared profile
         run: |
           # Not -NoProfile: a new PowerShell 7, as you'd open one
-          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update' 2>&1 | Out-String
+          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update --help; dotfiles doctor' 2>&1 | Out-String
           $result
           if ($result -notmatch 'errors=0') { throw 'The profile had errors' }
           if ($result -notmatch [regex]::Escape("DOTFILESPATH=$((Get-Location).Path)")) { throw "The profile didn't find the repo" }
-          # dotfiles update runs bash scripts elsewhere; on Windows it says what to run instead
-          if ($result -notmatch "dotfiles update isn't on Windows yet") { throw 'Unexpected dotfiles update' }
+          # dotfiles update runs update.ps1, which explains itself when asked
+          if ($result -notmatch 'pulls this repo') { throw 'Unexpected dotfiles update --help' }
+          # dotfiles doctor runs a bash script elsewhere; on Windows it says what to run instead
+          if ($result -notmatch "dotfiles doctor isn't on Windows yet") { throw 'Unexpected dotfiles doctor' }
+
+      - name: Run update.ps1 in ${{ matrix.shell }}, in a clone of a local copy of the repo
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          function Invoke-Update {
+            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" 2>&1 | Out-String
+            $output | Out-Host
+            if ($LASTEXITCODE) { throw "update.ps1 failed: $LASTEXITCODE" }
+            $output
+          }
+          # A copy of the repo on main stands in for GitHub, and this machine's clone of it
+          # has a space in its path. Claude Code and Copilot CLI get profiles of their own, so
+          # the clone's install.ps1 leaves the checkout's setup alone.
+          $origin = Join-Path $env:RUNNER_TEMP 'origin'
+          $clone = Join-Path $env:RUNNER_TEMP 'dotfiles clone'
+          git clone -q . $origin
+          git -C $origin switch -q -C main
+          git clone -q $origin $clone
+          $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'update claude'
+          $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'update copilot'
+          $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '--allow-empty', '-m'
+
+          # it pulls main, lists what's new and reruns install.ps1
+          git -C $origin @commit 'Something new on main'
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull'
+          Assert ($output -match '(?m)^  Something new on main\r?$') "what's new"
+          Assert ((git -C $clone rev-parse HEAD) -eq (git -C $origin rev-parse HEAD)) 'the clone is up to date'
+          Assert ($output -match 'now reads the shared instructions') 'install.ps1 ran'
+          Assert ($output -match '==> Done\. Open a new terminal to use the new setup\.') 'done'
+
+          # what's new reads as UTF-8, in a console with another code page
+          $subject = "Windows$([char]0x2019) temp folder"
+          git -C $origin @commit $subject
+          [Console]::OutputEncoding = [System.Text.Encoding]::GetEncoding(437)
+          $output = & "$clone\update.ps1" | Out-String
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          Assert ($output -match "(?m)^  $subject\r?$") 'a curly quote in a subject'
+
+          # it leaves a clone with uncommitted changes, or on a detached HEAD, as it is
+          git -C $origin @commit 'Not pulled yet'
+          Set-Content -LiteralPath "$clone\work.txt" -Value 'work in progress'
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Not pulling $clone, since it has uncommitted changes")) 'uncommitted changes'
+          Remove-Item -LiteralPath "$clone\work.txt"
+          git -C $clone switch -q --detach
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Not pulling $clone, since it's on a detached HEAD")) 'a detached HEAD'
+          Assert ((git -C $clone rev-parse HEAD) -ne (git -C $origin rev-parse HEAD)) 'the clone was left as it was'
+
+          # a pull that fails stops it, before install.ps1
+          git -C $clone switch -q main
+          git -C $clone @commit 'Only on this machine'
+          $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" 2>&1 | Out-String
+          $output
+          Assert ($LASTEXITCODE -ne 0) 'a failed pull exits with an error'
+          Assert ($output -match "couldn't pull") 'the failed pull'
+          Assert ($output -notmatch 'Running install\.ps1') 'install.ps1 after a failed pull'
+
+          # once the clone is fixed, it pulls again. This also leaves $LASTEXITCODE at 0, which
+          # the step exits with.
+          git -C $clone reset -q --hard origin/main
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull after a fix'
+          Assert ($output -match '==> Done\.') 'done after a fix'
 
   report:
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
