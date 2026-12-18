@@ -1,6 +1,6 @@
 ---
 name: clean-up-merged-pr
-description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the branch's worktree and local branch, and updates the default branch. Use when the user says a pull request was merged, or asks to clean up a merged branch or worktree.
+description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the worktree (including its Xcode DerivedData on macOS) and local branch, and updates the default branch. Use when the user says a pull request was merged, or asks to clean up a merged branch or worktree.
 ---
 
 # Clean up after a pull request is merged
@@ -45,10 +45,25 @@ you found.
    meantime, the lines can differ for that reason: look at the difference and say what it
    is.
 
-4. **Remove the worktree and branch.** If a separate worktree has the branch, remove it:
-   `git worktree remove WORKTREE`. If the main checkout has it, switch that to the base
-   branch first. Then delete the local branch with `git branch -D BRANCH`. It needs `-D`,
-   because git doesn't count a squash-merged branch as merged; step 3 checked that it is.
+4. **Remove the worktree and branch.** If the main checkout has the branch, switch it
+   to the base branch and leave its build files alone. For a separate worktree:
+
+   - On macOS, wait for builds and tests in that worktree to finish. Before removing
+     it, check only the immediate subfolders of `~/Library/Developer/Xcode/DerivedData`.
+     Skip symbolic links, including a linked `info.plist`. For each folder, run
+     `plutil -extract WorkspacePath raw -o - "$dir/info.plist"`. The `.xcodeproj` or
+     `.xcworkspace` it names must exist and its resolved path must start with the
+     worktree's physical path **followed by a slash**. Record each matching folder's
+     exact path, device and inode, and `WorkspacePath`. A project name alone can
+     match builds in several worktrees.
+   - Run `git worktree remove WORKTREE`. If it fails, stop and leave DerivedData alone.
+   - After removal succeeds, check each recorded folder again. The worktree path must
+     still be absent and the folder's device, inode and `WorkspacePath` unchanged.
+     Skip shared caches and folders still in use by Xcode, a build or a test. If in
+     doubt, skip the folder and say why. Remove only verified folders by exact path.
+
+   Then delete the local branch with `git branch -D BRANCH`. It needs `-D`, because
+   git doesn't count a squash-merged branch as merged; step 3 checked that it is.
 
 5. **The remote branch.** If `git ls-remote --heads origin BRANCH` still lists it, the
    repository doesn't delete merged branches by itself. Ask before deleting it with

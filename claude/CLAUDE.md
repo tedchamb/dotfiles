@@ -29,6 +29,11 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   and start the agent there instead.
 - These folders aren't backed up. Push work you need to keep, and don't keep
   the only copy of important files there.
+- When cleaning up a merged pull request, also remove the separate worktree's
+  Xcode DerivedData. Follow `clean-up-merged-pr`: match `WorkspacePath` in
+  `info.plist` before removing the worktree, then remove only its unused build
+  folders once the worktree is gone. Never match by name or age, or clear the
+  main checkout's or another worktree's builds.
 
 ## Testing
 
