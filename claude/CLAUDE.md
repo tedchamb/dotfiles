@@ -88,9 +88,10 @@ don't block a merge.
   internal values: work email addresses, cloud subscription or tenant IDs,
   internal hostnames, internal repository names, or secrets. Values for one
   machine go in a file outside the repository.
-- If git's push guard stops a push, take the values it names out of the
-  commits that aren't pushed yet. Don't push with `--no-verify` or turn the
-  guard off unless I ask.
+- If git's push guard stops a push, it reports locations, not the values.
+  Use the reported commit, location and line number in the private list to
+  find the values and remove them from the commits that aren't pushed yet.
+  Don't push with `--no-verify` or turn the guard off unless I ask.
 
 ## GitHub Actions
 
