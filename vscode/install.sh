@@ -7,6 +7,10 @@
 
 set -e
 
+installer=${BASH_SOURCE[0]}
+# shellcheck source=lib/github-release.sh
+source "$(dirname "$installer")/../lib/github-release.sh"
+
 codeCli=$(command -v code || true)
 if [[ -z "$codeCli" && -x "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" ]]; then
     # VS Code is installed but its shell command has not been added to PATH yet.
@@ -43,10 +47,6 @@ if [[ -n "${WSL_DISTRO_NAME:-}" && "$codeCli" == /mnt/* ]]; then
         windowsTempDir=
     fi
 fi
-
-dotfilesPath="${DOTFILESPATH:-$(cd "$(dirname "$0")/.." && pwd -P)}"
-# shellcheck source=lib/github-release.sh
-source "$dotfilesPath/lib/github-release.sh"
 
 # installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name> <latest tag>
 installExtensionFromGitHubRelease() {

@@ -550,7 +550,9 @@ jobs:
       - name: Check Windows VS Code extension paths and cleanup in WSL
         if: runner.os == 'Linux'
         run: |
-          export HOME="$RUNNER_TEMP/wsl-test" WSL_DISTRO_NAME=Ubuntu DOTFILESPATH="$PWD"
+          export HOME="$RUNNER_TEMP/wsl-test" WSL_DISTRO_NAME=Ubuntu
+          # A standalone installer must use its own checkout, not a previous install.
+          export DOTFILESPATH="$HOME/other-checkout"
           winTemp="$HOME/Windows Temp"
           mkdir -p "$winTemp"
           # Stand in for the Windows launcher without needing a mounted drive.
