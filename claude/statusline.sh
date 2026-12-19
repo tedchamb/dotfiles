@@ -9,7 +9,6 @@
 # The model, the folder and its git branch, and how much of the context window is used,
 # which Claude Code reports from version 2.1. It must be quick: it runs often.
 
-input=$(cat)
 if ! command -v jq > /dev/null 2>&1; then
   echo "Claude Code"
   exit 0
@@ -21,7 +20,7 @@ IFS=$'\x1f' read -r model folder used < <(jq -r '[
     .model.display_name // "Claude",
     .workspace.current_dir // .cwd // "",
     (.context_window.used_percentage // null | if . == null then "" else (. | round | tostring) end)
-  ] | join("\u001f")' <<< "$input" 2> /dev/null)
+  ] | join("\u001f")' 2> /dev/null)
 # jq for Windows ends its output with CRLF when Git Bash runs it.
 used=${used%$'\r'}
 
@@ -30,9 +29,8 @@ if [[ -n "$folder" ]]; then
   # Claude Code on Windows gives the folder with backslashes, such as C:\Users\me\dotfiles.
   if [[ "$folder" == [A-Za-z]:\\* ]]; then folder=${folder//\\//}; fi
   if [[ "$folder" == "$HOME" || "$folder" == "${USERPROFILE//\\//}" ]]; then name="~"; else name=${folder##*/}; fi
-  branch=$(git -C "$folder" --no-optional-locks branch --show-current 2> /dev/null)
-  if [[ -z "$branch" ]]; then
-    # Detached HEAD, or not a repo (then nothing).
+  if branch=$(git -C "$folder" --no-optional-locks branch --show-current 2> /dev/null) && [[ -z "$branch" ]]; then
+    # Detached HEAD.
     branch=$(git -C "$folder" --no-optional-locks rev-parse --short HEAD 2> /dev/null)
   fi
   line+=" · $name${branch:+ ($branch)}"
