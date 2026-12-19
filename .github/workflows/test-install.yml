@@ -1204,6 +1204,17 @@ jobs:
           # dotfiles doctor runs a bash script elsewhere; on Windows it says what to run instead
           if ($result -notmatch "dotfiles doctor isn't on Windows yet") { throw 'Unexpected dotfiles doctor' }
 
+          # dotfiles update passes update.ps1 the arguments typed after it, and none when there
+          # are none. A stand-in update.ps1 shows what it got.
+          $stub = Join-Path $env:RUNNER_TEMP 'dotfiles stub'
+          New-Item -ItemType Directory -Force -Path $stub | Out-Null
+          Set-Content -LiteralPath (Join-Path $stub 'update.ps1') -Value '"update.ps1 got $($args.Count) [$($args -join ''|'')]"'
+          $env:DOTFILESPATH = $stub
+          $result = pwsh -NoLogo -NonInteractive -Command 'dotfiles update; dotfiles update --full extra' 2>&1 | Out-String
+          $result
+          if ($result -notmatch [regex]::Escape('update.ps1 got 0 []')) { throw 'dotfiles update passed update.ps1 an argument' }
+          if ($result -notmatch [regex]::Escape('update.ps1 got 2 [--full|extra]')) { throw "dotfiles update didn't pass update.ps1 its arguments" }
+
       - name: Run update.ps1 in ${{ matrix.shell }}, in a clone of a local copy of the repo
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
