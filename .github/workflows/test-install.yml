@@ -94,7 +94,12 @@ jobs:
       - name: Run the doctor
         run: |
           # The doctor checks that zsh and PowerShell both get the variables in env.local.
-          echo "export DOTFILES_CI_CHECK='from env.local'" >> ~/.config/dotfiles/env.local
+          cat >> ~/.config/dotfiles/env.local <<'EOF'
+          export DOTFILES_CI_CHECK=old
+          export DOTFILES_CI_CHECK='from env.local=last'
+          export DOTFILES_CI_QUOTED="two words"
+          export DOTFILES_CI_EMPTY=
+          EOF
           ./doctor.sh
 
       - name: Check the dotfiles command

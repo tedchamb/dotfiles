@@ -44,12 +44,35 @@ plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %s
 envLocal="$HOME/.config/dotfiles/env.local"
 envLocalNames=''
 if [[ -r "$envLocal" ]]; then
-  envLocalNames=$(sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
+  # Keep the last export per name, without the enclosing quotes, as the PowerShell profile does.
+  envLocalValues=$(awk '
+    /^[[:space:]]*export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=/ {
+      sub(/^[[:space:]]*export[[:space:]]+/, "")
+      name = substr($0, 1, index($0, "=") - 1)
+      value = substr($0, length(name) + 2)
+      sub(/[[:space:]]+$/, "", value)
+      if (value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
+      if (value ~ /^".*"$/) value = substr(value, 2, length(value) - 2)
+      values[name] = value
+    }
+    END { for (name in values) print name "=" values[name] }
+  ' "$envLocal") || {
+    problem "Couldn't read exports from env.local" "check $envLocal"
+    exit 1
+  }
+  envLocalValues=$(printf '%s\n' "$envLocalValues" | sort -t= -k1,1) || exit 1
+  envLocalNames=$(printf '%s\n' "$envLocalValues" | cut -d= -f1) || exit 1
 fi
-# The value env.local gives a variable, without quotes, as the PowerShell profile reads it.
-envLocalValue() {
-  sed -nE "s/^[[:space:]]*export[[:space:]]+$1=(.*)\$/\\1/p" "$envLocal" | tail -n 1 |
-    sed -E "s/[[:space:]]+\$//; s/^'(.*)'\$/\\1/; s/^\"(.*)\"\$/\\1/"
+# Compare complete records as strings (including any extra equals signs), reporting names only.
+missingEnvNames() {
+  [[ -n "$envLocalNames" ]] || return 0
+  printf '%s\n' "$1" | awk -F= '
+    FILENAME == "-" {
+      if ($1 ~ /^env\./) actual[substr($1, 5)] = substr($0, 5)
+      next
+    }
+    actual[$1] != $0 { printf " %s", $1 }
+  ' - <(printf '%s\n' "$envLocalValues")
 }
 
 # The shell new terminals start: zsh, or bash on Omarchy, which keeps its own bash setup.
@@ -765,11 +788,9 @@ if [[ -n "$shellProbe" ]]; then
   else
     problem "$shellName doesn't get the variables in env/env.sh" "$reinstall"
   fi
-  missing=''
-  for name in $envLocalNames; do
-    if [[ "$(shellValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
-  done
-  if [[ -n "$missing" ]]; then
+  if ! missing=$(missingEnvNames "$shellProbe"); then
+    problem "Couldn't compare $shellName's variables with env.local" "check $envLocal"
+  elif [[ -n "$missing" ]]; then
     problem "$shellName doesn't get these variables from env.local:$missing" "use plain export NAME=value lines in env.local"
   elif [[ -n "$envLocalNames" ]]; then
     ok "$shellName gets the variables in env.local"
@@ -809,11 +830,9 @@ EOF
   else
     problem "it doesn't get the variables in env/env.sh" "$reinstall"
   fi
-  missing=''
-  for name in $envLocalNames; do
-    if [[ "$(pwshValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
-  done
-  if [[ -n "$missing" ]]; then
+  if ! missing=$(missingEnvNames "$pwshProbe"); then
+    problem "Couldn't compare PowerShell's variables with env.local" "check $envLocal"
+  elif [[ -n "$missing" ]]; then
     problem "it doesn't get these variables from env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
   elif [[ -n "$envLocalNames" ]]; then
     ok "it gets the variables in env.local"
