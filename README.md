@@ -84,7 +84,8 @@ To do the same by hand: clone this repo, run `./install.sh`, sign in with
 ### Windows
 
 On Windows itself, without WSL, `install.ps1` sets up Claude Code and PowerShell 7
-so far. It doesn't install tools or set up git yet. In PowerShell 7, run:
+so far. Apart from jq, it doesn't install tools, and it doesn't set up git yet.
+In PowerShell 7, run:
 
 ```powershell
 git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
@@ -103,8 +104,9 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 - **Settings:** the shared status line and notification hook go in
   `~/.claude/settings.json`. Claude Code runs them through Git Bash, which comes
   with Git for Windows, so without it the installer skips them. Both read
-  Claude Code's JSON with jq: `winget install jqlang.jq`. Notifications work in
-  Windows Terminal.
+  Claude Code's JSON with jq, which the installer installs with winget when
+  it's missing. Restart Claude Code after that, so it finds jq. Notifications
+  work in Windows Terminal.
 - **Skills:** each skill is a directory junction in `~/.claude/skills` and
   `~/.copilot/skills`. Unlike symbolic links, junctions need no Developer Mode
   or admin rights.
@@ -122,8 +124,9 @@ To update Windows later, run `dotfiles update` in PowerShell 7, or `.\update.ps1
 in this repo. It pulls this repo, if it's on `main` with no uncommitted changes,
 lists what's new on `main`, and reruns `install.ps1`. It takes no options, and
 `dotfiles doctor` isn't on Windows yet. CI runs `install.ps1` twice on a Windows
-runner, in both PowerShell versions, checks the result, and runs `update.ps1`
-against a local copy of the repo.
+runner, in both PowerShell versions, checks the result, checks that it installs
+jq with a stand-in for winget, and runs `update.ps1` against a local copy of the
+repo.
 
 ### macOS admin steps
 

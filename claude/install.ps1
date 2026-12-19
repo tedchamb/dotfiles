@@ -97,6 +97,25 @@ function Test-SharedScript($Command, [string]$Script) {
     return $path.EndsWith("/claude/$Script")
 }
 
+# Whether jq is on PATH. A terminal opened before jq was installed, as this one is right
+# after winget installs it, doesn't have jq's folder on its PATH. So when jq isn't found,
+# this adds the folders Windows gives new processes to this one's PATH, and looks again.
+function Find-Jq {
+    if (Get-Command jq -CommandType Application -ErrorAction Ignore) {
+        return $true
+    }
+    $folders = @($env:Path -split ';' | Where-Object { $_ })
+    foreach ($scope in 'Machine', 'User') {
+        foreach ($folder in ([Environment]::GetEnvironmentVariable('Path', $scope) -split ';')) {
+            if ($folder -and $folders -notcontains $folder) {
+                $folders += $folder
+            }
+        }
+    }
+    $env:Path = $folders -join ';'
+    return [bool](Get-Command jq -CommandType Application -ErrorAction Ignore)
+}
+
 # Sets a property in place, as jq does, so the file keeps its order and a rerun changes
 # nothing.
 function Set-JsonProperty($Object, [string]$Name, $Value) {
@@ -180,8 +199,20 @@ if (-not $gitBash) {
     }
 
     # Both scripts read Claude Code's JSON with jq. Without it, the status line shows only
-    # "Claude Code", and notifications only ring the bell.
-    if (-not (Get-Command jq -CommandType Application -ErrorAction Ignore)) {
-        Write-Warning "jq isn't installed, so Claude Code's status line shows only 'Claude Code'. Install it with: winget install jqlang.jq"
+    # "Claude Code", and notifications only ring the bell. So install it with winget when
+    # it's missing, as install.sh does with apt or pacman.
+    if (-not (Find-Jq)) {
+        if (-not (Get-Command winget -CommandType Application -ErrorAction Ignore)) {
+            Write-Warning "jq isn't installed, and there's no winget to install it with, so Claude Code's status line shows only 'Claude Code'. Install App Installer, which has winget, from the Microsoft Store, then rerun install.ps1."
+        } else {
+            Write-Output "Installing jq with winget, for Claude Code's status line and notifications"
+            & winget install --exact --id jqlang.jq --source winget
+            $wingetExit = $LASTEXITCODE
+            if (Find-Jq) {
+                Write-Output 'Installed jq. Restart Claude Code so its status line and notifications find it.'
+            } else {
+                Write-Warning "winget couldn't install jq (exit code $wingetExit), so Claude Code's status line shows only 'Claude Code'. Install it with: winget install jqlang.jq"
+            }
+        }
     }
 }
