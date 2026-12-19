@@ -166,38 +166,50 @@ start() {
 # as Claude Code does for its own: the files git ignores, such as .env, which a checkout doesn't
 # have. What the worktree already has, because its branch tracks it, stays as it is.
 copyIncluded() {
-  local to=$1 entry copied=() failed=() kept=()
+  local to=$1 entry dest copied=() failed=() kept=()
+  local copiedCount=0 failedCount=0 keptCount=0
   [[ -f "$repo/.worktreeinclude" ]] || return 0
   while IFS= read -r -d '' entry; do
-    if [[ -e "$to/${entry%/}" || -L "$to/${entry%/}" ]]; then
-      kept+=("$entry")
-    elif mkdir -p "$(dirname "$to/$entry")" && cp -pPR "$repo/${entry%/}" "$to/${entry%/}"; then
-      copied+=("$entry")
+    entry=${entry#./}
+    dest="$to/${entry%/}"
+    if [[ -e "$dest" || -L "$dest" ]]; then
+      if (( ++keptCount <= 5 )); then kept+=("$entry"); fi
+    elif { [[ -d "${dest%/*}" ]] || mkdir -p "${dest%/*}"; } && cp -pPR "$repo/${entry%/}" "$dest"; then
+      if (( ++copiedCount <= 5 )); then copied+=("$entry"); fi
     else
-      failed+=("$entry")
+      if (( ++failedCount <= 5 )); then failed+=("$entry"); fi
     fi
   done < <(includedPaths "$repo/.worktreeinclude")
-  if (( ${#copied[@]} > 0 )); then
-    say "==> Copied what .worktreeinclude lists: $(listOf "${copied[@]}")"
+  if (( copiedCount )); then
+    say "==> Copied what .worktreeinclude lists: $(listOf "$copiedCount" "${copied[@]}")"
   fi
-  if (( ${#kept[@]} > 0 )); then
-    say "    The branch has its own $(listOf "${kept[@]}"), so those weren't copied"
+  if (( keptCount )); then
+    say "    The branch has its own $(listOf "$keptCount" "${kept[@]}"), so those weren't copied"
   fi
-  if (( ${#failed[@]} > 0 )); then
-    say "warning: couldn't copy $(listOf "${failed[@]}") from $repo"
+  if (( failedCount )); then
+    say "warning: couldn't copy $(listOf "$failedCount" "${failed[@]}") from $repo"
   fi
 }
 
 # What .worktreeinclude ($1) lists that git ignores, and so doesn't track, each followed by a NUL.
 # A folder git ignores all of is one entry. Other worktrees are left out.
 includedPaths() {
-  local entries=() entry next i
-  while IFS= read -r -d '' entry; do
-    entries+=("$entry")
-  done < <(git -C "$repo" ls-files -z --others --ignored --directory --exclude-from="$1")
-  for ((i = 0; i < ${#entries[@]}; i++)); do
-    entry=${entries[i]}
-    next=${entries[i + 1]:-}
+  local path
+  # check-ignore treats a leading colon as pathspec magic, even on stdin.
+  git -C "$repo" ls-files -z --others --ignored --directory --exclude-from="$1" |
+    includeCandidates |
+    while IFS= read -r -d '' path; do printf './%s\0' "$path"; done |
+    { git -C "$repo" check-ignore -z --stdin || [[ $? == 1 ]]; } ||
+    say "warning: couldn't check all paths from $1"
+}
+
+# Only directories need an individual check to decide whether to descend.
+includeCandidates() {
+  local entry next
+  IFS= read -r -d '' next || return 0
+  while [[ -n "$next" ]]; do
+    entry=$next
+    IFS= read -r -d '' next || next=''
     if [[ "$entry" == .claude/worktrees/* ]]; then
       continue
     elif [[ "$entry" == */ && "$next" == "$entry"?* ]]; then
@@ -206,12 +218,11 @@ includedPaths() {
     elif [[ "$entry" == */ && .claude/worktrees/ == "$entry"* ]]; then
       # The folder the worktrees are in: what git ignores in it, except them
       git -C "$repo" ls-files -z --others --ignored --exclude-standard -- "$entry" | withoutWorktrees
-    elif git -C "$repo" check-ignore -q -- "$entry"; then
-      printf '%s\0' "$entry"
-    elif [[ "$entry" == */ ]]; then
+    elif [[ "$entry" == */ ]] && ! git -C "$repo" check-ignore -q -- "./$entry"; then
       # A folder .worktreeinclude lists, which git ignores only some of: those parts
-      git -C "$repo" ls-files -z --others --ignored --directory --exclude-standard -- "$entry" |
-        { git -C "$repo" check-ignore -z --stdin || true; }
+      git --literal-pathspecs -C "$repo" ls-files -z --others --ignored --directory --exclude-standard -- "$entry"
+    else
+      printf '%s\0' "$entry"
     fi
   done
 }
@@ -223,12 +234,13 @@ withoutWorktrees() {
   done
 }
 
-# Up to five of the arguments, joined with commas, and how many more there are.
+# Total count followed by up to five examples.
 listOf() {
-  local list
-  list=$(printf '%s, ' "${@:1:5}")
+  local count=$1 list
+  shift
+  list=$(printf '%s, ' "$@")
   list=${list%, }
-  if (( $# > 5 )); then list="$list and $(($# - 5)) more"; fi
+  if (( count > $# )); then list="$list and $((count - $#)) more"; fi
   printf '%s' "$list"
 }
 
