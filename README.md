@@ -179,9 +179,12 @@ but not your files; `dotfiles update` does that.
 
 ## Checking the setup
 
-Run `dotfiles doctor`, in zsh, bash or PowerShell, to check this machine's setup. It
-changes nothing, and for each problem it finds it says how to fix it; most need
-only a rerun of `./install.sh`. It checks:
+On macOS, Linux or WSL, run `dotfiles doctor` in zsh, bash or PowerShell to check
+this machine's setup. On [Windows](#windows) outside WSL, `dotfiles doctor` isn't
+available yet.
+
+The doctor changes nothing, and for each problem it finds it says how to fix it;
+most need only a rerun of `./install.sh`. It checks:
 
 - this repo: its branch, and whether it's behind `origin/main`
 - git: `~/.gitconfig` includes the shared settings, the global ignore patterns
