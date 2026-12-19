@@ -13,18 +13,6 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   there are several fixes to make, start with the highest-priority one.
 - Leave PRs for me to merge unless I explicitly ask you to merge one. When I
   do, merge after tests pass and required reviews and checks are satisfied.
-- Have an independent, expert-level security agent (such as `security-review`)
-  review the changes at the current head of every PR before merge. This includes
-  documentation-only PRs and PRs you leave for me to merge.
-- Have a separate, independent expert agent review the same changes for
-  performance. You may skip the performance review only if the entire PR
-  changes nothing but documentation. Self-review, general code review and
-  automated checks don't count for either review.
-- Post the reviewed head commit SHA and each agent's verdict on the PR. If
-  the head changes, check the full PR diff again, repeat the required reviews
-  and post the new SHA and verdicts. Don't merge if a required agent is
-  unavailable, a required review is missing or stale, or any blocking security
-  or performance findings remain unresolved.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
 - When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
@@ -32,6 +20,39 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   points to the PR's head commit. Never delete the base or default branch.
 - Whenever you mention a GitHub issue, use a clickable Markdown link to its
   full URL. Don't rely on the client to turn an issue number into a link.
+
+## Independent PR reviews
+
+Before merge, assign each applicable review to a separate independent expert
+agent, even for PRs you leave for me to merge. Have each agent review the full
+diff at the PR's current head. Self-review, general code review and automated
+checks don't count.
+
+- **Security:** every PR, including documentation-only PRs. Use a security
+  specialist such as `security-review`.
+- **Performance:** every PR unless it changes only documentation. Check for
+  regressions in latency, CPU use, memory use and scalability.
+- **Correctness and engineering quality:** every PR unless it changes only
+  documentation. Look for bugs, regressions, missed edge cases, test gaps and
+  unnecessary complexity that makes the code harder to maintain.
+- **Product and UX:** user-facing changes. Have the agent act as a senior
+  product manager and UX designer. Check that the workflow solves the user's
+  problem, is easy to find and use, fits the product and has sensible defaults.
+  Check empty, loading and error states and how users recover. Use the running
+  app or screenshots when practical.
+- **Compatibility and data integrity:** changes to storage, APIs, migrations
+  or configuration. Check backward compatibility, risks of data loss and
+  whether upgrades and rollbacks preserve existing data and settings.
+- **Accessibility:** only when the repository's instructions opt in.
+
+Post the reviewed head commit SHA and each agent's verdict on the PR.
+Separate blocking findings, such as regressions, from advisory suggestions,
+such as stylistic preferences. If the head changes, check the full PR diff
+again, repeat every applicable review and post the new SHA and verdicts.
+
+Don't merge if a required agent is unavailable, a required review is missing
+or stale, or a blocking finding remains unresolved. Advisory suggestions
+don't block a merge.
 
 ## Working folders on macOS
 
