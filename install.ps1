@@ -3,7 +3,8 @@
 # Sets up Windows, without WSL. On macOS, Linux and WSL, run ./install.sh instead.
 #
 # For now it sets up Claude Code and PowerShell 7: the shared instructions, settings and
-# skills, and the PowerShell profile. It doesn't install tools or set up git yet.
+# skills, and the PowerShell profile. Apart from jq, which Claude Code's status line needs,
+# it doesn't install tools, and it doesn't set up git yet.
 #
 # In PowerShell 7, run .\install.ps1. In Windows PowerShell 5.1, which doesn't run scripts by
 # default, run: powershell -ExecutionPolicy Bypass -File .\install.ps1
