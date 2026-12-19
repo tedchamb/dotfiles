@@ -35,7 +35,8 @@ You can also run the command again. To clone somewhere else, set
 
 On Linux, the installer installs the packages it needs from the distribution,
 such as zsh and git-lfs: with apt on Debian, Ubuntu and WSL, or with pacman on
-Arch. Where pacman already installed a tool that the installer would download
+Arch. It refreshes apt's package lists only when a package needs installing,
+once per setup or update. Where pacman already installed a tool that the installer would download
 from GitHub, such as gh or mise, it uses that one, and on Arch it installs delta
 with pacman too.
 
