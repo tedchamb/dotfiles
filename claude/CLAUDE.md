@@ -13,15 +13,18 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   there are several fixes to make, start with the highest-priority one.
 - Leave PRs for me to merge unless I explicitly ask you to merge one. When I
   do, merge after tests pass and required reviews and checks are satisfied.
-- Have two independent expert agents review the changes at the current head
-  of every PR before merge: a security specialist (such as `security-review`)
-  and a performance specialist. This includes documentation-only PRs and PRs
-  you leave for me to merge. Self-review, general code review and automated
-  checks don't count.
+- Have an independent, expert-level security agent (such as `security-review`)
+  review the changes at the current head of every PR before merge. This includes
+  documentation-only PRs and PRs you leave for me to merge.
+- Have a separate, independent expert agent review the same changes for
+  performance. You may skip the performance review only if the entire PR
+  changes nothing but documentation. Self-review, general code review and
+  automated checks don't count for either review.
 - Post the reviewed head commit SHA and each agent's verdict on the PR. If
-  the head changes, repeat both reviews and post the new SHA and both verdicts.
-  Don't merge if either agent is unavailable, either review is missing or
-  stale, or any blocking security or performance findings remain unresolved.
+  the head changes, check the full PR diff again, repeat the required reviews
+  and post the new SHA and verdicts. Don't merge if a required agent is
+  unavailable, a required review is missing or stale, or any blocking security
+  or performance findings remain unresolved.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
 - When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
