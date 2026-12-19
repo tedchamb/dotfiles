@@ -70,8 +70,7 @@ visibility() {
   esac
 }
 
-# Prints "commit<tab>where<tab>line of the list" for each value it finds in the commits that
-# git log lists for its arguments.
+# Print nothing for a clean scan, otherwise the total and the first 20 locations.
 scan() {
   git -c core.quotePath=false -c log.showRoot=true -c log.showSignature=false \
     log --no-color --no-ext-diff -p -U0 --src-prefix=a/ --dst-prefix=b/ \
@@ -91,10 +90,14 @@ scan() {
       function check(text, where,   i, lower) {
         lower = tolower(text)
         for (i = 1; i <= count; i++) {
-          if (index(lower, value[i]) && !((commit, where, i) in seen)) {
-            seen[commit, where, i] = 1
-            print commit "\t" where "\t" valueLine[i]
+          if (!index(lower, value[i])) continue
+          # A file name and each added line occur once in the patch. Only the
+          # commit message can span several lines with the same location.
+          if (where == "its message") {
+            if (messageCommit[i] == commit) continue
+            messageCommit[i] = commit
           }
+          if (++total <= 20) examples[total] = commit "\t" where "\t" valueLine[i]
         }
       }
       substr($0, 1, 1) == "\001" { commit = substr($0, 2); state = "message"; inHunk = 0; next }
@@ -120,6 +123,10 @@ scan() {
         next
       }
       inHunk && /^\+/ { check(substr($0, 2), file ":" newLine); newLine++ }
+      END {
+        if (total) print total
+        for (i = 1; i <= total && i <= 20; i++) print examples[i]
+      }
     '
 }
 
@@ -183,9 +190,8 @@ main() {
   else
     echo "push-guard: not pushing to $repo, since GitHub didn't say whether it's public, and these commits have values from ~/.config/dotfiles/private-values:" >&2
   fi
-  printf '%s\n' "$found" | head -n 20 | awk -F '\t' '{ printf "  %s %s: the value on line %s of the list\n", $1, $2, $3 }' >&2
-  local total
-  total=$(printf '%s\n' "$found" | grep -c .)
+  local total=${found%%$'\n'*}
+  awk -F '\t' 'NR > 1 { printf "  %s %s: the value on line %s of the list\n", $1, $2, $3 }' <<< "$found" >&2
   if [[ "$total" -gt 20 ]]; then echo "  and $((total - 20)) more" >&2; fi
   echo "Take the values out of these commits, then push again. If they're fine to publish, push with: $skipThis" >&2
   return 1

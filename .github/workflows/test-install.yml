@@ -827,7 +827,10 @@ jobs:
           git init -q -b main ~/guard-check
           cd ~/guard-check
           test "$(git config credential.helper)" = cache
-          git commit -q --allow-empty -m ci-private-value.example
+          # Two message lines count as one location, plus 21 matching file lines.
+          for n in {1..21}; do echo ci-private-value.example; done > report.txt
+          git add report.txt
+          git commit -q -m ci-private-value.example -m ci-private-value.example
           # Give the hook the refs of a first push, without pushing anything.
           echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main 0000000000000000000000000000000000000000" > refs
           if git hook run --to-stdin=refs pre-push -- origin "https://github.com/$GITHUB_REPOSITORY" 2> guard.err; then
@@ -836,6 +839,8 @@ jobs:
           fi
           cat guard.err
           grep -F 'its message: the value on line 1 of the list' guard.err
+          test "$(grep -c 'the value on line 1 of the list' guard.err)" = 20
+          grep -Fx '  and 2 more' guard.err
 
       - name: Check the setup in WSL
         run: |
