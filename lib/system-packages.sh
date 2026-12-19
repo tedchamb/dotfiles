@@ -16,15 +16,6 @@ systemPackageManager() {
   fi
 }
 
-# Refreshes apt's package lists. pacman needs no step of its own: refreshing its database
-# without upgrading (pacman -Sy) leads to partial upgrades, which Arch doesn't support, and
-# pacman -S installs from the database as it is.
-updateSystemPackageIndex() {
-  if [[ "$(systemPackageManager)" == apt ]]; then
-    sudo apt-get update
-  fi
-}
-
 # installSystemPackage <apt package> <pacman package>
 #
 # Installs the package, if it isn't already, with this machine's package manager. Give an
@@ -36,10 +27,16 @@ installSystemPackage() {
     apt)
       # dpkg -s also succeeds for removed packages that still have configuration files.
       if [[ -n "$aptPackage" && "$(dpkg-query -W -f='${db:Status-Status}' "$aptPackage" 2> /dev/null)" != installed ]]; then
+        # Share one successful refresh across bootstrap, install and its child installers.
+        if [[ "${DOTFILES_APT_UPDATED:-}" != 1 ]]; then
+          sudo apt-get update || return 1
+          export DOTFILES_APT_UPDATED=1
+        fi
         sudo apt-get install -y "$aptPackage"
       fi
       ;;
     pacman)
+      # Refreshing without upgrading (pacman -Sy) risks unsupported partial upgrades.
       if [[ -n "$pacmanPackage" ]] && ! pacman -Q "$pacmanPackage" &> /dev/null; then
         sudo pacman -S --needed --noconfirm "$pacmanPackage"
       fi

@@ -50,8 +50,6 @@ source "$DOTFILESPATH/env/install.sh"
 
 if [[ "$(uname -s)" == "Linux" ]]
 then
-  updateSystemPackageIndex
-
   if ! command -v curl &> /dev/null
   then
     installSystemPackage curl curl

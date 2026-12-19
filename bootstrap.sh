@@ -58,6 +58,7 @@ case "$(uname -s)" in
       step "Installing git"
       if command -v apt-get > /dev/null; then
         sudo apt-get update
+        export DOTFILES_APT_UPDATED=1
         sudo apt-get install -y git
       elif command -v pacman > /dev/null; then
         sudo pacman -S --needed --noconfirm git
