@@ -593,6 +593,15 @@ jobs:
           test "$(jq -r .mcpServers.context7.url "$config")" = https://example.invalid/mcp
           ./doctor.sh > "$RUNNER_TEMP/doctor-profile"
           grep -F "Claude Code has its own context7 MCP server, set in $config" "$RUNNER_TEMP/doctor-profile"
+          # A warm install reads each agent's profile only once, including overrides.
+          jq() { echo call >> "$RUNNER_TEMP/mcp-jq"; command jq "$@"; }
+          export -f jq
+          ./mcp/install.sh
+          test "$(wc -l < "$RUNNER_TEMP/mcp-jq")" -eq 2
+          echo '[' > "$config"
+          ./mcp/install.sh 2> "$RUNNER_TEMP/mcp-invalid"
+          grep -F "isn't valid JSON" "$RUNNER_TEMP/mcp-invalid"
+          test "$(cat "$config")" = '['
 
       - name: Check the shared skills
         run: |

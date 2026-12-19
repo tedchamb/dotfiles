@@ -570,26 +570,24 @@ else
   fi
 fi
 # mcp/install.sh adds the shared MCP servers in mcp/servers.json to both agents.
-# mcpCheck <agent> <config file> <the servers it should have, as JSON>: reports the ones that
-# are as shared, set differently on this machine, or missing.
+# shellcheck source=lib/mcp.sh
+source "$repo/lib/mcp.sh"
+usesGitHubHelper=no
 mcpCheck() {
-  local agent=$1 config=$2 wanted=$3
-  if [[ -s "$config" ]] && ! jq -e 'type == "object"' "$config" > /dev/null 2>&1; then
+  local agent=$1 config=$2 mode=$3 report helper
+  if ! report=$(mcpServerReport "$repo" "$config" "$mode"); then
     warn "$agent's MCP servers can't be checked: $config isn't valid JSON" "fix it, then $reinstall"
     return
   fi
   local mcpShared=() mcpOwn=() mcpMissing=() name state
-  while IFS=$'\t' read -r name state; do
+  while IFS=$'\t' read -r name state helper _; do
+    if [[ "$config" == "${claudeConfig:-}" && "$helper" == gh ]]; then usesGitHubHelper=yes; fi
     case "$state" in
       shared) mcpShared+=("$name") ;;
       own) mcpOwn+=("$name") ;;
       *) mcpMissing+=("$name") ;;
     esac
-  done < <( (cat "$config" 2> /dev/null || true) | jq -rs --argjson wanted "$wanted" '
-    (.[0].mcpServers // {}) as $have
-    | $wanted | to_entries[]
-    | [.key, ($have[.key] as $h | if $h == null then "missing" elif $h == .value then "shared" else "own" end)]
-    | @tsv')
+  done <<< "$report"
   if (( ${#mcpShared[@]} )); then ok "$agent has the shared MCP servers: ${mcpShared[*]}"; fi
   if (( ${#mcpOwn[@]} )); then ok "$agent has its own ${mcpOwn[*]} MCP server, set in $config"; fi
   if (( ${#mcpMissing[@]} )); then warn "$agent doesn't have the shared MCP servers: ${mcpMissing[*]}" "$reinstall"; fi
@@ -598,16 +596,12 @@ if ! command -v jq > /dev/null 2>&1; then
   warn "jq isn't installed, so the shared MCP servers can't be added or checked" "install jq, then $reinstall"
 else
   if [[ -n "$claudePath" ]]; then
-    # As mcp/install.sh adds them: a headersHelper path made absolute, quoted if need be.
-    claudeServers=$(jq -c --arg root "$repo" 'with_entries(
-      if .value.headersHelper then .value.headersHelper |= ($root + "/" + .
-        | if test("^[A-Za-z0-9_./-]+$") then . else @sh end) else . end)' "$repo/mcp/servers.json")
     claudeConfig="${claudeConfigDir:-$HOME}/.claude.json"
-    mcpCheck "Claude Code" "$claudeConfig" "$claudeServers"
+    mcpCheck "Claude Code" "$claudeConfig" claude
     # Each Claude account added in Omarchy has a config home of its own. Omarchy links its
     # settings, instructions and skills to ~/.claude's, and mcp/install.sh adds the servers.
     while IFS= read -r accountHome; do
-      mcpCheck "Claude Code's account in $accountHome" "$accountHome/.claude.json" "$claudeServers"
+      mcpCheck "Claude Code's account in $accountHome" "$accountHome/.claude.json" claude
       for shared in settings.json CLAUDE.md skills; do
         if [[ ! "$accountHome/$shared" -ef "$claudeHome/$shared" ]]; then
           warn "Claude Code's account in $accountHome has its own $shared, so it doesn't get the shared one in ~/.claude" "move $accountHome/$shared aside, then run: omarchy-agent-account-state link claude '$accountHome'"
@@ -615,16 +609,14 @@ else
       done
     done < <(omarchyClaudeHomes)
     # GitHub's server signs in with gh's token, through mcp/github-headers.sh.
-    if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$claudeConfig" > /dev/null 2>&1 &&
+    if [[ "$usesGitHubHelper" == yes ]] &&
       [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
       ! { ghPath=$(findTool gh) && [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; }; then
       signedOut "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
     fi
   fi
   if [[ -n "$copilotPath" ]]; then
-    # Copilot CLI has GitHub's server built in, and stores each server with all its tools.
-    mcpCheck "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/mcp-config.json" "$(jq -c 'with_entries(
-      select(.value.headersHelper == null) | .value += {tools: ["*"]})' "$repo/mcp/servers.json")"
+    mcpCheck "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/mcp-config.json" copilot
   fi
 fi
 # claude/install.sh makes the profile's CLAUDE.md import the shared instructions.
