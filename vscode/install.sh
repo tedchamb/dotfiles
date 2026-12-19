@@ -25,6 +25,11 @@ if ! "$codeCli" --version > /dev/null 2>&1; then
     echo "VS Code's code command doesn't work here ($codeCli); skipping VS Code extensions"
     exit 0
 fi
+if ! extensions=$("$codeCli" --list-extensions --show-versions); then
+    echo "warning: couldn't list VS Code extensions; skipping VS Code extensions" >&2
+    exit 0
+fi
+extensions=${extensions//$'\r'/}
 
 # In WSL, code is usually Windows' VS Code, which won't open a file under \\wsl.localhost
 # (ERR_UNC_HOST_NOT_ALLOWED). For it, download each .vsix to Windows' temp folder instead, and
@@ -55,7 +60,7 @@ installExtensionFromGitHubRelease() {
     local latestVersion=${latestTag#v}
 
     local installedVersion
-    installedVersion=$("$codeCli" --list-extensions --show-versions 2>/dev/null | awk -F@ -v id="$extensionId" '$1 == id { print $2 }')
+    installedVersion=$(awk -F@ -v id="$extensionId" '$1 == id { print $2 }' <<< "$extensions")
     if [[ "$installedVersion" == "$latestVersion" ]]; then
         echo "$extensionId $installedVersion is already installed"
         return 0
@@ -84,7 +89,7 @@ installExtensionFromGitHubRelease() {
 # gives inline suggestions too. Installing it, or the older GitHub.copilot extension that
 # depends on it, from the Marketplace fails, because VS Code won't replace a built-in
 # extension with an older version. `code --list-extensions` doesn't list built-in ones.
-if "$codeCli" --list-extensions 2>/dev/null | grep -qixF anthropic.claude-code; then
+if grep -qiE '^anthropic\.claude-code(@|$)' <<< "$extensions"; then
     echo "anthropic.claude-code is already installed"
 elif ! "$codeCli" --install-extension anthropic.claude-code; then
     echo "warning: couldn't install the Claude Code extension, anthropic.claude-code" >&2
