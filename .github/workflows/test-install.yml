@@ -527,7 +527,11 @@ jobs:
           hash -p /mnt/c/code code
           function /mnt/c/code {
             case "$1" in
-              --list-extensions) echo anthropic.claude-code ;;
+              --list-extensions)
+                echo "$2" >> "$HOME/listed"
+                printf 'Anthropic.claude-code@2\r\n'
+                if [[ "${current:-}" == yes ]]; then printf 'tedchamb.pinpoint@1\r\ntedchamb.courier@1\r\n'; fi
+                ;;
               --install-extension) echo "$2" >> "$HOME/installed" ;;
             esac
           }
@@ -551,6 +555,11 @@ jobs:
           # A Windows temp folder can exist but not be writable.
           (mktemp() { return 1; }; source vscode/install.sh) 2> "$HOME/temp.err"
           grep -q '^warning: .*tedchamb.courier' "$HOME/temp.err"
+          rm "$HOME/listed" "$HOME/installed"
+          (current=yes; source vscode/install.sh) 2> "$HOME/current.err"
+          test "$(cat "$HOME/listed")" = --show-versions
+          test ! -e "$HOME/installed"
+          test ! -s "$HOME/current.err"
 
       - name: Check Claude Code's instructions
         run: |
