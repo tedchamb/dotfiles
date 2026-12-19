@@ -569,7 +569,8 @@ node --version     # the pinned version
 - Agents don't run your shell's hooks, so they use mise's shims instead:
   small commands, such as `node`, that run the version for the folder they're
   run in. A shell that loads `~/.zshrc` without being interactive, such as the
-  one Claude Code saves for its agents, gets only the shims, first on `PATH`.
+  one Claude Code saves for its agents, gets the shims first on `PATH`. The
+  shared zsh settings skip the prompt, plugins and key bindings in that shell.
   The shared agent instructions ask agents to run `mise install` in a project
   that pins versions.
 - Where nothing is pinned, the default versions run: the newest Node.js,
