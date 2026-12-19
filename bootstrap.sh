@@ -92,7 +92,7 @@ else
 fi
 
 step "Running ./install.sh"
-DOTFILES_DEFER_ADMIN_CHECK=1 "$dotfilesDir/install.sh"
+DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$dotfilesDir/install.sh"
 
 # ai/install.sh installs Claude Code there.
 export PATH="$HOME/.local/bin:$PATH"

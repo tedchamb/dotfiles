@@ -70,7 +70,9 @@ elif [[ "$(readlink "$copilotInstructions" 2> /dev/null)" != "$sharedInstruction
   echo "Copilot CLI now reads the shared instructions in claude/CLAUDE.md, through $copilotInstructions"
 fi
 
-# Say how to sign in, when a tool isn't yet. `dotfiles doctor` checks the same.
+# Bootstrap and update run the doctor, which checks sign-in and gives its own hints.
+if [[ "${DOTFILES_DEFER_SIGN_IN:-}" == 1 ]]; then exit 0; fi
+
 if command -v claude > /dev/null 2>&1 && claude --help 2> /dev/null | grep -qE '^ +auth( |$)' &&
   ! claude auth status > /dev/null 2>&1; then
   echo "Next, sign in to Claude Code: claude auth login"

@@ -524,6 +524,21 @@ else
     signedOut "Claude Code $claudeVersion isn't signed in" "run: claude auth login"
   fi
 fi
+# Copilot and the GitHub MCP server can use the same gh sign-in. Check it only
+# when needed, once for this doctor run, never across a login or a new shell.
+ghStatus=
+ghSignedIn() {
+  local path
+  if [[ -z "$ghStatus" ]]; then
+    path=$(findTool gh)
+    if [[ -n "$path" ]] && "$path" auth status -h github.com > /dev/null 2>&1; then
+      ghStatus=yes
+    else
+      ghStatus=no
+    fi
+  fi
+  [[ "$ghStatus" == yes ]]
+}
 copilotPath=$(findTool copilot)
 if [[ -z "$copilotPath" ]]; then
   problem "GitHub Copilot CLI (copilot) isn't installed" "$reinstall"
@@ -535,10 +550,9 @@ else
   for name in COPILOT_GITHUB_TOKEN GH_TOKEN GITHUB_TOKEN; do
     if [[ -z "$tokenVariable" && -n "${!name:-}" ]]; then tokenVariable=$name; fi
   done
-  ghPath=$(findTool gh)
   if [[ -n "$tokenVariable" ]]; then
     ok "GitHub Copilot CLI $copilotVersion, using the token in \$$tokenVariable"
-  elif [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; then
+  elif ghSignedIn; then
     ok "GitHub Copilot CLI $copilotVersion, which can use gh's sign-in"
   else
     signedOut "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
@@ -617,7 +631,7 @@ else
     # GitHub's server signs in with gh's token, through mcp/github-headers.sh.
     if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$claudeConfig" > /dev/null 2>&1 &&
       [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
-      ! { ghPath=$(findTool gh) && [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; }; then
+      ! ghSignedIn; then
       signedOut "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
     fi
   fi
