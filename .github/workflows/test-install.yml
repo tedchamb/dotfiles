@@ -847,42 +847,48 @@ jobs:
       - name: Check that claude/install.ps1 installs jq with winget when it's missing
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # Runs it as a profile might, with PowerShell 7 stopping on a native command's exit code
           function Invoke-Install($wingetExit) {
             $env:FAKE_WINGET_EXIT = $wingetExit
             Remove-Item -Force -ErrorAction Ignore $env:FAKE_WINGET_LOG
-            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\claude\install.ps1 2>&1 | Out-String
+            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command '$PSNativeCommandUseErrorActionPreference = $true; & .\claude\install.ps1' 2>&1 | Out-String
             $output | Out-Host
             if ($LASTEXITCODE) { throw "claude/install.ps1 failed: $LASTEXITCODE" }
             $output
           }
           $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'jq claude'
           # A stand-in for winget, first on PATH, logs how it was run. Unless told to fail, it
-          # installs jq by putting back the runner's, which this step hides.
+          # installs jq as winget does: into a folder on the user's PATH in the registry, which
+          # programs already running don't have on theirs. This step hides the runner's jq.
           $fake = Join-Path $env:RUNNER_TEMP 'fake winget'
-          New-Item -ItemType Directory -Force $fake | Out-Null
-          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'if not "%FAKE_WINGET_EXIT%"=="0" exit /b %FAKE_WINGET_EXIT%', 'copy /y "%JQ_HIDDEN%" "%JQ_HOME%" > nul'
+          $env:JQ_LINKS = Join-Path $env:RUNNER_TEMP 'winget links'
+          New-Item -ItemType Directory -Force $fake, $env:JQ_LINKS | Out-Null
+          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'if not "%FAKE_WINGET_EXIT%"=="0" exit /b %FAKE_WINGET_EXIT%', 'copy /y "%JQ_HIDDEN%" "%JQ_LINKS%\jq.exe" > nul'
           $env:Path = "$fake;$env:Path"
           $env:FAKE_WINGET_LOG = "$fake\winget.log"
           $jqs = @(Get-Command jq -All -CommandType Application | ForEach-Object { $_.Source } | Select-Object -Unique)
-          $env:JQ_HOME = $jqs[0]
           $env:JQ_HIDDEN = Join-Path $env:RUNNER_TEMP 'hidden jq.exe'
+          Copy-Item -LiteralPath $jqs[0] $env:JQ_HIDDEN
 
           # with jq, it leaves winget alone
           $null = Invoke-Install 0
           Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'no winget when jq is installed'
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           try {
-            Copy-Item -LiteralPath $jqs[0] $env:JQ_HIDDEN
             for ($i = 0; $i -lt $jqs.Count; $i++) { Move-Item -LiteralPath $jqs[$i] "$env:JQ_HIDDEN.$i" }
+            [Environment]::SetEnvironmentVariable('Path', "$userPath;$env:JQ_LINKS", 'User')
             # when winget fails, it says so and goes on
             $output = Invoke-Install 1
             Assert ((@(Get-Content -LiteralPath $env:FAKE_WINGET_LOG) -join '|') -ceq 'install --exact --id jqlang.jq --source winget') 'winget install jq'
-            Assert ($output -match "winget couldn't install jq \(exit code 1\)") 'the warning when winget fails'
-            # when winget installs jq, it says to restart Claude Code, with no warning
+            Assert ($output -match "winget couldn't install jq \(exit code 0x00000001\)") 'the warning when winget fails'
+            # when winget installs jq, it finds it through the user's PATH, and says to start
+            # Claude Code again, with no warning
             $output = Invoke-Install 0
-            Assert (Test-Path -LiteralPath $env:JQ_HOME) 'jq installed'
-            Assert ($output -match 'Installed jq\. Restart Claude Code') 'the message when jq is installed'
+            Assert (Test-Path -LiteralPath "$env:JQ_LINKS\jq.exe") 'jq installed'
+            Assert ($output -match 'Installed jq\. Start Claude Code again from a new terminal') 'the message when jq is installed'
             Assert ($output -notmatch 'WARNING') 'no warning when jq is installed'
           } finally {
+            [Environment]::SetEnvironmentVariable('Path', $userPath, 'User')
             for ($i = 0; $i -lt $jqs.Count; $i++) {
               if (Test-Path -LiteralPath "$env:JQ_HIDDEN.$i") { Move-Item -Force -LiteralPath "$env:JQ_HIDDEN.$i" $jqs[$i] }
             }

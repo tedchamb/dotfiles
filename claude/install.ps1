@@ -6,6 +6,9 @@
 # of this public repo. Runs in PowerShell 7 and in Windows PowerShell 5.1.
 
 $ErrorActionPreference = 'Stop'
+# A winget that fails sets $LASTEXITCODE, which this checks, even if a profile asks
+# PowerShell 7 to stop on it.
+$PSNativeCommandUseErrorActionPreference = $false
 
 $dotfilesPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $claudeHome = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }
@@ -202,16 +205,26 @@ if (-not $gitBash) {
     # "Claude Code", and notifications only ring the bell. So install it with winget when
     # it's missing, as install.sh does with apt or pacman.
     if (-not (Find-Jq)) {
+        $withoutJq = "so Claude Code's status line shows only 'Claude Code', and notifications only ring the bell"
         if (-not (Get-Command winget -CommandType Application -ErrorAction Ignore)) {
-            Write-Warning "jq isn't installed, and there's no winget to install it with, so Claude Code's status line shows only 'Claude Code'. Install App Installer, which has winget, from the Microsoft Store, then rerun install.ps1."
+            Write-Warning "jq isn't installed, and there's no winget to install it with, $withoutJq. Install App Installer, which has winget, from the Microsoft Store and rerun install.ps1, or install jq another way."
         } else {
             Write-Output "Installing jq with winget, for Claude Code's status line and notifications"
-            & winget install --exact --id jqlang.jq --source winget
-            $wingetExit = $LASTEXITCODE
+            # A winget that fails, or can't start, gets a warning, and the setup goes on.
+            try {
+                & winget install --exact --id jqlang.jq --source winget
+                $wingetFailure = if ($LASTEXITCODE) { 'exit code 0x{0:X8}' -f $LASTEXITCODE }
+            } catch {
+                $wingetFailure = "it couldn't start: $($_.Exception.GetBaseException().Message.TrimEnd('.'))"
+            }
             if (Find-Jq) {
-                Write-Output 'Installed jq. Restart Claude Code so its status line and notifications find it.'
+                # Programs started before now, such as a terminal, have the PATH without jq,
+                # and so do the programs they start.
+                Write-Output 'Installed jq. Start Claude Code again from a new terminal, or restart the app it runs in, so its status line and notifications find jq.'
+            } elseif ($wingetFailure) {
+                Write-Warning "winget couldn't install jq ($wingetFailure), $withoutJq. Fix what winget reported, then rerun install.ps1."
             } else {
-                Write-Warning "winget couldn't install jq (exit code $wingetExit), so Claude Code's status line shows only 'Claude Code'. Install it with: winget install jqlang.jq"
+                Write-Warning "winget installed jq, but it isn't on PATH, $withoutJq. Open a new terminal, then rerun install.ps1."
             }
         }
     }
