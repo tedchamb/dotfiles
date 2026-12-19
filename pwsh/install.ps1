@@ -4,18 +4,25 @@
 # on Windows. pwsh/install.sh links the profile on macOS and Linux; on Windows, making a link
 # needs Developer Mode or admin rights. So this adds a line at the top of PowerShell's own
 # profile that runs the shared one, and keeps the rest of the file for settings for this
-# machine. Runs in PowerShell 7 and in Windows PowerShell 5.1, and skips when PowerShell 7
-# isn't installed: Windows PowerShell 5.1 has its own profile, which this leaves alone.
+# machine. Runs in PowerShell 7 and in Windows PowerShell 5.1, and installs PowerShell 7 with
+# winget when it's missing. Windows PowerShell 5.1 has its own profile, which this leaves
+# alone.
 
 $ErrorActionPreference = 'Stop'
 
 $dotfilesPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $dotfilesPath 'lib\winget.ps1')
 $sharedProfile = Join-Path $dotfilesPath 'pwsh\Microsoft.PowerShell_profile.ps1'
 
-$pwsh = Get-Command pwsh.exe -CommandType Application -ErrorAction Ignore | Select-Object -First 1
+$pwsh = Find-Program pwsh.exe
 if (-not $pwsh) {
-    Write-Output 'PowerShell 7 (pwsh) not found; skipping PowerShell profile installation. Install it with winget install Microsoft.PowerShell, then rerun install.ps1.'
-    return
+    Install-WingetPackage -Id Microsoft.PowerShell -Name 'PowerShell 7' -For 'for the shared PowerShell profile' `
+        -Missing "so the shared PowerShell profile wasn't set up" `
+        -Done 'Start it with pwsh.' -Test { Find-Program pwsh.exe }
+    $pwsh = Find-Program pwsh.exe
+    if (-not $pwsh) {
+        return
+    }
 }
 
 # Ask PowerShell 7 where its profile is. That follows a Documents folder that OneDrive or a
