@@ -40,15 +40,17 @@ problem() {
 }
 plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %ss' "$1" "$2"; fi; }
 
-# Variables this machine sets in env.local; the zsh or bash and PowerShell checks compare them.
+# Variables that env/env.sh or this machine's env.local sets; the zsh or bash and PowerShell
+# checks compare them.
+envShared="$repo/env/env.sh"
 envLocal="$HOME/.config/dotfiles/env.local"
-envLocalNames=''
-if [[ -r "$envLocal" ]]; then
-  envLocalNames=$(sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
-fi
-# The value env.local gives a variable, without quotes, as the PowerShell profile reads it.
-envLocalValue() {
-  sed -nE "s/^[[:space:]]*export[[:space:]]+$1=(.*)\$/\\1/p" "$envLocal" | tail -n 1 |
+exportedNames() { sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$@" 2> /dev/null | sort -u; }
+envLocalNames=$(exportedNames "$envLocal")
+envNames=$(exportedNames "$envShared" "$envLocal")
+# The value a variable gets, without quotes, as the PowerShell profile reads it. Both shells
+# read env.local after env/env.sh, so its value wins.
+envValue() {
+  sed -nE "s/^[[:space:]]*export[[:space:]]+$1=(.*)\$/\\1/p" "$envShared" "$envLocal" 2> /dev/null | tail -n 1 |
     sed -E "s/[[:space:]]+\$//; s/^'(.*)'\$/\\1/; s/^\"(.*)\"\$/\\1/"
 }
 
@@ -67,10 +69,9 @@ print -r -- "z=${+functions[z]}"
 print -r -- "localBin=${path[(Ie)$HOME/.local/bin]}"
 print -r -- "mise=${MISE_SHELL-}"
 print -r -- "promptMode=$POWERLEVEL9K_MODE"
-print -r -- "gonosumdb=$GONOSUMDB"
 for tool in delta fzf zoxide mise logfmtpp claude copilot gh; do print -r -- "tool.$tool=$(whence -p $tool)"; done
 EOF
-  for name in $envLocalNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
+  for name in $envNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/zsh.out"
 } > "$tempDir/probe.zsh"
 # The same for bash, which reads ~/.bashrc as an interactive shell.
@@ -82,10 +83,9 @@ printf '%s\n' "dotfiles=$(declare -F dotfiles > /dev/null && echo 1 || echo 0)"
 printf '%s\n' "gaWt=$(declare -f ga 2> /dev/null | grep -qw wt && echo 1 || echo 0)"
 case ":$PATH:" in *":$HOME/.local/bin:"*) echo localBin=1 ;; *) echo localBin=0 ;; esac
 printf '%s\n' "mise=${MISE_SHELL-}"
-printf '%s\n' "gonosumdb=${GONOSUMDB-}"
 for tool in delta fzf zoxide mise logfmtpp claude copilot gh; do printf '%s\n' "tool.$tool=$(type -P "$tool")"; done
 EOF
-  for name in $envLocalNames; do printf "printf '%%s\\\\n' \"env.%s=\${%s-}\"\n" "$name" "$name"; done
+  for name in $envNames; do printf "printf '%%s\\\\n' \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/bash.out"
 } > "$tempDir/probe.bash"
 shellProbe=''
@@ -760,19 +760,14 @@ else
   ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
 fi
 if [[ -n "$shellProbe" ]]; then
-  if [[ -n "$(shellValue gonosumdb)" ]]; then
-    ok "$shellName gets the variables in env/env.sh"
-  else
-    problem "$shellName doesn't get the variables in env/env.sh" "$reinstall"
-  fi
   missing=''
-  for name in $envLocalNames; do
-    if [[ "$(shellValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
+  for name in $envNames; do
+    if [[ "$(shellValue "env.$name")" != "$(envValue "$name")" ]]; then missing="$missing $name"; fi
   done
   if [[ -n "$missing" ]]; then
-    problem "$shellName doesn't get these variables from env.local:$missing" "use plain export NAME=value lines in env.local"
-  elif [[ -n "$envLocalNames" ]]; then
-    ok "$shellName gets the variables in env.local"
+    problem "$shellName doesn't get these variables from env/env.sh and env.local:$missing" "use plain export NAME=value lines in env.local"
+  elif [[ -n "$envNames" ]]; then
+    ok "$shellName gets the variables in env/env.sh and env.local"
   fi
 fi
 
@@ -788,13 +783,12 @@ else
   fi
   {
     cat <<'EOF'
-"gonosumdb=$env:GONOSUMDB"
 "z=$([int][bool](Get-Command z -ErrorAction Ignore))"
 "mise=$env:MISE_SHELL"
 "localBin=$([int](($env:PATH -split [IO.Path]::PathSeparator) -contains (Join-Path $HOME '.local/bin')))"
 "errors=$($Error.Count)"
 EOF
-    for name in $envLocalNames; do printf "\"env.%s=\$env:%s\"\n" "$name" "$name"; done
+    for name in $envNames; do printf "\"env.%s=\$env:%s\"\n" "$name" "$name"; done
   } > "$tempDir/probe.ps1"
   pwshProbe=$(cd "$HOME" && pwsh -NoLogo -NonInteractive -File "$tempDir/probe.ps1" < /dev/null 2> /dev/null)
   pwshValue() { printf '%s\n' "$pwshProbe" | sed -n "s/^$1=//p" | tail -n 1; }
@@ -804,19 +798,14 @@ EOF
   else
     problem "the profile reported $(plural "${pwshErrors:-unknown}" error) as it loaded" "to see them, run in pwsh: \$Error"
   fi
-  if [[ -n "$(pwshValue gonosumdb)" ]]; then
-    ok "it gets the variables in env/env.sh"
-  else
-    problem "it doesn't get the variables in env/env.sh" "$reinstall"
-  fi
   missing=''
-  for name in $envLocalNames; do
-    if [[ "$(pwshValue "env.$name")" != "$(envLocalValue "$name")" ]]; then missing="$missing $name"; fi
+  for name in $envNames; do
+    if [[ "$(pwshValue "env.$name")" != "$(envValue "$name")" ]]; then missing="$missing $name"; fi
   done
   if [[ -n "$missing" ]]; then
-    problem "it doesn't get these variables from env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
-  elif [[ -n "$envLocalNames" ]]; then
-    ok "it gets the variables in env.local"
+    problem "it doesn't get these variables from env/env.sh and env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
+  elif [[ -n "$envNames" ]]; then
+    ok "it gets the variables in env/env.sh and env.local"
   fi
   if [[ "$(pwshValue localBin)" == 1 ]]; then
     ok "it has ~/.local/bin on PATH"
