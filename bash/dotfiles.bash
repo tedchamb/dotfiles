@@ -33,14 +33,14 @@ dotfiles() {
 
 alias ev='env | sort'
 
-# Add Go's bin directory to PATH.
-if command -v go &> /dev/null; then
-  _dotfiles_go_bin="$(go env GOPATH)/bin"
-  if [[ ":$PATH:" != *":$_dotfiles_go_bin:"* ]]; then
-    export PATH="$PATH:$_dotfiles_go_bin"
+# Only the first GOPATH entry gets binaries. Don't download the project's Go just to find it.
+if command -v go &> /dev/null && _dotfiles_go_path=${GOPATH:-$(GOTOOLCHAIN=local go env GOPATH)}; then
+  _dotfiles_go_path=${_dotfiles_go_path%%:*}
+  if [[ -n "$_dotfiles_go_path" && ":$PATH:" != *":$_dotfiles_go_path/bin:"* ]]; then
+    export PATH="$PATH:$_dotfiles_go_path/bin"
   fi
-  unset _dotfiles_go_bin
 fi
+unset _dotfiles_go_path
 
 # wt NAME: start a change in its own git worktree, and go there. wt: pick a worktree to go to.
 # wt done: clean up once the change's pull request is merged. See git/wt.

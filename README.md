@@ -589,6 +589,9 @@ in `mise/search-tools.toml`, which the installer links into
 `~/.config/mise/conf.d/`. Settings for one machine go in
 `~/.config/mise/config.toml`. Go isn't included: Homebrew installs it on macOS,
 and `go` itself downloads the newer version a project's `go.mod` asks for.
+Opening zsh or bash doesn't trigger that download. Both shells add the `bin`
+directory of the first `GOPATH` entry to `PATH`. If you set `GOPATH`, they
+use it without starting Go. Otherwise they ask the installed Go for it.
 
 On Debian and Ubuntu, including WSL and dev containers, the installer uses apt
 to install `libatomic1` if it's missing or only partially installed. Node.js's

@@ -329,6 +329,37 @@ jobs:
           test -z "$(git -C work branch --list ci/feature)"
           test "$(git -C work rev-parse main)" = "$squash"
 
+      - name: Check Go's bin directory without fetching a toolchain at shell startup
+        run: |
+          home="$RUNNER_TEMP/go-startup"
+          mkdir -p "$home/bin"
+          cat > "$home/bin/go" <<'EOF'
+          #!/bin/sh
+          echo "$GOTOOLCHAIN $*" >> "$HOME/calls"
+          echo "$HOME/go"
+          EOF
+          chmod +x "$home/bin/go"
+          for shell in bash zsh; do
+            if [[ "$shell" == bash ]]; then
+              args=(--noprofile --norc)
+              rc=bash/dotfiles.bash
+            else
+              args=(-f)
+              rc=zsh/zshrc.symlink
+            fi
+            env -i HOME="$home" PATH="$home/bin:$home/.local/bin" DOTFILESPATH="$PWD" GOTOOLCHAIN=auto \
+              "$(command -v "$shell")" "${args[@]}" -ic '
+                before=$PATH
+                source "$1"
+                [[ "$PATH" == "$before:$HOME/go/bin" && "$GOTOOLCHAIN" == auto ]] || exit 1
+                export GOPATH="$HOME/custom path:$HOME/other"
+                source "$1"
+                source "$1"
+                [[ "$PATH" == "$before:$HOME/go/bin:$HOME/custom path/bin" ]]
+              ' check "$PWD/$rc" < /dev/null
+          done
+          test "$(cat "$home/calls")" = "$(printf 'local env GOPATH\nlocal env GOPATH\n')"
+
       - name: Check the daily update check in a terminal
         env:
           GITHUB_MAIN_URL: https://github.com/${{ github.repository }}

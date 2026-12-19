@@ -75,14 +75,14 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   export PATH="$PATH:$HOME/.local/bin"
 fi
 
-# Add Go's bin directory to PATH.
-if (( ${+commands[go]} )); then
-  goBinPath="$(go env GOPATH)/bin"
-  if [[ ":$PATH:" != *":$goBinPath:"* ]]; then
-    export PATH="$PATH:$goBinPath"
+# Only the first GOPATH entry gets binaries. Don't download the project's Go just to find it.
+if (( ${+commands[go]} )) && _dotfiles_go_path=${GOPATH:-$(GOTOOLCHAIN=local go env GOPATH)}; then
+  _dotfiles_go_path=${_dotfiles_go_path%%:*}
+  if [[ -n "$_dotfiles_go_path" && ":$PATH:" != *":$_dotfiles_go_path/bin:"* ]]; then
+    export PATH="$PATH:$_dotfiles_go_path/bin"
   fi
-  unset goBinPath
 fi
+unset _dotfiles_go_path
 
 # mise (mise/install.sh): in a project that pins a Node.js, Python or Ruby version, in mise.toml,
 # .tool-versions, .nvmrc, .python-version and the like, that version comes first on PATH, and
