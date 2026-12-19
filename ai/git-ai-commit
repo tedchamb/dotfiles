@@ -31,16 +31,26 @@ trap 'rm -rf "$tempDir"' EXIT
 # What Claude reads: recent subjects for the style, then the staged changes. Very large
 # diffs are cut, to keep the request quick.
 maxDiffBytes=150000
+patch="$tempDir/patch"
+# The extra byte distinguishes a complete patch at the limit from a truncated one.
+if ! git diff --cached --no-color --no-ext-diff | head -c "$((maxDiffBytes + 1))" > "$patch"; then
+  status=("${PIPESTATUS[@]}")
+  # Git can get SIGPIPE when head has read enough. Other failures are real.
+  if (( status[0] != 141 || status[1] != 0 || $(wc -c < "$patch") <= maxDiffBytes )); then
+    echo "git ai-commit: couldn't read the staged diff" >&2
+    exit 1
+  fi
+fi
 {
   echo "Recent commit subjects in this repository, newest first:"
   git log -n 15 --no-merges --format='- %s' 2> /dev/null || true
   echo
   echo "Staged files:"
-  git diff --cached --stat --no-color
+  git diff --cached --stat --stat-count=100 --no-color
   echo
   echo "Staged diff:"
-  git diff --cached --no-color --no-ext-diff | head -c "$maxDiffBytes" || true
-  if (( $(git diff --cached --no-color --no-ext-diff | wc -c) > maxDiffBytes )); then
+  head -c "$maxDiffBytes" "$patch"
+  if (( $(wc -c < "$patch") > maxDiffBytes )); then
     echo
     echo "[The diff is cut here; it's longer.]"
   fi

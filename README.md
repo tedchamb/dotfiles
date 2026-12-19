@@ -414,7 +414,8 @@ you haven't seen:
 - **`git ai-commit`:** drafts a commit message for the staged changes, in the
   style of the repo's recent commits, and opens your editor with it. Save to
   commit, or delete it all to cancel. It takes `git commit`'s options, such as
-  `-s`.
+  `-s`. For large changes, the draft uses a summary of up to 100 files and the
+  first 150,000 bytes of the staged patch. The commit includes all staged changes.
 
 Both use `claude -p` with no tools, so Claude can only answer, not run commands
 or read files. The commands use the quick Haiku model and commit messages use
