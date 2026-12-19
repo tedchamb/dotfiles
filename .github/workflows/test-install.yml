@@ -986,67 +986,200 @@ jobs:
           $sequence = ($notification | & $bash -c $notify | ConvertFrom-Json).terminalSequence
           if ($sequence -cne [string][char]7) { throw "Unexpected sequence for another terminal: $sequence" }
 
-      - name: Check that claude/install.ps1 installs jq with winget when it's missing
+      - name: Check that the installers install Git for Windows, PowerShell 7 and jq with winget
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
-          # Runs it as a profile might, with PowerShell 7 stopping on a native command's exit
-          # code; with -BrokenWinget, with a winget.exe that can't start first on PATH
-          function Invoke-Install($wingetExit, [switch]$BrokenWinget) {
-            $env:FAKE_WINGET_EXIT = $wingetExit
-            Remove-Item -Force -ErrorAction Ignore $env:FAKE_WINGET_LOG
-            $path = $env:Path
-            if ($BrokenWinget) { $env:Path = "$brokenFolder;$env:Path" }
-            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command '$PSNativeCommandUseErrorActionPreference = $true; & .\claude\install.ps1' 2>&1 | Out-String
-            $exit = $LASTEXITCODE
-            $env:Path = $path
-            $output | Out-Host
-            if ($exit) { throw "claude/install.ps1 failed: $exit" }
-            $output
+          # This edits the machine's PATH in the registry. A GitHub-hosted runner is thrown
+          # away after the job, but a self-hosted one would keep the edit if the job were
+          # cancelled in the middle.
+          Assert ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') 'a GitHub-hosted runner'
+          # The installers look for a program on PATH, and then in the user's and the machine's
+          # PATH in the registry, which new programs get. To hide a program, a run leaves the
+          # folders it's in out of all three, and then puts the registry back as it was, with
+          # its %VARIABLES% unexpanded.
+          $keys = @{ User = 'HKCU:\Environment'; Machine = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
+          $saved = @{}
+          $kinds = @{}
+          foreach ($scope in $keys.Keys) {
+            $key = Get-Item -LiteralPath $keys[$scope]
+            $saved[$scope] = $key.GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+            if ($null -ne $saved[$scope]) { $kinds[$scope] = $key.GetValueKind('Path') }
           }
-          $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'jq claude'
-          # A stand-in for winget, first on PATH, logs how it was run. Unless told to fail, it
-          # installs jq as winget does the first time: into a folder it adds to the user's PATH
-          # in the registry, which programs already running don't have on theirs. This step
-          # hides the runner's jq.
+          function Restore-RegistryPath {
+            foreach ($scope in $keys.Keys) {
+              if ($null -eq $saved[$scope]) { Remove-ItemProperty -LiteralPath $keys[$scope] -Name Path -ErrorAction Ignore }
+              else { Set-ItemProperty -LiteralPath $keys[$scope] -Name Path -Value $saved[$scope] -Type $kinds[$scope] }
+            }
+          }
+          function Remove-Folders([string]$Path, [string[]]$Folders) {
+            @($Path -split ';' | Where-Object { $_ -and $Folders -notcontains [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }) -join ';'
+          }
+          $hidden = @{}
+          foreach ($name in 'git.exe', 'pwsh.exe', 'jq.exe', 'winget.exe') {
+            $hidden[$name] = @(Get-Command $name -All -CommandType Application -ErrorAction Ignore | ForEach-Object { (Split-Path -Parent $_.Source).TrimEnd('\') } | Sort-Object -Unique)
+          }
+          foreach ($name in 'git.exe', 'pwsh.exe', 'jq.exe') { Assert ($hidden[$name].Count -gt 0) "$name on the runner" }
+          $ids = @{ 'git.exe' = 'Git.Git'; 'pwsh.exe' = 'Microsoft.PowerShell'; 'jq.exe' = 'jqlang.jq' }
+
+          # A stand-in for winget logs how it was run. Unless told to fail, it installs the
+          # package as winget does the first time: it adds the package's folder, from
+          # FAKE_WINGET_FOLDERS, to the user's PATH in the registry, which programs already
+          # running don't have on theirs.
           $fake = Join-Path $env:RUNNER_TEMP 'fake winget'
           $brokenFolder = Join-Path $env:RUNNER_TEMP 'broken winget'
-          $env:JQ_LINKS = Join-Path $env:RUNNER_TEMP 'winget links'
-          New-Item -ItemType Directory -Force $fake, $brokenFolder, $env:JQ_LINKS | Out-Null
-          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'if not "%FAKE_WINGET_EXIT%"=="0" exit /b %FAKE_WINGET_EXIT%', 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0add-links.ps1"', 'copy /y "%JQ_HIDDEN%" "%JQ_LINKS%\jq.exe" > nul'
-          Set-Content -LiteralPath "$fake\add-links.ps1" -Value '[Environment]::SetEnvironmentVariable(''Path'', [Environment]::GetEnvironmentVariable(''Path'', ''User'') + ";$env:JQ_LINKS", ''User'')'
-          Set-Content -LiteralPath "$brokenFolder\winget.exe" -Value 'not a program'
-          $env:Path = "$fake;$env:Path"
-          $env:FAKE_WINGET_LOG = "$fake\winget.log"
-          $jqs = @(Get-Command jq -All -CommandType Application | ForEach-Object { $_.Source } | Select-Object -Unique)
-          $env:JQ_HIDDEN = Join-Path $env:RUNNER_TEMP 'hidden jq.exe'
-          Copy-Item -LiteralPath $jqs[0] $env:JQ_HIDDEN
-
-          # with jq, it leaves winget alone
-          $null = Invoke-Install 0
-          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'no winget when jq is installed'
-          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-          try {
-            for ($i = 0; $i -lt $jqs.Count; $i++) { Move-Item -LiteralPath $jqs[$i] "$env:JQ_HIDDEN.$i" }
-            # when winget fails, it gives winget's exit code, as winget lists them, and goes on
-            $output = Invoke-Install -1978335212
-            Assert ((@(Get-Content -LiteralPath $env:FAKE_WINGET_LOG) -join '|') -ceq 'install --exact --id jqlang.jq --source winget') 'winget install jq'
-            Assert ($output -match "winget couldn't install jq \(exit code 0x8A150014\)") 'the warning when winget fails'
-            # when winget can't start, it says so and goes on
-            $output = Invoke-Install 0 -BrokenWinget
-            Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'the broken winget ran'
-            Assert ($output -match "winget couldn't install jq \(it couldn't start: ") "the warning when winget can't start"
-            # when winget installs jq, it finds it through the folder winget added to the
-            # user's PATH, and says to reopen the app Claude Code runs in, with no warning
-            $output = Invoke-Install 0
-            Assert (Test-Path -LiteralPath "$env:JQ_LINKS\jq.exe") 'jq installed'
-            Assert (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $env:JQ_LINKS) "winget's folder on the user's PATH"
-            Assert ($output -match 'Installed jq\. Close and reopen the app Claude Code runs in') 'the message when jq is installed'
-            Assert ($output -notmatch 'WARNING') 'no warning when jq is installed'
-          } finally {
-            [Environment]::SetEnvironmentVariable('Path', $userPath, 'User')
-            for ($i = 0; $i -lt $jqs.Count; $i++) {
-              if (Test-Path -LiteralPath "$env:JQ_HIDDEN.$i") { Move-Item -Force -LiteralPath "$env:JQ_HIDDEN.$i" $jqs[$i] }
+          New-Item -ItemType Directory -Force $fake, $brokenFolder | Out-Null
+          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0fake-winget.ps1"', 'exit /b %ERRORLEVEL%'
+          Set-Content -LiteralPath "$fake\fake-winget.ps1" -Value @'
+          # How winget was run, from the log's last line
+          $line = @(Get-Content -LiteralPath $env:FAKE_WINGET_LOG)[-1]
+          # A winget older than --no-upgrade rejects it, with APPINSTALLER_CLI_ERROR_INVALID_CL_ARGUMENTS
+          if ($env:FAKE_WINGET_OLD -and $line -match '--no-upgrade') { exit -1978335230 }
+          if ([int]$env:FAKE_WINGET_EXIT) { exit ([int]$env:FAKE_WINGET_EXIT) }
+          $id = if ($line -match '--id (\S+)') { $Matches[1] }
+          foreach ($entry in ($env:FAKE_WINGET_FOLDERS -split '\|')) {
+            $entryId, $folder = $entry -split '>', 2
+            if ($folder -and $entryId -eq $id) {
+              [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$folder", 'User')
             }
+          }
+          '@
+          Set-Content -LiteralPath "$brokenFolder\winget.exe" -Value 'not a program'
+          $env:FAKE_WINGET_LOG = "$fake\winget.log"
+          # Not $claudeConfig, which PowerShell would take for Invoke-Install's $ClaudeConfig
+          $defaultClaudeConfig = Join-Path $env:RUNNER_TEMP 'winget claude'
+          Remove-Item env:CLAUDE_CODE_GIT_BASH_PATH -ErrorAction Ignore
+          # Not from PATH, which may leave PowerShell 7 out
+          $matrixShell = (Get-Command ${{ matrix.shell }} -CommandType Application | Select-Object -First 1).Source
+          $windowsPowerShell = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
+          $basePath = $env:Path
+          $programFiles = $env:ProgramFiles
+          $programFilesX86 = ${env:ProgramFiles(x86)}
+          $programW6432 = $env:ProgramW6432
+
+          # Runs an installer as a profile might, with PowerShell 7 stopping on a native
+          # command's exit code, without the programs in $Hide, and with the stand-in for winget,
+          # a winget.exe that can't start, or no winget. With -NoFolder, the stand-in leaves the
+          # program off PATH, and with -OldWinget, it rejects --no-upgrade, as a winget older
+          # than that option does. Returns the installer's output on one line.
+          # PowerShell 7 puts its own folder first on PATH, so only Windows PowerShell 5.1, with
+          # -InWindowsPowerShell, can run an installer that doesn't find PowerShell 7.
+          function Invoke-Install([string]$Script, [string[]]$Hide, $WingetExit = 0, [string]$Winget = 'fake', [switch]$NoFolder, [switch]$OldWinget, [switch]$InWindowsPowerShell, [string]$ClaudeConfig) {
+            $folders = @(foreach ($name in $Hide) { $hidden[$name] })
+            if ($Winget -eq 'none') { $folders += $hidden['winget.exe'] }
+            $entries = @(foreach ($name in $Hide) { "$($ids[$name])>$(@($hidden[$name])[0])" })
+            $env:FAKE_WINGET_FOLDERS = if ($NoFolder) { '' } else { $entries -join '|' }
+            $env:FAKE_WINGET_EXIT = $WingetExit
+            $env:FAKE_WINGET_OLD = if ($OldWinget) { '1' } else { '' }
+            $env:CLAUDE_CONFIG_DIR = if ($ClaudeConfig) { $ClaudeConfig } else { $defaultClaudeConfig }
+            Remove-Item -Force -ErrorAction Ignore $env:FAKE_WINGET_LOG
+            try {
+              foreach ($scope in $keys.Keys) {
+                if ($null -ne $saved[$scope]) { Set-ItemProperty -LiteralPath $keys[$scope] -Name Path -Value (Remove-Folders $saved[$scope] $folders) -Type $kinds[$scope] }
+              }
+              $path = Remove-Folders $basePath $folders
+              $env:Path = switch ($Winget) { 'fake' { "$fake;$path" } 'broken' { "$brokenFolder;$fake;$path" } default { $path } }
+              # The installer, like Claude Code, also looks for Git Bash where Git for Windows
+              # installs it for everyone on the PC. A new 64-bit process sets ProgramFiles
+              # from ProgramW6432, so that one hides the folder too.
+              if ($Hide -contains 'git.exe') {
+                $env:ProgramW6432 = Join-Path $env:RUNNER_TEMP 'no programs'
+                $env:ProgramFiles = $env:ProgramW6432
+                ${env:ProgramFiles(x86)} = $env:ProgramW6432
+              }
+              $shell = if ($InWindowsPowerShell) { $windowsPowerShell } else { $matrixShell }
+              $output = & $shell -NoProfile -ExecutionPolicy Bypass -Command "`$PSNativeCommandUseErrorActionPreference = `$true; & '.\$Script'" 2>&1 | Out-String
+              $exit = $LASTEXITCODE
+            } finally {
+              $env:Path = $basePath
+              $env:ProgramFiles = $programFiles
+              ${env:ProgramFiles(x86)} = $programFilesX86
+              $env:ProgramW6432 = $programW6432
+              Restore-RegistryPath
+            }
+            $output | Out-Host
+            if ($exit) { throw "$Script failed: $exit" }
+            # Windows PowerShell 5.1 wraps long warnings
+            $output -replace '\s+', ' '
+          }
+          function Get-WingetLog { (@(Get-Content -LiteralPath $env:FAKE_WINGET_LOG -ErrorAction Ignore) -join '|') }
+          function Get-WingetInstall([string[]]$Id) { @(foreach ($one in $Id) { "install --exact --id $one --source winget --no-upgrade" }) -join '|' }
+
+          # with everything installed, it sets up the throwaway Claude profile, and leaves
+          # winget alone
+          $output = Invoke-Install claude\install.ps1
+          Assert ($output -match [regex]::Escape("through $defaultClaudeConfig\")) 'the throwaway Claude profile'
+          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'no winget from claude\install.ps1 when everything is installed'
+          $null = Invoke-Install pwsh\install.ps1
+          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'no winget from pwsh\install.ps1 when everything is installed'
+
+          # jq: when winget fails, it gives winget's exit code, as winget lists them, says what
+          # to do, and goes on
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -WingetExit -1978335212
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall jqlang.jq)) 'winget install jq'
+          Assert ($output -match "winget couldn't install jq \(exit code 0x8A150014\), so Claude Code's status line shows only 'Claude Code'.* If you declined winget's terms or an approval prompt, rerun install\.ps1 and accept them; otherwise fix what winget reported and rerun it\. Or install jq another way\.") 'the warning when winget fails'
+          # a winget older than --no-upgrade rejects it, so it installs jq, which winget can
+          # upgrade without asking anything, without it
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -OldWinget
+          Assert ((Get-WingetLog) -ceq ((Get-WingetInstall jqlang.jq) + '|install --exact --id jqlang.jq --source winget')) 'winget install jq again, without --no-upgrade'
+          Assert ($output -match 'Installed jq\.') 'jq installed with an old winget'
+          Assert ($output -notmatch 'WARNING') 'no warning when an old winget installs jq'
+          # when winget can't start, or there's no winget, it says so and goes on
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -Winget broken
+          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'the broken winget ran'
+          Assert ($output -match "winget couldn't install jq \(it couldn't start: .*\), .* Fix that and rerun install\.ps1\. Or install jq another way\.") "the warning when winget can't start"
+          Assert ($output -notmatch 'declined') "no advice about declining when winget can't start"
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -Winget none
+          Assert ($output -match "jq isn't installed, .* There's no winget to install it with") 'the warning without winget'
+          # when jq is installed but not on PATH, winget says so, or leaves it off PATH, and it
+          # says to add it
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -WingetExit -1978335135
+          Assert ($output -match "jq is already installed, but it isn't on PATH, so Claude Code's status line .* Add the folder it's in to your PATH, then rerun install\.ps1\.") 'the warning when jq is installed already'
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -NoFolder
+          Assert ($output -match "winget installed jq, but it isn't on PATH, .* Add the folder it's in to your PATH") 'the warning when winget leaves jq off PATH'
+          # when winget installs it, it finds it through the folder winget added to the user's
+          # PATH, and says to reopen the app Claude Code runs in, with no warning
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe
+          Assert ($output -match "Installing jq with winget, for Claude Code's status line and notifications") 'what it installs'
+          Assert ($output -match 'Installed jq\. Close and reopen the app Claude Code runs in') 'jq installed'
+          Assert ($output -notmatch 'WARNING') 'no warning when jq is installed'
+
+          # Git for Windows, whose Git Bash runs the status line and notifications
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe -WingetExit 1
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git)) 'winget install Git for Windows'
+          Assert ($output -match "winget couldn't install Git for Windows \(exit code 0x00000001\), so Claude Code's shared status line and notifications weren't added .* Or install Git for you alone, which needs no administrator's approval, with winget install --exact --id Git\.Git --source winget --scope user, then rerun install\.ps1\. Don't if you run Claude Code as administrator") 'the warning when Git for Windows fails'
+          Assert ($output -match [regex]::Escape("weren't added to $defaultClaudeConfig\settings.json")) 'the throwaway Claude profile without Git for Windows'
+          # a winget older than --no-upgrade gets a warning to update it, since an upgrade of
+          # Git for Windows may ask for an administrator's approval
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe -OldWinget
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git)) 'no winget install of Git for Windows without --no-upgrade'
+          Assert ($output -match "winget couldn't install Git for Windows \(exit code 0x8A150002, an option it doesn't know\), .* Update App Installer, which has winget, from the Microsoft Store, then rerun install\.ps1\.") 'the warning when winget is too old'
+          Assert ($output -notmatch 'declined') 'no advice about declining when winget is too old'
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe -WingetExit -1978335135
+          Assert ($output -match "Git for Windows is already installed, but it isn't on PATH, .* Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\\bash\.exe as an environment variable for your account, then reopen the terminal and rerun install\.ps1\. Git installed for you alone is in %LOCALAPPDATA%\\Programs\\Git, which any program you run can change") 'the warning when Git for Windows is installed already'
+          # on a new machine, with neither, it installs Git for Windows, adds the settings that
+          # need it, and then installs jq
+          $newMachine = Join-Path $env:RUNNER_TEMP 'new machine claude'
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe, jq.exe -ClaudeConfig $newMachine
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git, jqlang.jq)) 'winget install Git for Windows, then jq'
+          Assert ($output -match "Installing Git for Windows with winget, for Claude Code's status line and notifications, which run in Git Bash Installed Git for Windows\. Close and reopen the app Claude Code runs in, .* so it finds Git Bash\. .*Claude Code now uses the shared status line and notifications.* Installed jq\.") 'Git for Windows, then the settings, then jq'
+          Assert (Test-Path -LiteralPath (Join-Path $newMachine 'settings.json') -PathType Leaf) 'the settings written'
+          Assert ($output -notmatch 'WARNING') 'no warning on a new machine'
+
+          # PowerShell 7, as on a new machine, where Windows PowerShell 5.1 runs the installer
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -WingetExit 1 -InWindowsPowerShell
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Microsoft.PowerShell)) 'winget install PowerShell 7'
+          Assert ($output -match "winget couldn't install PowerShell 7 \(exit code 0x00000001\), so the shared PowerShell profile wasn't set up") 'the warning when PowerShell 7 fails'
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -WingetExit -1978335135 -InWindowsPowerShell
+          Assert ($output -match "PowerShell 7 is already installed, but it isn't on PATH, .* Turn on its pwsh\.exe alias in Settings, .* or add its folder, such as C:\\Program Files\\PowerShell\\7, to your PATH, then rerun install\.ps1\.") 'the warning when PowerShell 7 is installed already'
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -InWindowsPowerShell
+          Assert ($output -match 'Installed PowerShell 7\. Close and reopen your terminal, and use PowerShell 7, pwsh, from now on\.') 'PowerShell 7 installed'
+          Assert ($output -notmatch 'WARNING') 'no warning when PowerShell 7 is installed'
+
+          # the registry's PATHs are as they were
+          foreach ($scope in $keys.Keys) {
+            $key = Get-Item -LiteralPath $keys[$scope]
+            Assert ($key.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq $saved[$scope]) "the $scope PATH put back"
+            if ($null -ne $saved[$scope]) { Assert ($key.GetValueKind('Path') -eq $kinds[$scope]) "the $scope PATH's kind put back" }
           }
 
       - name: Check that the installer uses the selected Claude profile

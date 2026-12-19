@@ -85,17 +85,43 @@ To do the same by hand: clone this repo, run `./install.sh`, sign in with
 ### Windows
 
 On Windows itself, without WSL, `install.ps1` sets up Claude Code and PowerShell 7
-so far. Apart from jq, it doesn't install tools, and it doesn't set up git yet.
-In PowerShell 7, run:
+so far. It installs the tools those need with winget when they're missing: Git
+for Windows, PowerShell 7 and jq. winget may ask you to accept its terms, and
+Windows may ask for an administrator's approval. It doesn't set up git yet.
+
+On a new machine, which has neither git nor PowerShell 7:
+
+1. Install Git for Windows, to clone this repo with:
+
+   ```powershell
+   winget install --exact --id Git.Git --source winget
+   ```
+
+   With no winget, install App Installer, which has it, from the Microsoft
+   Store. Without an administrator's approval, add `--scope user` to install Git
+   for you alone, unless you'll run Claude Code as administrator.
+
+2. Close and reopen the terminal, so it finds git.
+3. Clone this repo, and run the installer in Windows PowerShell 5.1, which runs
+   scripts only when you allow it. The installer installs PowerShell 7 too.
+   Windows PowerShell 5.1 writes the same settings, but with wider JSON
+   formatting.
+
+   ```powershell
+   git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
+   powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1
+   ```
+
+4. Close and reopen the terminal, and use PowerShell 7 from now on: run `pwsh`,
+   or open the PowerShell profile in Windows Terminal, which you can make its
+   default in its settings.
+
+Where git and PowerShell 7 are installed, run this in PowerShell 7 instead:
 
 ```powershell
 git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
 & $HOME\.dotfiles\install.ps1
 ```
-
-Windows PowerShell 5.1, which a new machine has, doesn't run scripts unless you
-allow it: run `powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1`.
-It writes the same settings, but with wider JSON formatting.
 
 It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 
@@ -104,11 +130,10 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
   Windows.
 - **Settings:** the shared status line and notification hook go in
   `~/.claude/settings.json`. Claude Code runs them through Git Bash, which comes
-  with Git for Windows, so without it the installer skips them. Both read
-  Claude Code's JSON with jq, which the installer installs with winget when
-  it's missing. winget may ask you to accept its terms first. After it installs
-  jq, close and reopen the app Claude Code runs in, such as Windows Terminal or
-  VS Code, so it finds jq. Notifications work in Windows Terminal.
+  with Git for Windows, and both read Claude Code's JSON with jq. After the
+  installer installs either, close and reopen the app Claude Code runs in, such
+  as Windows Terminal or VS Code, so Claude Code finds it. Without Git Bash, the
+  installer skips them. Notifications work in Windows Terminal.
 - **Skills:** each skill is a directory junction in `~/.claude/skills` and
   `~/.copilot/skills`. Unlike symbolic links, junctions need no Developer Mode
   or admin rights.
@@ -127,8 +152,8 @@ in this repo. It pulls this repo, if it's on `main` with no uncommitted changes,
 lists what's new on `main`, and reruns `install.ps1`. It takes no options, and
 `dotfiles doctor` isn't on Windows yet. CI runs `install.ps1` twice on a Windows
 runner, in both PowerShell versions, checks the result, checks that it installs
-jq with a stand-in for winget, and runs `update.ps1` against a local copy of the
-repo.
+Git for Windows, PowerShell 7 and jq with a stand-in for winget, and runs
+`update.ps1` against a local copy of the repo.
 
 ### macOS admin steps
 
