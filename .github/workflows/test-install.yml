@@ -643,7 +643,10 @@ jobs:
           cat > "$RUNNER_TEMP/stand-in/claude" <<'EOF'
           #!/bin/bash
           case "$*" in
-            *"commit message"*) echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}' ;;
+            *"commit message"*)
+              cat > "$RUNNER_TEMP/draft-context"
+              echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}'
+              ;;
             *) echo '{"type":"result","is_error":false,"result":"```\nfind . -size +100M\n```"}' ;;
           esac
           EOF
@@ -658,6 +661,15 @@ jobs:
           PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
           test "$(git log -1 --format=%s)" = "Add a greeting"
           test "$(git log -1 --format=%b)" = "Say hello."
+          if grep -qF '[The diff is cut here;' "$RUNNER_TEMP/draft-context"; then exit 1; fi
+          # Enough files to close the pipe while Git is still writing.
+          for n in {1..120}; do printf '%04096d\n' "$n" > "file-$n"; done
+          git add .
+          git diff --cached --no-color --no-ext-diff > "$RUNNER_TEMP/full-patch"
+          PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
+          head -c 150000 "$RUNNER_TEMP/full-patch" > "$RUNNER_TEMP/expected"
+          printf "\n[The diff is cut here; it's longer.]\n" >> "$RUNNER_TEMP/expected"
+          sed '1,/^Staged diff:$/d' "$RUNNER_TEMP/draft-context" | cmp - "$RUNNER_TEMP/expected"
 
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its
