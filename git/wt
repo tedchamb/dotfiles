@@ -40,9 +40,12 @@ main() {
       ;;
   esac
   git rev-parse --is-inside-work-tree > /dev/null 2>&1 || fail "this isn't in a git repository"
-  # The main worktree is the first one git lists.
-  repo=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-  if [[ "$(git worktree list --porcelain | sed -n 2p)" == bare ]]; then
+  # All lookups happen before any worktree is added or removed.
+  local registry
+  registry=$(git worktree list --porcelain)
+  repo=${registry%%$'\n'*}
+  repo=${repo#worktree }
+  if [[ "$registry"$'\n' == *$'\nbare\n'* ]]; then
     fail "this repository is bare, so it has no main worktree to work from"
   fi
   if (( $# == 0 )); then
@@ -60,7 +63,8 @@ main() {
 
 # Each worktree as a line: its path, a tab, and its branch, or "(detached)".
 worktrees() {
-  git -C "$repo" worktree list --porcelain | awk '
+  # Command substitution stripped the final blank record separator.
+  printf '%s\n\n' "$registry" | awk '
     /^worktree / { path = substr($0, 10); branch = "(detached)"; bare = 0 }
     /^branch / { branch = substr($0, 8); sub(/^refs\/heads\//, "", branch) }
     /^bare$/ { bare = 1 }
@@ -69,7 +73,7 @@ worktrees() {
 
 # The worktree that has a branch checked out, if one does.
 worktreeOf() {
-  worktrees | awk -F '\t' -v branch="$1" '$2 == branch { print $1; exit }'
+  worktrees | awk -F '\t' -v branch="$1" '$2 == branch && !found { print $1; found = 1 }'
 }
 
 branchPrefix() {
@@ -116,14 +120,14 @@ start() {
   # A branch with the name, with or without the prefix, if there is one; a new one otherwise.
   branch="$prefix$name"
   for candidate in "$prefix$name" "$name"; do
-    if [[ -n "$(worktreeOf "$candidate")" ]] || hasBranch "$candidate" || hasRemoteBranch "$candidate"; then
+    existing=$(worktreeOf "$candidate")
+    if [[ -n "$existing" ]] || hasBranch "$candidate" || hasRemoteBranch "$candidate"; then
       branch=$candidate
       break
     fi
   done
   git check-ref-format --branch "$branch" > /dev/null 2>&1 || fail "$branch isn't a valid branch name"
 
-  existing=$(worktreeOf "$branch")
   if [[ -n "$existing" ]]; then
     say "==> $branch is in $existing"
     echo "$existing"
