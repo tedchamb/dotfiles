@@ -630,6 +630,9 @@ jobs:
           notification='{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "/x/dotfiles"}'
           test "$(echo "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: dotfiles;Claude needs your permission\a'
           test "$(echo "$notification" | TERM_PROGRAM=other claude/notify.sh | jq -r .terminalSequence)" = $'\a'
+          test -z "$(echo '{"notification_type":"auth_success"}' | claude/notify.sh)"
+          notification='{"cwd":"C:\\work\\demo","message":"a\u001fb\nc\u0007"}'
+          test "$(printf '%s\n' "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: demo;abc\a'
 
       - name: Check the AI shortcuts
         run: |

@@ -9,7 +9,6 @@
 # that only in an interactive terminal session, so the desktop app and IDEs, which notify
 # by themselves, get nothing extra. It works over SSH too.
 
-input=$(cat)
 if ! command -v jq > /dev/null 2>&1; then
   # Ring the bell.
   printf '{"terminalSequence":"\\u0007"}\n'
@@ -18,19 +17,20 @@ fi
 
 # Only the notifications that need you. Older versions send no notification_type. jq for
 # Windows ends its output with CRLF when Git Bash runs it.
-notificationType=$(jq -r '.notification_type // ""' <<< "$input" 2> /dev/null)
-case "${notificationType%$'\r'}" in
+# Remove control characters before joining so fields cannot break the terminal
+# sequence or introduce a field separator.
+IFS=$'\x1f' read -r notificationType folder body < <(jq -r '
+  [.notification_type // "", .cwd // "", .message // "Claude Code needs your attention"]
+  | map(tostring | gsub("[\u0000-\u001f]"; "")) | join("\u001f")' 2> /dev/null)
+body=${body%$'\r'}
+case "$notificationType" in
   "" | permission_prompt | idle_prompt | elicitation_dialog | elicitation_url_dialog | agent_needs_input | agent_completed) ;;
   *) exit 0 ;;
 esac
 
-# Control characters would end the escape sequence early, and Claude Code ignores a
-# sequence with anything it doesn't allow.
-folder=$(jq -r '.cwd // ""' <<< "$input" 2> /dev/null | tr -d '\000-\037')
 # Claude Code on Windows gives the folder with backslashes, such as C:\Users\me\dotfiles.
 if [[ "$folder" == [A-Za-z]:\\* ]]; then folder=${folder//\\//}; fi
 title="Claude Code${folder:+: ${folder##*/}}"
-body=$(jq -r '.message // "Claude Code needs your attention"' <<< "$input" 2> /dev/null | tr -d '\000-\037')
 
 # foot, Omarchy's terminal, sets no variable of its own, and Omarchy sets its TERM to
 # xterm-256color. On Linux, look for it among the processes this runs under instead.
@@ -45,7 +45,7 @@ inFoot() {
     fi
     read -r stat < "/proc/$pid/stat" || return 1
     stat=${stat##*) }  # the fields after the command name, which can have spaces
-    pid=$(cut -d ' ' -f 2 <<< "$stat")
+    read -r _ pid _ <<< "$stat" || return 1
   done
   return 1
 }
