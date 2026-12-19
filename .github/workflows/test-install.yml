@@ -112,9 +112,9 @@ jobs:
           POWERLEVEL9K_DISABLE_GITSTATUS: "true"
         run: |
           set -x
-          # `dotfiles doctor` runs the doctor in zsh and PowerShell
-          zsh -i -c 'dotfiles doctor' > /dev/null
-          pwsh -NoLogo -Command 'dotfiles doctor > $null; exit $LASTEXITCODE'
+          # The full doctor just ran. Check dispatch and argument forwarding here.
+          zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
+          pwsh -NoLogo -Command 'dotfiles doctor --help; exit $LASTEXITCODE' | grep -F 'Checks this machine'
           # `dotfiles update` runs update.sh, which explains itself when asked
           zsh -i -c 'dotfiles update --help' | grep 'pulls this repo'
           pwsh -NoLogo -Command 'dotfiles update --help' | grep 'pulls this repo'
@@ -817,7 +817,7 @@ jobs:
           ./doctor.sh | tee /tmp/doctor.out
           test "$(grep -c ' (expected in CI)$' /tmp/doctor.out)" = 3
           grep -Fx 'Everything looks good.' /tmp/doctor.out
-          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor' | grep -Fx 'Everything looks good.'
+          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
 
       - name: Check that Git runs the push guard
         run: |
@@ -845,9 +845,12 @@ jobs:
           # zsh is the login shell
           test "$(getent passwd "$USER" | cut -d: -f7)" = "$(command -v zsh)"
           # A new shell runs the Linux tools, not ones on Windows' PATH, such as Windows' npm
-          for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
-            zsh -i -c "command -v $tool" 2> /dev/null | tail -n 1 | grep -v '^/mnt/'
-          done
+          zsh -i -c '
+            for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
+              resolved=$(command -v "$tool") || { echo "Missing $tool" >&2; exit 1; }
+              echo "$tool: $resolved"
+              [[ -n "$resolved" && "$resolved" != /mnt/* ]] || exit 1
+            done'
 
   windows:
     # Windows itself, without WSL: install.ps1, in PowerShell 7, and in Windows PowerShell 5.1,
