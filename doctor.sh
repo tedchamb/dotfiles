@@ -453,15 +453,24 @@ fi
 # the file, and has installed its tools. mise runs in the no-repo folder, so that no project's
 # versions apply.
 checkMiseTools() {
-  local file=$1 link="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/$2" what=$3 tool installed='' missing=''
+  local file=$1 link="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/$2" what=$3 tool installed='' missing='' name versions
   shift 3
   if [[ ! "$link" -ef "$repo/mise/$file" ]]; then
     warn "mise doesn't use $what in mise/$file" "$reinstall"
     return
   fi
   for tool in "$@"; do
-    if (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
-      installed="$installed, $tool $(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)"
+    versions=
+    if [[ -n "$miseReport" ]]; then
+      while IFS=$'\t' read -r name versions; do
+        if [[ "$name" == "$tool" ]]; then break; fi
+        versions=
+      done <<< "$miseReport"
+    elif (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
+      versions=$(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)
+    fi
+    if [[ -n "$versions" ]]; then
+      installed="$installed, $tool $versions"
     else
       missing="$missing $tool"
     fi
@@ -477,6 +486,17 @@ checkMiseTools() {
 # (mise/tools.omarchy.toml)
 misePath=$([[ -n "$shellProbe" ]] && shellValue tool.mise)
 if [[ -n "$misePath" ]]; then
+  # Older mise versions and machines without jq can still use where/current.
+  miseReport=
+  if command -v jq > /dev/null 2>&1; then
+    if ! miseJson=$(cd "$tempDir/no-repo" && "$misePath" ls --current --json < /dev/null 2> /dev/null) ||
+      ! miseReport=$(jq -r 'to_entries[] | select(.value[0].installed == true)
+        | [.key, (.value | map(.version) | join(" "))] | @tsv' <<< "$miseJson"); then
+      echo "  Could not read the mise tool list; checking each tool separately." >&2
+      miseReport=
+    fi
+    unset miseJson
+  fi
   checkMiseTools search-tools.toml dotfiles-search-tools.toml "the search tools" ripgrep fd yq
   if [[ "${CODESPACES:-}" != true && "${REMOTE_CONTAINERS:-}" != true ]]; then
     if isOmarchy; then
