@@ -34,12 +34,14 @@ function Find-Program([string]$Name) {
 # clause that starts with "so"; $Done says what to do once it's installed; and $Test is true
 # once it's installed. $OnPath says what to do when it's installed but $Test doesn't find it,
 # and $Instead, a sentence that starts with "Or", another way to install it when winget fails.
+# -RetryOnOldWinget is for a package winget can upgrade without asking anything, such as jq:
+# a winget too old for --no-upgrade runs again without it.
 #
 # Call it as a statement of its own, not in an expression or a pipeline, so winget writes
 # straight to the terminal, where it may ask you to accept its terms. A winget that fails,
 # or can't start, gets a warning, and the setup goes on.
 function Install-WingetPackage([string]$Id, [string]$Name, [string]$For, [string]$Missing, [string]$Done, [scriptblock]$Test,
-    [string]$OnPath = 'Add the folder it''s in to your PATH, then rerun install.ps1.', [string]$Instead) {
+    [string]$OnPath = 'Add the folder it''s in to your PATH, then rerun install.ps1.', [string]$Instead, [switch]$RetryOnOldWinget) {
     # winget's exit code is checked here, even if a profile asks PowerShell 7 to stop on it,
     # and in Windows PowerShell 5.1 what it writes to stderr, when that's redirected, is only
     # shown. A winget that can't start still throws.
@@ -56,20 +58,26 @@ function Install-WingetPackage([string]$Id, [string]$Name, [string]$For, [string
         $Instead = "Or install $Name another way."
     }
     $failure = $null
+    $advice = $null
     $installedAlready = $false
     try {
         # Without --no-upgrade, winget would upgrade a copy that's installed but that $Test
         # doesn't find, which may ask for an administrator's approval on every rerun.
         & $winget.Source install --exact --id $Id --source winget --no-upgrade
         $code = '0x{0:X8}' -f $LASTEXITCODE
-        if ($code -eq '0x8A150061') {
-            # APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED
+        # APPINSTALLER_CLI_ERROR_INVALID_CL_ARGUMENTS, from a winget older than --no-upgrade
+        if ($code -eq '0x8A150002' -and $RetryOnOldWinget) {
+            & $winget.Source install --exact --id $Id --source winget
+            $code = '0x{0:X8}' -f $LASTEXITCODE
+        }
+        if ($code -eq '0x8A150061' -or $code -eq '0x8A15002B') {
+            # APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED, or without --no-upgrade,
+            # APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE
             $installedAlready = $true
         } elseif ($code -eq '0x8A150002') {
-            # APPINSTALLER_CLI_ERROR_INVALID_CL_ARGUMENTS, from a winget older than --no-upgrade
             $failure = "exit code $code, an option it doesn't know"
             $advice = 'Update App Installer, which has winget, from the Microsoft Store, then rerun install.ps1.'
-        } elseif ($LASTEXITCODE) {
+        } elseif ($code -ne '0x00000000') {
             $failure = "exit code $code"
             $advice = "If you declined winget's terms or an approval prompt, rerun install.ps1 and accept them; otherwise fix what winget reported and rerun it."
         }

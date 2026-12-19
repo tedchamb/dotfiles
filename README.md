@@ -96,6 +96,10 @@ On a new machine, which has neither git nor PowerShell 7:
    winget install --exact --id Git.Git --source winget
    ```
 
+   With no winget, install App Installer, which has it, from the Microsoft
+   Store. Without an administrator's approval, add `--scope user` to install Git
+   for you alone, unless you'll run Claude Code as administrator.
+
 2. Close and reopen the terminal, so it finds git.
 3. Clone this repo, and run the installer in Windows PowerShell 5.1, which runs
    scripts only when you allow it. The installer installs PowerShell 7 too.

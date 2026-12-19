@@ -138,8 +138,8 @@ if (-not $gitBash) {
     Install-WingetPackage -Id Git.Git -Name 'Git for Windows' -For 'for Claude Code''s status line and notifications, which run in Git Bash' `
         -Missing "so Claude Code's shared status line and notifications weren't added to $userSettings" `
         -Done "$reopen so it finds Git Bash." -Test { Find-GitBash } `
-        -OnPath 'Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\bash.exe, then reopen the terminal and rerun install.ps1. Git for you alone is in %LOCALAPPDATA%\Programs\Git.' `
-        -Instead 'Or, unless you run Claude Code as administrator, install Git for you alone, which needs no administrator''s approval: winget install --exact --id Git.Git --source winget --scope user'
+        -OnPath 'Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\bash.exe as an environment variable for your account, then reopen the terminal and rerun install.ps1. Git installed for you alone is in %LOCALAPPDATA%\Programs\Git, which any program you run can change, so don''t use it if you run Claude Code as administrator.' `
+        -Instead 'Or install Git for you alone, which needs no administrator''s approval, with winget install --exact --id Git.Git --source winget --scope user, then rerun install.ps1. Don''t if you run Claude Code as administrator: any program you run can change that copy.'
     $gitBash = Find-GitBash
 }
 if ($gitBash) {
@@ -207,6 +207,6 @@ if ($gitBash) {
     if (-not (Find-Program jq)) {
         Install-WingetPackage -Id jqlang.jq -Name jq -For 'for Claude Code''s status line and notifications' `
             -Missing "so Claude Code's status line shows only 'Claude Code', and notifications only ring the bell" `
-            -Done "$reopen so its status line and notifications find jq." -Test { Find-Program jq }
+            -Done "$reopen so its status line and notifications find jq." -Test { Find-Program jq } -RetryOnOldWinget
     }
 }
