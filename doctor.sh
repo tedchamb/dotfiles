@@ -60,8 +60,11 @@ if [[ -r "$envLocal" ]]; then
     problem "Couldn't read exports from env.local" "check $envLocal"
     exit 1
   }
-  envLocalValues=$(printf '%s\n' "$envLocalValues" | sort -t= -k1,1) || exit 1
-  envLocalNames=$(printf '%s\n' "$envLocalValues" | cut -d= -f1) || exit 1
+  if ! envLocalValues=$(printf '%s\n' "$envLocalValues" | sort -t '=' -k1,1) ||
+    ! envLocalNames=$(printf '%s\n' "$envLocalValues" | cut -d '=' -f1); then
+    problem "Couldn't list exports from env.local" "check the sort and cut commands"
+    exit 1
+  fi
 fi
 # Compare complete records as strings (including any extra equals signs), reporting names only.
 missingEnvNames() {
