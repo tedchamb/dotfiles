@@ -319,6 +319,10 @@ jobs:
           fi
           test "$(cd work && zsh -i -c 'wt feature > /dev/null && pwd -P' 2> /dev/null | tail -n 1)" = "$worktree"
           test "$(git -C "$worktree" symbolic-ref --short HEAD)" = ci/feature
+          # Revisiting an existing branch should need only one registry lookup.
+          trace="$RUNNER_TEMP/wt-trace"
+          test "$(cd work && GIT_TRACE2_EVENT="$trace" "$GITHUB_WORKSPACE/git/wt" feature)" = "$worktree"
+          test "$(jq -s '[.[] | select(.event == "start" and .argv[-3:] == ["worktree","list","--porcelain"])] | length' "$trace")" = 1
           # and the worktree isn't a change in the repo
           test -z "$(git -C work status --porcelain)"
           # It has copies of the ignored files that .worktreeinclude lists, and no others
