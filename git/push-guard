@@ -144,15 +144,24 @@ main() {
   repo=$(githubRepo "$configuredUrl") || repo=$(githubRepo "$url") || return 0
 
   # The commits being pushed that the remote doesn't have yet
-  local localSha remoteSha commit
-  while read -r _ localSha _ remoteSha; do
-    if [[ -z "$localSha" || "$localSha" =~ ^0+$ ]]; then continue; fi
-    commit=$(git rev-parse -q --verify "$localSha^{commit}") || continue
-    revs+=("$commit")
-    if [[ -n "$remoteSha" && ! "$remoteSha" =~ ^0+$ ]] && git cat-file -e "$remoteSha^{commit}" 2> /dev/null; then
-      excludes+=("$remoteSha")
+  # Peel tags in one batch. Git returns one row per query, including missing
+  # remote objects, so each non-deletion has a local/remote pair.
+  local objects localSha localType remoteSha remoteType
+  if ! objects=$(awk 'NF == 4 && $2 !~ /^0+$/ { print $2 "^{}"; print $4 "^{}" }' <<< "$refs" |
+    git cat-file --batch-check='%(objectname) %(objecttype)'); then
+    echo "push-guard: couldn't resolve the refs, so not pushing to $repo" >&2
+    return 1
+  fi
+  if [[ -z "$objects" ]]; then return 0; fi
+  while read -r localSha localType; do
+    if ! read -r remoteSha remoteType; then
+      echo "push-guard: incomplete ref information, so not pushing to $repo" >&2
+      return 1
     fi
-  done <<< "$refs"
+    if [[ "$localType" != commit ]]; then continue; fi
+    revs+=("$localSha")
+    if [[ "$remoteType" == commit ]]; then excludes+=("$remoteSha"); fi
+  done <<< "$objects"
   if [[ "${#revs[@]}" == 0 ]]; then return 0; fi
   if [[ -n "$configuredUrl" ]]; then excludes+=("--remotes=$remote"); fi
 
