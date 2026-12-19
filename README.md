@@ -548,7 +548,9 @@ and pick MesloLGS NF.
   ripgrep, but the commands it runs, and Copilot CLI, use what's on `PATH`.
   Rerunning the installer updates them.
 - `lib/github-release.sh` has the download code that the delta, fzf, zoxide,
-  mise, logfmtpp and gh installers share.
+  mise, logfmtpp and gh installers share. When updating these tools, the
+  installer checks up to three release tags at a time, then installs each
+  tool in order. It doesn't reuse the tags on the next run.
 - On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
   Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
   slows every new shell, and stops to ask about completion folders that other

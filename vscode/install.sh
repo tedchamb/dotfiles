@@ -7,6 +7,10 @@
 
 set -e
 
+installer=${BASH_SOURCE[0]}
+# shellcheck source=lib/github-release.sh
+source "$(dirname "$installer")/../lib/github-release.sh"
+
 codeCli=$(command -v code || true)
 if [[ -z "$codeCli" && -x "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" ]]; then
     # VS Code is installed but its shell command has not been added to PATH yet.
@@ -44,15 +48,13 @@ if [[ -n "${WSL_DISTRO_NAME:-}" && "$codeCli" == /mnt/* ]]; then
     fi
 fi
 
-# installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name>
+# installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name> <latest tag>
 installExtensionFromGitHubRelease() {
     local repo=$1
     local extensionId=$2
     local assetName=$3
 
-    # The latest-release page redirects to /releases/tag/<tag>; the tag is the version with a "v" prefix.
-    local latestTag
-    latestTag=$(curl -fsSI --retry 5 -o /dev/null -w '%{redirect_url}' "https://github.com/$repo/releases/latest" | sed 's#.*/tag/##')
+    local latestTag=$4
     if [[ -z "$latestTag" ]]; then
         echo "warning: couldn't find the latest release of $repo, so $extensionId wasn't installed or updated" >&2
         return 0
@@ -95,5 +97,10 @@ elif ! "$codeCli" --install-extension anthropic.claude-code; then
     echo "warning: couldn't install the Claude Code extension, anthropic.claude-code" >&2
 fi
 
-installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix
-installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix
+# Look up both tags together, but never run two extension installs at once.
+{
+    courierTag=$(latestGitHubRelease tedchamb/vscode-courier) || courierTag=
+    IFS= read -r pinpointTag <&3 || pinpointTag=
+} 3< <(latestGitHubRelease tedchamb/vscode-pinpoint)
+installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix "$pinpointTag"
+installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix "$courierTag"

@@ -529,10 +529,33 @@ jobs:
             rm ~/.config/ghostty/local.ghostty
           fi
 
+      - name: Check release queries are read-only and reused only for this install
+        run: |
+          export HOME="$RUNNER_TEMP/release-test"
+          mkdir -p "$HOME/bin" "$HOME/tags"
+          source lib/github-release.sh
+          curl() {
+            echo "$1" >> "$HOME/calls"
+            test "$1" = -fsSI || return 1
+            echo https://example.invalid/releases/tag/v1
+          }
+          cp /bin/echo "$HOME/bin/example-tool"
+          echo v1 > "$HOME/bin/version"
+          installExample() { installGitHubRelease sample/example example-tool sample.tar.gz "$HOME/bin"; }
+          DOTFILES_RELEASE_QUERY=1 installExample > "$HOME/tags/example-tool"
+          test ! -e "$HOME/.local/bin/example-tool"
+          DOTFILES_RELEASE_TAGS="$HOME/tags" installExample
+          test -L "$HOME/.local/bin/example-tool"
+          test "$(cat "$HOME/calls")" = -fsSI
+          installExample
+          test "$(grep -cxF -- -fsSI "$HOME/calls")" = 2
+
       - name: Check Windows VS Code extension paths and cleanup in WSL
         if: runner.os == 'Linux'
         run: |
           export HOME="$RUNNER_TEMP/wsl-test" WSL_DISTRO_NAME=Ubuntu
+          # A standalone installer must use its own checkout, not a previous install.
+          export DOTFILESPATH="$HOME/other-checkout"
           winTemp="$HOME/Windows Temp"
           mkdir -p "$winTemp"
           # Stand in for the Windows launcher without needing a mounted drive.

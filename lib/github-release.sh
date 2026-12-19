@@ -3,6 +3,15 @@
 # Sourced by the installers of tools that come from GitHub releases: delta, fzf, zoxide, mise,
 # logfmtpp and, on Linux, gh.
 
+# The latest-release page redirects to /releases/tag/<tag>. Unlike the GitHub API, it isn't
+# subject to the unauthenticated rate limit that everything on the same IP address shares.
+latestGitHubRelease() {
+  local redirect
+  redirect=$(curl -fsSI --retry 5 -o /dev/null -w '%{redirect_url}' "https://github.com/$1/releases/latest") || return 1
+  [[ "$redirect" == */tag/?* ]] || return 1
+  printf '%s\n' "${redirect##*/tag/}"
+}
+
 # installGitHubRelease <owner/repo> <tool> <asset> <bin folder>
 #
 # Installs <tool> from the latest release of <owner/repo> into <bin folder> and links it from
@@ -25,21 +34,26 @@ installGitHubRelease() {
 
   existingTool=$(command -v "$tool" || true)
   if [[ -n "$existingTool" && "$existingTool" != "$symlinkPath" && ! "$existingTool" -ef "$toolPath" ]]; then
+    if [[ "${DOTFILES_RELEASE_QUERY:-}" == 1 ]]; then return 0; fi
     echo "Using the $tool already on PATH: $existingTool"
     return 0
   fi
 
   if [[ -z "$assetPattern" ]]; then
+    if [[ "${DOTFILES_RELEASE_QUERY:-}" == 1 ]]; then return 0; fi
     echo "Skipping $tool: its releases have no build for $(uname -s) $(uname -m); install it yourself, for example with Homebrew"
     return 0
   fi
 
-  # The latest-release page redirects to /releases/tag/<tag>. Unlike the GitHub API, it isn't
-  # subject to the unauthenticated rate limit that everything on the same IP address shares.
-  latestTag=$(curl -fsSI --retry 5 -o /dev/null -w '%{redirect_url}' "https://github.com/$repo/releases/latest" | sed 's#.*/tag/##')
-  if [[ -z "$latestTag" ]]; then
+  if [[ -n "${DOTFILES_RELEASE_TAGS:-}" && -s "$DOTFILES_RELEASE_TAGS/$tool" ]]; then
+    latestTag=$(< "$DOTFILES_RELEASE_TAGS/$tool")
+  elif ! latestTag=$(latestGitHubRelease "$repo"); then
     echo "Could not find the latest release of $repo" >&2
     return 1
+  fi
+  if [[ "${DOTFILES_RELEASE_QUERY:-}" == 1 ]]; then
+    printf '%s\n' "$latestTag"
+    return 0
   fi
 
   if [[ -x "$toolPath" && "$(cat "$versionPath" 2>/dev/null)" == "$latestTag" ]]; then
