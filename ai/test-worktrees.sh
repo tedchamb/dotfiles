@@ -225,10 +225,15 @@ printf '%s\n' '*.local' >> "$first/.git/info/exclude"
 printf '%s\n' '*.local' other.txt >> "$first/.worktreeinclude"
 for n in 1 2 3 4 5 6; do echo "$n" > "$first/file $n.local"; done
 echo extra > "$first/"$'two\nlines.local'
+echo literal > "$first/:(glob)config.local"
+mkdir -p "$first/.claude/worktrees/other"
+echo excluded > "$first/.claude/worktrees/other/nested.local"
 echo unignored > "$first/other.txt"
 firstPath=$(cd "$first" && GIT_TRACE="$HOME/trace" bash "$repo/git/wt" feature 2> "$HOME/copy.log")
 test "$(grep -c 'built-in: git check-ignore' "$HOME/trace")" = 1
-grep -Fq 'and 3 more' "$HOME/copy.log"
+grep -Fq 'and 4 more' "$HOME/copy.log"
+test "$(cat "$firstPath/:(glob)config.local")" = literal
+test ! -e "$firstPath/.claude/worktrees"
 test "$(cat "$firstPath/file 6.local")" = 6
 test "$(cat "$firstPath/"$'two\nlines.local')" = extra
 test ! -e "$firstPath/other.txt"

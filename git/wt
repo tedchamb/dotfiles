@@ -170,6 +170,7 @@ copyIncluded() {
   local copiedCount=0 failedCount=0 keptCount=0
   [[ -f "$repo/.worktreeinclude" ]] || return 0
   while IFS= read -r -d '' entry; do
+    entry=${entry#./}
     dest="$to/${entry%/}"
     if [[ -e "$dest" || -L "$dest" ]]; then
       if (( ++keptCount <= 5 )); then kept+=("$entry"); fi
@@ -193,8 +194,13 @@ copyIncluded() {
 # What .worktreeinclude ($1) lists that git ignores, and so doesn't track, each followed by a NUL.
 # A folder git ignores all of is one entry. Other worktrees are left out.
 includedPaths() {
+  local path
+  # check-ignore treats a leading colon as pathspec magic, even on stdin.
   git -C "$repo" ls-files -z --others --ignored --directory --exclude-from="$1" |
-    includeCandidates | git -C "$repo" check-ignore -z --stdin
+    includeCandidates |
+    while IFS= read -r -d '' path; do printf './%s\0' "$path"; done |
+    { git -C "$repo" check-ignore -z --stdin || [[ $? == 1 ]]; } ||
+    say "warning: couldn't check all paths from $1"
 }
 
 # Only directories need an individual check to decide whether to descend.
@@ -212,9 +218,9 @@ includeCandidates() {
     elif [[ "$entry" == */ && .claude/worktrees/ == "$entry"* ]]; then
       # The folder the worktrees are in: what git ignores in it, except them
       git -C "$repo" ls-files -z --others --ignored --exclude-standard -- "$entry" | withoutWorktrees
-    elif [[ "$entry" == */ ]] && ! git -C "$repo" check-ignore -q -- "$entry"; then
+    elif [[ "$entry" == */ ]] && ! git -C "$repo" check-ignore -q -- "./$entry"; then
       # A folder .worktreeinclude lists, which git ignores only some of: those parts
-      git -C "$repo" ls-files -z --others --ignored --directory --exclude-standard -- "$entry"
+      git --literal-pathspecs -C "$repo" ls-files -z --others --ignored --directory --exclude-standard -- "$entry"
     else
       printf '%s\0' "$entry"
     fi
