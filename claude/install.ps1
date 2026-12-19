@@ -59,18 +59,26 @@ if ($null -eq $currentInstructions) {
 
 # Claude Code runs the status line and hooks through Git Bash when Git for Windows is
 # installed, and through PowerShell otherwise, which can't run the shared bash scripts. Find
-# Git Bash as Claude Code does: CLAUDE_CODE_GIT_BASH_PATH, or else next to git.exe.
+# Git Bash as Claude Code does: CLAUDE_CODE_GIT_BASH_PATH, or else next to git.exe, or else
+# in the folder Git for Windows installs to for everyone on this PC, where it is when it's set
+# to leave git off PATH.
 function Find-GitBash {
     if ($env:CLAUDE_CODE_GIT_BASH_PATH -and (Test-Path -LiteralPath $env:CLAUDE_CODE_GIT_BASH_PATH -PathType Leaf)) {
         return $env:CLAUDE_CODE_GIT_BASH_PATH
     }
+    $candidates = @()
     $git = Find-Program git.exe
-    if (-not $git) {
-        return $null
+    if ($git) {
+        # git.exe is in Git's cmd or bin folder, or in mingw64\bin; bash.exe is in its bin folder.
+        $gitFolder = Split-Path -Parent $git.Source
+        $candidates += (Join-Path $gitFolder 'bash.exe'), (Join-Path $gitFolder '..\bin\bash.exe'), (Join-Path $gitFolder '..\..\bin\bash.exe')
     }
-    # git.exe is in Git's cmd or bin folder, or in mingw64\bin; bash.exe is in its bin folder.
-    $gitFolder = Split-Path -Parent $git.Source
-    foreach ($candidate in (Join-Path $gitFolder 'bash.exe'), (Join-Path $gitFolder '..\bin\bash.exe'), (Join-Path $gitFolder '..\..\bin\bash.exe')) {
+    foreach ($programFiles in $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+        if ($programFiles) {
+            $candidates += Join-Path $programFiles 'Git\bin\bash.exe'
+        }
+    }
+    foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             return (Resolve-Path -LiteralPath $candidate).Path
         }
@@ -125,9 +133,11 @@ $reopen = 'Close and reopen the app Claude Code runs in, such as Windows Termina
 # For everyone, Windows asks for an administrator's approval.
 $gitBash = Find-GitBash
 if (-not $gitBash) {
-    Install-WingetPackage -Id Git.Git -Name 'Git for Windows' -For 'whose Git Bash runs Claude Code''s status line and notifications' `
+    Install-WingetPackage -Id Git.Git -Name 'Git for Windows' -For 'for Claude Code''s status line and notifications, which run in Git Bash' `
         -Missing "so Claude Code's shared status line and notifications weren't added to $userSettings" `
-        -Done "$reopen so it finds Git Bash." -Test { Find-GitBash }
+        -Done "$reopen so it finds Git Bash." -Test { Find-GitBash } `
+        -OnPath 'Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\bash.exe, then rerun install.ps1.' `
+        -Instead 'Otherwise, fix what winget reported and rerun install.ps1. To install Git for you alone, without an administrator''s approval, run winget install --exact --id Git.Git --source winget --scope user, then rerun install.ps1.'
     $gitBash = Find-GitBash
 }
 if ($gitBash) {

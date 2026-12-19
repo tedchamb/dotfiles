@@ -18,7 +18,7 @@ $pwsh = Find-Program pwsh.exe
 if (-not $pwsh) {
     Install-WingetPackage -Id Microsoft.PowerShell -Name 'PowerShell 7' -For 'for the shared PowerShell profile' `
         -Missing "so the shared PowerShell profile wasn't set up" `
-        -Done 'Start it with pwsh.' -Test { Find-Program pwsh.exe }
+        -Done 'Close and reopen your terminal, and use PowerShell 7, pwsh, from now on.' -Test { Find-Program pwsh.exe }
     $pwsh = Find-Program pwsh.exe
     if (-not $pwsh) {
         return

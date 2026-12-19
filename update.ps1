@@ -48,7 +48,7 @@ function Get-GitOutput([string[]]$Arguments) {
 $repo = (Resolve-Path -LiteralPath $PSScriptRoot).Path
 
 if (-not (Get-Command git.exe -CommandType Application -ErrorAction Ignore)) {
-    Write-Error "git isn't installed, so $repo can't be pulled. Install Git for Windows (winget install Git.Git), then run this again."
+    Write-Error "git isn't installed, so $repo can't be pulled. Install Git for Windows (winget install --exact --id Git.Git --source winget), then run this again."
 }
 
 $branch = git -C $repo symbolic-ref -q --short HEAD

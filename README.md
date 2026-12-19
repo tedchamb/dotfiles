@@ -87,19 +87,33 @@ On Windows itself, without WSL, `install.ps1` sets up Claude Code and PowerShell
 so far. It installs the tools those need with winget when they're missing: Git
 for Windows, PowerShell 7 and jq. winget may ask you to accept its terms, and
 Windows may ask for an administrator's approval. It doesn't set up git yet.
-In PowerShell 7, run:
+
+On a new machine, which has neither git nor PowerShell 7:
+
+1. Install Git for Windows, to clone this repo with:
+
+   ```powershell
+   winget install --exact --id Git.Git --source winget
+   ```
+
+2. Close and reopen the terminal, so it finds git.
+3. Clone this repo, and run the installer in Windows PowerShell 5.1, which runs
+   scripts only when you allow it. The installer installs PowerShell 7 too.
+
+   ```powershell
+   git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
+   powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1
+   ```
+
+4. Close and reopen the terminal, and use PowerShell 7, `pwsh`, from now on.
+
+Windows PowerShell 5.1 writes the same settings, but with wider JSON formatting.
+Where PowerShell 7 is installed, run this in it instead:
 
 ```powershell
 git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
 & $HOME\.dotfiles\install.ps1
 ```
-
-A new machine has no git to clone with: run `winget install --exact --id Git.Git`
-first, then open a new terminal. It has Windows PowerShell 5.1, which doesn't
-run scripts unless you allow it: run
-`powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1`, which
-installs PowerShell 7 too. It writes the same settings, but with wider JSON
-formatting.
 
 It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 
