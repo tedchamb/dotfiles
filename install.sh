@@ -97,20 +97,41 @@ else
   echo "PowerShell (pwsh) not found; skipping PowerShell profile installation"
 fi
 
-"$DOTFILESPATH/logfmtpp/install.sh"
+# On updates, overlap only the tag lookups for existing managed tools. Run
+# downloads, package managers and configuration changes in the usual order.
+checkReleaseTags() {
+  local tool pid failed=0 pids=()
+  for tool in "$@"; do
+    if [[ -x "$DOTFILESPATH/$tool/bin/$tool" ]]; then
+      DOTFILES_RELEASE_TAGS='' DOTFILES_RELEASE_QUERY=1 "$DOTFILESPATH/$tool/install.sh" > "$releaseTags/$tool" &
+      pids+=("$!")
+    fi
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  return "$failed"
+}
 
-"$DOTFILESPATH/delta/install.sh"
+releaseTags=$(mktemp -d)
+trap 'rm -rf "$releaseTags"' EXIT
+checkReleaseTags logfmtpp delta fzf
+checkReleaseTags zoxide mise gh
 
-"$DOTFILESPATH/fzf/install.sh"
+DOTFILES_RELEASE_TAGS=$releaseTags "$DOTFILESPATH/logfmtpp/install.sh"
 
-"$DOTFILESPATH/zoxide/install.sh"
+DOTFILES_RELEASE_TAGS=$releaseTags "$DOTFILESPATH/delta/install.sh"
 
-"$DOTFILESPATH/mise/install.sh"
+DOTFILES_RELEASE_TAGS=$releaseTags "$DOTFILESPATH/fzf/install.sh"
+
+DOTFILES_RELEASE_TAGS=$releaseTags "$DOTFILESPATH/zoxide/install.sh"
+
+DOTFILES_RELEASE_TAGS=$releaseTags "$DOTFILESPATH/mise/install.sh"
 
 "$DOTFILESPATH/ghostty/install.sh"
 
 # Before ai/install.sh and mcp/install.sh: Copilot CLI and GitHub's MCP server use gh's sign-in.
-"$DOTFILESPATH/gh/install.sh"
+DOTFILES_RELEASE_TAGS=$releaseTags "$DOTFILESPATH/gh/install.sh"
 
 "$DOTFILESPATH/ai/install.sh"
 

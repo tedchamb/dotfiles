@@ -23,6 +23,7 @@ case "$(uname -s)/$(uname -m)" in
 esac
 
 installGitHubRelease jdx/mise mise "$asset" "$scriptDir/bin"
+if [[ "${DOTFILES_RELEASE_QUERY:-}" == 1 ]]; then exit 0; fi
 
 # Files in conf.d, rather than config.toml itself, so that `mise use --global` and
 # `mise settings set` still write to this machine's own ~/.config/mise/config.toml.
