@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# Only revisions of the same pull request supersede one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   shellcheck:
     runs-on: ubuntu-latest
@@ -107,9 +112,9 @@ jobs:
           POWERLEVEL9K_DISABLE_GITSTATUS: "true"
         run: |
           set -x
-          # `dotfiles doctor` runs the doctor in zsh and PowerShell
-          zsh -i -c 'dotfiles doctor' > /dev/null
-          pwsh -NoLogo -Command 'dotfiles doctor > $null; exit $LASTEXITCODE'
+          # The full doctor just ran. Check dispatch and argument forwarding here.
+          zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
+          pwsh -NoLogo -Command 'dotfiles doctor --help; exit $LASTEXITCODE' | grep -F 'Checks this machine'
           # `dotfiles update` runs update.sh, which explains itself when asked
           zsh -i -c 'dotfiles update --help' | grep 'pulls this repo'
           pwsh -NoLogo -Command 'dotfiles update --help' | grep 'pulls this repo'
@@ -314,6 +319,10 @@ jobs:
           fi
           test "$(cd work && zsh -i -c 'wt feature > /dev/null && pwd -P' 2> /dev/null | tail -n 1)" = "$worktree"
           test "$(git -C "$worktree" symbolic-ref --short HEAD)" = ci/feature
+          # Revisiting an existing branch should need only one registry lookup.
+          trace="$RUNNER_TEMP/wt-trace"
+          test "$(cd work && GIT_TRACE2_EVENT="$trace" "$GITHUB_WORKSPACE/git/wt" feature)" = "$worktree"
+          test "$(jq -s '[.[] | select(.event == "start" and .argv[-3:] == ["worktree","list","--porcelain"])] | length' "$trace")" = 1
           # and the worktree isn't a change in the repo
           test -z "$(git -C work status --porcelain)"
           # It has copies of the ignored files that .worktreeinclude lists, and no others
@@ -349,7 +358,9 @@ jobs:
         run: |
           home="$RUNNER_TEMP/agent-shell"
           plugin="$home/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
-          mkdir -p "$plugin"
+          mkdir -p "$plugin" "$home/bin"
+          printf '#!/bin/sh\n: > "$HOME/zoxide-called"\n' > "$home/bin/zoxide"
+          chmod +x "$home/bin/zoxide"
           touch "$home/.oh-my-zsh/oh-my-zsh.sh" "$home/.p10k.zsh" "$home/.iterm2_shell_integration.zsh" \
             "$plugin/zsh-syntax-highlighting.zsh"
           env -i HOME="$home" PATH="$home/bin" DOTFILESPATH="$PWD" "$(command -v zsh)" -f -o sourcetrace -c '
@@ -357,6 +368,7 @@ jobs:
             (( ${+functions[wt]} && ${+functions[dotfiles]} && ${path[(Ie)$HOME/.local/bin]} ))
           ' 2> "$home/trace"
           grep -q zshrc.symlink "$home/trace"
+          test ! -e "$home/zoxide-called"
           if grep -E 'oh-my-zsh|p10k|iterm2' "$home/trace"; then exit 1; fi
 
       - name: Check Go's bin directory without fetching a toolchain at shell startup
@@ -527,7 +539,11 @@ jobs:
           hash -p /mnt/c/code code
           function /mnt/c/code {
             case "$1" in
-              --list-extensions) echo anthropic.claude-code ;;
+              --list-extensions)
+                echo "$2" >> "$HOME/listed"
+                printf 'Anthropic.claude-code@2\r\n'
+                if [[ "${current:-}" == yes ]]; then printf 'tedchamb.pinpoint@1\r\ntedchamb.courier@1\r\n'; fi
+                ;;
               --install-extension) echo "$2" >> "$HOME/installed" ;;
             esac
           }
@@ -551,6 +567,11 @@ jobs:
           # A Windows temp folder can exist but not be writable.
           (mktemp() { return 1; }; source vscode/install.sh) 2> "$HOME/temp.err"
           grep -q '^warning: .*tedchamb.courier' "$HOME/temp.err"
+          rm "$HOME/listed" "$HOME/installed"
+          (current=yes; source vscode/install.sh) 2> "$HOME/current.err"
+          test "$(cat "$HOME/listed")" = --show-versions
+          test ! -e "$HOME/installed"
+          test ! -s "$HOME/current.err"
 
       - name: Check Claude Code's instructions
         run: |
@@ -630,6 +651,9 @@ jobs:
           notification='{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "/x/dotfiles"}'
           test "$(echo "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: dotfiles;Claude needs your permission\a'
           test "$(echo "$notification" | TERM_PROGRAM=other claude/notify.sh | jq -r .terminalSequence)" = $'\a'
+          test -z "$(echo '{"notification_type":"auth_success"}' | claude/notify.sh)"
+          notification='{"cwd":"C:\\work\\demo","message":"a\u001fb\nc\u0007"}'
+          test "$(printf '%s\n' "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: demo;abc\a'
 
       - name: Check the AI shortcuts
         run: |
@@ -643,7 +667,10 @@ jobs:
           cat > "$RUNNER_TEMP/stand-in/claude" <<'EOF'
           #!/bin/bash
           case "$*" in
-            *"commit message"*) echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}' ;;
+            *"commit message"*)
+              cat > "$RUNNER_TEMP/draft-context"
+              echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}'
+              ;;
             *) echo '{"type":"result","is_error":false,"result":"```\nfind . -size +100M\n```"}' ;;
           esac
           EOF
@@ -658,6 +685,15 @@ jobs:
           PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
           test "$(git log -1 --format=%s)" = "Add a greeting"
           test "$(git log -1 --format=%b)" = "Say hello."
+          if grep -qF '[The diff is cut here;' "$RUNNER_TEMP/draft-context"; then exit 1; fi
+          # Enough files to close the pipe while Git is still writing.
+          for n in {1..120}; do printf '%04096d\n' "$n" > "file-$n"; done
+          git add .
+          git diff --cached --no-color --no-ext-diff > "$RUNNER_TEMP/full-patch"
+          PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
+          head -c 150000 "$RUNNER_TEMP/full-patch" > "$RUNNER_TEMP/expected"
+          printf "\n[The diff is cut here; it's longer.]\n" >> "$RUNNER_TEMP/expected"
+          sed '1,/^Staged diff:$/d' "$RUNNER_TEMP/draft-context" | cmp - "$RUNNER_TEMP/expected"
 
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its
@@ -784,14 +820,17 @@ jobs:
           ./doctor.sh | tee /tmp/doctor.out
           test "$(grep -c ' (expected in CI)$' /tmp/doctor.out)" = 3
           grep -Fx 'Everything looks good.' /tmp/doctor.out
-          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor' | grep -Fx 'Everything looks good.'
+          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
 
       - name: Check that Git runs the push guard
         run: |
           git init -q -b main ~/guard-check
           cd ~/guard-check
           test "$(git config credential.helper)" = cache
-          git commit -q --allow-empty -m ci-private-value.example
+          # Two message lines count as one location, plus 21 matching file lines.
+          for n in {1..21}; do echo ci-private-value.example; done > report.txt
+          git add report.txt
+          git commit -q -m ci-private-value.example -m ci-private-value.example
           # Only the annotated tag introduces a commit. Neither the deletion nor
           # the non-commit tag should exclude it. Nothing is actually pushed.
           git tag -a check-tag -m check
@@ -805,6 +844,8 @@ jobs:
           fi
           cat guard.err
           grep -F 'its message: the value on line 1 of the list' guard.err
+          test "$(grep -c 'the value on line 1 of the list' guard.err)" = 20
+          grep -Fx '  and 2 more' guard.err
 
       - name: Check the setup in WSL
         run: |
@@ -817,9 +858,12 @@ jobs:
           # zsh is the login shell
           test "$(getent passwd "$USER" | cut -d: -f7)" = "$(command -v zsh)"
           # A new shell runs the Linux tools, not ones on Windows' PATH, such as Windows' npm
-          for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
-            zsh -i -c "command -v $tool" 2> /dev/null | tail -n 1 | grep -v '^/mnt/'
-          done
+          zsh -i -c '
+            for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
+              resolved=$(command -v "$tool") || { echo "Missing $tool" >&2; exit 1; }
+              echo "$tool: $resolved"
+              [[ -n "$resolved" && "$resolved" != /mnt/* ]] || exit 1
+            done'
 
   windows:
     # Windows itself, without WSL: install.ps1, in PowerShell 7, and in Windows PowerShell 5.1,
