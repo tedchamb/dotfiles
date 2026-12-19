@@ -742,10 +742,11 @@ Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 follow in every project: how to handle pull requests, how to test, and what to
 keep out of public repos.
 
-Every PR, even one that changes only documentation, needs an independent
-security agent's review of its current head before merge. The reviewed commit
-and verdict go on the PR. This is an instruction for the agents, not a GitHub
-branch protection rule.
+Every PR, even one that changes only documentation, needs two independent
+expert agents to review its current head before merge: one for security and
+one for performance. Post the reviewed commit SHA and both verdicts on the PR.
+If the head changes, repeat both reviews and post the new SHA and verdicts.
+This is an instruction for the agents, not a GitHub branch protection rule.
 
 Claude Code reads `~/.claude/CLAUDE.md` in every project. The installer keeps
 that a regular file on each machine, and adds this line at its top:
