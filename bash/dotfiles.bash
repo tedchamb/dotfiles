@@ -33,10 +33,11 @@ dotfiles() {
 
 alias ev='env | sort'
 
-# Add Go's bin directory to PATH.
+# Only the first GOPATH entry gets binaries. Don't download the project's Go just to find it.
 if command -v go &> /dev/null; then
-  _dotfiles_go_bin="$(go env GOPATH)/bin"
-  if [[ ":$PATH:" != *":$_dotfiles_go_bin:"* ]]; then
+  if _dotfiles_go_bin=${GOPATH:-$(GOTOOLCHAIN=local go env GOPATH)} &&
+    [[ -n "${_dotfiles_go_bin%%:*}" && ":$PATH:" != *":${_dotfiles_go_bin%%:*}/bin:"* ]]; then
+    _dotfiles_go_bin="${_dotfiles_go_bin%%:*}/bin"
     export PATH="$PATH:$_dotfiles_go_bin"
   fi
   unset _dotfiles_go_bin

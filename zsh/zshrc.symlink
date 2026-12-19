@@ -75,10 +75,11 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   export PATH="$PATH:$HOME/.local/bin"
 fi
 
-# Add Go's bin directory to PATH.
+# Only the first GOPATH entry gets binaries. Don't download the project's Go just to find it.
 if (( ${+commands[go]} )); then
-  goBinPath="$(go env GOPATH)/bin"
-  if [[ ":$PATH:" != *":$goBinPath:"* ]]; then
+  if goBinPath=${GOPATH:-$(GOTOOLCHAIN=local go env GOPATH)} &&
+    [[ -n "${goBinPath%%:*}" && ":$PATH:" != *":${goBinPath%%:*}/bin:"* ]]; then
+    goBinPath="${goBinPath%%:*}/bin"
     export PATH="$PATH:$goBinPath"
   fi
   unset goBinPath
