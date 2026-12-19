@@ -105,9 +105,9 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
   `~/.claude/settings.json`. Claude Code runs them through Git Bash, which comes
   with Git for Windows, so without it the installer skips them. Both read
   Claude Code's JSON with jq, which the installer installs with winget when
-  it's missing. winget may ask you to accept its terms first. Afterwards, start
-  Claude Code again from a new terminal, or restart the app it runs in, so it
-  finds jq. Notifications work in Windows Terminal.
+  it's missing. winget may ask you to accept its terms first. After it installs
+  jq, close and reopen the app Claude Code runs in, such as Windows Terminal or
+  VS Code, so it finds jq. Notifications work in Windows Terminal.
 - **Skills:** each skill is a directory junction in `~/.claude/skills` and
   `~/.copilot/skills`. Unlike symbolic links, junctions need no Developer Mode
   or admin rights.

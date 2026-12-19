@@ -206,25 +206,28 @@ if (-not $gitBash) {
     # it's missing, as install.sh does with apt or pacman.
     if (-not (Find-Jq)) {
         $withoutJq = "so Claude Code's status line shows only 'Claude Code', and notifications only ring the bell"
-        if (-not (Get-Command winget -CommandType Application -ErrorAction Ignore)) {
-            Write-Warning "jq isn't installed, and there's no winget to install it with, $withoutJq. Install App Installer, which has winget, from the Microsoft Store and rerun install.ps1, or install jq another way."
+        # The winget program, not an alias or function of that name in this session
+        $winget = Get-Command winget -CommandType Application -ErrorAction Ignore | Select-Object -First 1
+        if (-not $winget) {
+            Write-Warning "jq isn't installed, $withoutJq. There's no winget to install it with: install App Installer, which has winget, from the Microsoft Store and rerun install.ps1, or install jq another way."
         } else {
             Write-Output "Installing jq with winget, for Claude Code's status line and notifications"
             # A winget that fails, or can't start, gets a warning, and the setup goes on.
             try {
-                & winget install --exact --id jqlang.jq --source winget
+                & $winget.Source install --exact --id jqlang.jq --source winget
                 $wingetFailure = if ($LASTEXITCODE) { 'exit code 0x{0:X8}' -f $LASTEXITCODE }
             } catch {
                 $wingetFailure = "it couldn't start: $($_.Exception.GetBaseException().Message.TrimEnd('.'))"
             }
             if (Find-Jq) {
-                # Programs started before now, such as a terminal, have the PATH without jq,
-                # and so do the programs they start.
-                Write-Output 'Installed jq. Start Claude Code again from a new terminal, or restart the app it runs in, so its status line and notifications find jq.'
+                # Programs started before now have the PATH without jq, and so do the
+                # programs they start, such as a new tab in a terminal that's already open.
+                Write-Output 'Installed jq. Close and reopen the app Claude Code runs in, such as Windows Terminal, VS Code or the Claude app, so its status line and notifications find jq.'
             } elseif ($wingetFailure) {
-                Write-Warning "winget couldn't install jq ($wingetFailure), $withoutJq. Fix what winget reported, then rerun install.ps1."
+                Write-Warning "winget couldn't install jq ($wingetFailure), $withoutJq. Fix that and rerun install.ps1, or install jq another way."
             } else {
-                Write-Warning "winget installed jq, but it isn't on PATH, $withoutJq. Open a new terminal, then rerun install.ps1."
+                # Find-Jq has already looked in the PATH new programs get.
+                Write-Warning "winget installed jq, but it isn't on PATH, $withoutJq. Add the folder winget put jq.exe in to your PATH, then rerun install.ps1."
             }
         }
     }

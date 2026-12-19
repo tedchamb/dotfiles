@@ -847,23 +847,32 @@ jobs:
       - name: Check that claude/install.ps1 installs jq with winget when it's missing
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
-          # Runs it as a profile might, with PowerShell 7 stopping on a native command's exit code
-          function Invoke-Install($wingetExit) {
+          # Runs it as a profile might, with PowerShell 7 stopping on a native command's exit
+          # code; with -BrokenWinget, with a winget.exe that can't start first on PATH
+          function Invoke-Install($wingetExit, [switch]$BrokenWinget) {
             $env:FAKE_WINGET_EXIT = $wingetExit
             Remove-Item -Force -ErrorAction Ignore $env:FAKE_WINGET_LOG
+            $path = $env:Path
+            if ($BrokenWinget) { $env:Path = "$brokenFolder;$env:Path" }
             $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command '$PSNativeCommandUseErrorActionPreference = $true; & .\claude\install.ps1' 2>&1 | Out-String
+            $exit = $LASTEXITCODE
+            $env:Path = $path
             $output | Out-Host
-            if ($LASTEXITCODE) { throw "claude/install.ps1 failed: $LASTEXITCODE" }
+            if ($exit) { throw "claude/install.ps1 failed: $exit" }
             $output
           }
           $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'jq claude'
           # A stand-in for winget, first on PATH, logs how it was run. Unless told to fail, it
-          # installs jq as winget does: into a folder on the user's PATH in the registry, which
-          # programs already running don't have on theirs. This step hides the runner's jq.
+          # installs jq as winget does the first time: into a folder it adds to the user's PATH
+          # in the registry, which programs already running don't have on theirs. This step
+          # hides the runner's jq.
           $fake = Join-Path $env:RUNNER_TEMP 'fake winget'
+          $brokenFolder = Join-Path $env:RUNNER_TEMP 'broken winget'
           $env:JQ_LINKS = Join-Path $env:RUNNER_TEMP 'winget links'
-          New-Item -ItemType Directory -Force $fake, $env:JQ_LINKS | Out-Null
-          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'if not "%FAKE_WINGET_EXIT%"=="0" exit /b %FAKE_WINGET_EXIT%', 'copy /y "%JQ_HIDDEN%" "%JQ_LINKS%\jq.exe" > nul'
+          New-Item -ItemType Directory -Force $fake, $brokenFolder, $env:JQ_LINKS | Out-Null
+          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'if not "%FAKE_WINGET_EXIT%"=="0" exit /b %FAKE_WINGET_EXIT%', 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0add-links.ps1"', 'copy /y "%JQ_HIDDEN%" "%JQ_LINKS%\jq.exe" > nul'
+          Set-Content -LiteralPath "$fake\add-links.ps1" -Value '[Environment]::SetEnvironmentVariable(''Path'', [Environment]::GetEnvironmentVariable(''Path'', ''User'') + ";$env:JQ_LINKS", ''User'')'
+          Set-Content -LiteralPath "$brokenFolder\winget.exe" -Value 'not a program'
           $env:Path = "$fake;$env:Path"
           $env:FAKE_WINGET_LOG = "$fake\winget.log"
           $jqs = @(Get-Command jq -All -CommandType Application | ForEach-Object { $_.Source } | Select-Object -Unique)
@@ -876,16 +885,20 @@ jobs:
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           try {
             for ($i = 0; $i -lt $jqs.Count; $i++) { Move-Item -LiteralPath $jqs[$i] "$env:JQ_HIDDEN.$i" }
-            [Environment]::SetEnvironmentVariable('Path', "$userPath;$env:JQ_LINKS", 'User')
-            # when winget fails, it says so and goes on
-            $output = Invoke-Install 1
+            # when winget fails, it gives winget's exit code, as winget lists them, and goes on
+            $output = Invoke-Install -1978335212
             Assert ((@(Get-Content -LiteralPath $env:FAKE_WINGET_LOG) -join '|') -ceq 'install --exact --id jqlang.jq --source winget') 'winget install jq'
-            Assert ($output -match "winget couldn't install jq \(exit code 0x00000001\)") 'the warning when winget fails'
-            # when winget installs jq, it finds it through the user's PATH, and says to start
-            # Claude Code again, with no warning
+            Assert ($output -match "winget couldn't install jq \(exit code 0x8A150014\)") 'the warning when winget fails'
+            # when winget can't start, it says so and goes on
+            $output = Invoke-Install 0 -BrokenWinget
+            Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'the broken winget ran'
+            Assert ($output -match "winget couldn't install jq \(it couldn't start: ") "the warning when winget can't start"
+            # when winget installs jq, it finds it through the folder winget added to the
+            # user's PATH, and says to reopen the app Claude Code runs in, with no warning
             $output = Invoke-Install 0
             Assert (Test-Path -LiteralPath "$env:JQ_LINKS\jq.exe") 'jq installed'
-            Assert ($output -match 'Installed jq\. Start Claude Code again from a new terminal') 'the message when jq is installed'
+            Assert (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $env:JQ_LINKS) "winget's folder on the user's PATH"
+            Assert ($output -match 'Installed jq\. Close and reopen the app Claude Code runs in') 'the message when jq is installed'
             Assert ($output -notmatch 'WARNING') 'no warning when jq is installed'
           } finally {
             [Environment]::SetEnvironmentVariable('Path', $userPath, 'User')
