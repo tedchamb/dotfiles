@@ -792,14 +792,12 @@ jobs:
           cd ~/guard-check
           test "$(git config credential.helper)" = cache
           git commit -q --allow-empty -m ci-private-value.example
-          # Give the hook the refs of a first push, without pushing anything.
-          echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main 0000000000000000000000000000000000000000" > refs
-          # Neither a deletion nor a non-commit tag should exclude the new commit.
+          # Only the annotated tag introduces a commit. Neither the deletion nor
+          # the non-commit tag should exclude it. Nothing is actually pushed.
           git tag -a check-tag -m check
-          git tag check-tree 'HEAD^{tree}'
           zero=$(printf '%040d' 0)
-          echo "refs/tags/gone $zero refs/tags/gone $(git rev-parse HEAD)" >> refs
-          echo "refs/tags/check-tree $(git rev-parse check-tree) refs/tags/check-tree $(git rev-parse HEAD)" >> refs
+          echo "refs/tags/gone $zero refs/tags/gone $(git rev-parse HEAD)" > refs
+          echo "refs/tags/check-tree $(git rev-parse 'HEAD^{tree}') refs/tags/check-tree $(git rev-parse HEAD)" >> refs
           echo "refs/tags/check-tag $(git rev-parse check-tag) refs/tags/check-tag $zero" >> refs
           if git hook run --to-stdin=refs pre-push -- origin "https://github.com/$GITHUB_REPOSITORY" 2> guard.err; then
             echo "The push guard let the test value through" >&2
