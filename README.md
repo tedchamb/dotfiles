@@ -570,7 +570,8 @@ node --version     # the pinned version
   small commands, such as `node`, that run the version for the folder they're
   run in. A shell that loads `~/.zshrc` without being interactive, such as the
   one Claude Code saves for its agents, gets the shims first on `PATH`. The
-  shared zsh settings skip the prompt, plugins and key bindings in that shell.
+  shared zsh settings skip the prompt, plugins, key bindings and zoxide's
+  `z` and `zi` functions in that shell. Scripts can use `zoxide query` directly.
   The shared agent instructions ask agents to run `mise install` in a project
   that pins versions.
 - Where nothing is pinned, the default versions run: the newest Node.js,

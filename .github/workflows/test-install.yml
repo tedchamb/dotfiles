@@ -349,7 +349,9 @@ jobs:
         run: |
           home="$RUNNER_TEMP/agent-shell"
           plugin="$home/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
-          mkdir -p "$plugin"
+          mkdir -p "$plugin" "$home/bin"
+          printf '#!/bin/sh\n: > "$HOME/zoxide-called"\n' > "$home/bin/zoxide"
+          chmod +x "$home/bin/zoxide"
           touch "$home/.oh-my-zsh/oh-my-zsh.sh" "$home/.p10k.zsh" "$home/.iterm2_shell_integration.zsh" \
             "$plugin/zsh-syntax-highlighting.zsh"
           env -i HOME="$home" PATH="$home/bin" DOTFILESPATH="$PWD" "$(command -v zsh)" -f -o sourcetrace -c '
@@ -357,6 +359,7 @@ jobs:
             (( ${+functions[wt]} && ${+functions[dotfiles]} && ${path[(Ie)$HOME/.local/bin]} ))
           ' 2> "$home/trace"
           grep -q zshrc.symlink "$home/trace"
+          test ! -e "$home/zoxide-called"
           if grep -E 'oh-my-zsh|p10k|iterm2' "$home/trace"; then exit 1; fi
 
       - name: Check Go's bin directory without fetching a toolchain at shell startup
