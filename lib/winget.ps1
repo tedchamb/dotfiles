@@ -33,7 +33,7 @@ function Find-Program([string]$Name) {
 # 'Git for Windows', and $For what it's for; $Missing says what doesn't work without it, as a
 # clause that starts with "so"; $Done says what to do once it's installed; and $Test is true
 # once it's installed. $OnPath says what to do when it's installed but $Test doesn't find it,
-# and $Instead, if there is one, another way to install it when winget fails.
+# and $Instead, a sentence that starts with "Or", another way to install it when winget fails.
 #
 # Call it as a statement of its own, not in an expression or a pipeline, so winget writes
 # straight to the terminal, where it may ask you to accept its terms. A winget that fails,
@@ -52,6 +52,9 @@ function Install-WingetPackage([string]$Id, [string]$Name, [string]$For, [string
         return
     }
     Write-Output "Installing $Name with winget, $For"
+    if (-not $Instead) {
+        $Instead = "Or install $Name another way."
+    }
     $failure = $null
     $installedAlready = $false
     try {
@@ -62,19 +65,24 @@ function Install-WingetPackage([string]$Id, [string]$Name, [string]$For, [string
         if ($code -eq '0x8A150061') {
             # APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED
             $installedAlready = $true
+        } elseif ($code -eq '0x8A150002') {
+            # APPINSTALLER_CLI_ERROR_INVALID_CL_ARGUMENTS, from a winget older than --no-upgrade
+            $failure = "exit code $code, an option it doesn't know"
+            $advice = 'Update App Installer, which has winget, from the Microsoft Store, then rerun install.ps1.'
         } elseif ($LASTEXITCODE) {
             $failure = "exit code $code"
+            $advice = "If you declined winget's terms or an approval prompt, rerun install.ps1 and accept them; otherwise fix what winget reported and rerun it."
         }
     } catch {
         $failure = "it couldn't start: $($_.Exception.GetBaseException().Message.TrimEnd('.'))"
+        $advice = 'Fix that and rerun install.ps1.'
     }
     if (& $Test) {
         Write-Output "Installed $Name. $Done"
     } elseif ($installedAlready) {
         Write-Warning "$Name is already installed, but it isn't on PATH, $Missing. $OnPath"
     } elseif ($failure) {
-        $otherwise = if ($Instead) { $Instead } else { "Otherwise, fix what winget reported and rerun install.ps1, or install $Name another way." }
-        Write-Warning "winget couldn't install $Name ($failure), $Missing. If you declined winget's terms or an approval prompt, rerun install.ps1 and accept them. $otherwise"
+        Write-Warning "winget couldn't install $Name ($failure), $Missing. $advice $Instead"
     } else {
         # $Test looks with Find-Program, which has already looked in the PATH new programs get
         Write-Warning "winget installed $Name, but it isn't on PATH, $Missing. $OnPath"

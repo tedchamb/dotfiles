@@ -73,7 +73,9 @@ function Find-GitBash {
         $gitFolder = Split-Path -Parent $git.Source
         $candidates += (Join-Path $gitFolder 'bash.exe'), (Join-Path $gitFolder '..\bin\bash.exe'), (Join-Path $gitFolder '..\..\bin\bash.exe')
     }
-    foreach ($programFiles in $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+    # ProgramW6432 is the 64-bit Program Files folder, also in a 32-bit PowerShell, where
+    # ProgramFiles is the x86 one.
+    foreach ($programFiles in $env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
         if ($programFiles) {
             $candidates += Join-Path $programFiles 'Git\bin\bash.exe'
         }
@@ -136,8 +138,8 @@ if (-not $gitBash) {
     Install-WingetPackage -Id Git.Git -Name 'Git for Windows' -For 'for Claude Code''s status line and notifications, which run in Git Bash' `
         -Missing "so Claude Code's shared status line and notifications weren't added to $userSettings" `
         -Done "$reopen so it finds Git Bash." -Test { Find-GitBash } `
-        -OnPath 'Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\bash.exe, then rerun install.ps1.' `
-        -Instead 'Otherwise, fix what winget reported and rerun install.ps1. To install Git for you alone, without an administrator''s approval, run winget install --exact --id Git.Git --source winget --scope user, then rerun install.ps1.'
+        -OnPath 'Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\bash.exe, then reopen the terminal and rerun install.ps1. Git for you alone is in %LOCALAPPDATA%\Programs\Git.' `
+        -Instead 'Or, unless you run Claude Code as administrator, install Git for you alone, which needs no administrator''s approval: winget install --exact --id Git.Git --source winget --scope user'
     $gitBash = Find-GitBash
 }
 if ($gitBash) {

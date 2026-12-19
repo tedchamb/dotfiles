@@ -99,16 +99,19 @@ On a new machine, which has neither git nor PowerShell 7:
 2. Close and reopen the terminal, so it finds git.
 3. Clone this repo, and run the installer in Windows PowerShell 5.1, which runs
    scripts only when you allow it. The installer installs PowerShell 7 too.
+   Windows PowerShell 5.1 writes the same settings, but with wider JSON
+   formatting.
 
    ```powershell
    git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
    powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1
    ```
 
-4. Close and reopen the terminal, and use PowerShell 7, `pwsh`, from now on.
+4. Close and reopen the terminal, and use PowerShell 7 from now on: run `pwsh`,
+   or open the PowerShell profile in Windows Terminal, which you can make its
+   default in its settings.
 
-Windows PowerShell 5.1 writes the same settings, but with wider JSON formatting.
-Where PowerShell 7 is installed, run this in it instead:
+Where git and PowerShell 7 are installed, run this in PowerShell 7 instead:
 
 ```powershell
 git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles

@@ -938,6 +938,7 @@ jobs:
           $basePath = $env:Path
           $programFiles = $env:ProgramFiles
           $programFilesX86 = ${env:ProgramFiles(x86)}
+          $programW6432 = $env:ProgramW6432
 
           # Runs an installer as a profile might, with PowerShell 7 stopping on a native
           # command's exit code, without the programs in $Hide, and with the stand-in for winget,
@@ -960,10 +961,12 @@ jobs:
               $path = Remove-Folders $basePath $folders
               $env:Path = switch ($Winget) { 'fake' { "$fake;$path" } 'broken' { "$brokenFolder;$fake;$path" } default { $path } }
               # The installer, like Claude Code, also looks for Git Bash where Git for Windows
-              # installs it for everyone on the PC.
+              # installs it for everyone on the PC. A new 64-bit process sets ProgramFiles
+              # from ProgramW6432, so that one hides the folder too.
               if ($Hide -contains 'git.exe') {
-                $env:ProgramFiles = Join-Path $env:RUNNER_TEMP 'no programs'
-                ${env:ProgramFiles(x86)} = $env:ProgramFiles
+                $env:ProgramW6432 = Join-Path $env:RUNNER_TEMP 'no programs'
+                $env:ProgramFiles = $env:ProgramW6432
+                ${env:ProgramFiles(x86)} = $env:ProgramW6432
               }
               $shell = if ($InWindowsPowerShell) { $windowsPowerShell } else { $matrixShell }
               $output = & $shell -NoProfile -ExecutionPolicy Bypass -Command "`$PSNativeCommandUseErrorActionPreference = `$true; & '.\$Script'" 2>&1 | Out-String
@@ -972,6 +975,7 @@ jobs:
               $env:Path = $basePath
               $env:ProgramFiles = $programFiles
               ${env:ProgramFiles(x86)} = $programFilesX86
+              $env:ProgramW6432 = $programW6432
               Restore-RegistryPath
             }
             $output | Out-Host
@@ -992,11 +996,16 @@ jobs:
           # to do, and goes on
           $output = Invoke-Install claude\install.ps1 -Hide jq.exe -WingetExit -1978335212
           Assert ((Get-WingetLog) -ceq (Get-WingetInstall jqlang.jq)) 'winget install jq'
-          Assert ($output -match "winget couldn't install jq \(exit code 0x8A150014\), so Claude Code's status line shows only 'Claude Code'.* If you declined winget's terms or an approval prompt, rerun install\.ps1 and accept them\. Otherwise, fix what winget reported") 'the warning when winget fails'
+          Assert ($output -match "winget couldn't install jq \(exit code 0x8A150014\), so Claude Code's status line shows only 'Claude Code'.* If you declined winget's terms or an approval prompt, rerun install\.ps1 and accept them; otherwise fix what winget reported and rerun it\. Or install jq another way\.") 'the warning when winget fails'
+          # a winget older than --no-upgrade rejects it, and it says to update winget
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -WingetExit -1978335230
+          Assert ($output -match "winget couldn't install jq \(exit code 0x8A150002, an option it doesn't know\), .* Update App Installer, which has winget, from the Microsoft Store, then rerun install\.ps1\.") 'the warning when winget is too old'
+          Assert ($output -notmatch 'declined') 'no advice about declining when winget is too old'
           # when winget can't start, or there's no winget, it says so and goes on
           $output = Invoke-Install claude\install.ps1 -Hide jq.exe -Winget broken
           Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'the broken winget ran'
-          Assert ($output -match "winget couldn't install jq \(it couldn't start: ") "the warning when winget can't start"
+          Assert ($output -match "winget couldn't install jq \(it couldn't start: .*\), .* Fix that and rerun install\.ps1\. Or install jq another way\.") "the warning when winget can't start"
+          Assert ($output -notmatch 'declined') "no advice about declining when winget can't start"
           $output = Invoke-Install claude\install.ps1 -Hide jq.exe -Winget none
           Assert ($output -match "jq isn't installed, .* There's no winget to install it with") 'the warning without winget'
           # when jq is installed but not on PATH, winget says so, or leaves it off PATH, and it
@@ -1015,9 +1024,9 @@ jobs:
           # Git for Windows, whose Git Bash runs the status line and notifications
           $output = Invoke-Install claude\install.ps1 -Hide git.exe -WingetExit 1
           Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git)) 'winget install Git for Windows'
-          Assert ($output -match "winget couldn't install Git for Windows \(exit code 0x00000001\), so Claude Code's shared status line and notifications weren't added .* To install Git for you alone, without an administrator's approval, run winget install --exact --id Git\.Git --source winget --scope user") 'the warning when Git for Windows fails'
+          Assert ($output -match "winget couldn't install Git for Windows \(exit code 0x00000001\), so Claude Code's shared status line and notifications weren't added .* Or, unless you run Claude Code as administrator, install Git for you alone, which needs no administrator's approval: winget install --exact --id Git\.Git --source winget --scope user") 'the warning when Git for Windows fails'
           $output = Invoke-Install claude\install.ps1 -Hide git.exe -WingetExit -1978335135
-          Assert ($output -match "Git for Windows is already installed, but it isn't on PATH, .* Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\\bash\.exe") 'the warning when Git for Windows is installed already'
+          Assert ($output -match "Git for Windows is already installed, but it isn't on PATH, .* Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\\bash\.exe, then reopen the terminal and rerun install\.ps1\.") 'the warning when Git for Windows is installed already'
           # on a new machine, with neither, it installs Git for Windows, adds the settings that
           # need it, and then installs jq
           $newMachine = Join-Path $env:RUNNER_TEMP 'new machine claude'
@@ -1031,6 +1040,8 @@ jobs:
           $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -WingetExit 1 -InWindowsPowerShell
           Assert ((Get-WingetLog) -ceq (Get-WingetInstall Microsoft.PowerShell)) 'winget install PowerShell 7'
           Assert ($output -match "winget couldn't install PowerShell 7 \(exit code 0x00000001\), so the shared PowerShell profile wasn't set up") 'the warning when PowerShell 7 fails'
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -WingetExit -1978335135 -InWindowsPowerShell
+          Assert ($output -match "PowerShell 7 is already installed, but it isn't on PATH, .* Turn on its pwsh\.exe alias in Settings") 'the warning when PowerShell 7 is installed already'
           $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -InWindowsPowerShell
           Assert ($output -match 'Installed PowerShell 7\. Close and reopen your terminal, and use PowerShell 7, pwsh, from now on\.') 'PowerShell 7 installed'
           Assert ($output -notmatch 'WARNING') 'no warning when PowerShell 7 is installed'
