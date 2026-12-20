@@ -273,7 +273,7 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
 - Keep a detached review copy you made for your own open PR across review
   rounds. Move it to each verified new head, preserving build caches but
   repeating reviews and tests. Follow the review-copy procedure in
-  `clean-up-merged-pr` before reuse and when the PR merges or closes,
+  `clean-up-merged-pr` when creating the copy, before reuse and when the PR merges or closes,
   including when you discover that on resume. This exception is only for
   review copies, never a working branch or another session's worktree.
   Remove one-off test copies after testing, and other authors' copies as

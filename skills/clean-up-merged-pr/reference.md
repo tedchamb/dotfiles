@@ -16,6 +16,10 @@ Before each reuse, after posting a review and on resume, check the PR state,
 author and exact head on its host. On merge or closure also check the
 session's record, even when there is no local PR branch. If the record,
 ownership or state is uncertain, leave the copy alone and say why.
+For an interrupted switch, first verify the folder and its registration
+from outside. Reconcile the actual detached HEAD with the recorded old
+and pending SHAs. Accept only one of those two and repeat all checks
+before continuing. An unexpected HEAD is a finding, not a reason to reset.
 
 1. Wait for its agents, tests and builds to finish. Check that the folder
    isn't a link and still has the recorded identity and path. Use the skill's step 2
@@ -23,17 +27,24 @@ ownership or state is uncertain, leave the copy alone and say why.
    or removing it. Require a detached HEAD at that SHA. Stop on findings,
    failed checks or a changed folder; report its path privately and ask.
    Never reset, clean or force a checkout to make a review pass.
-2. While open, if the new head is missing, fetch and verify it as in the skill's step 1,
-   in the main checkout for a worktree or from the clone's verified remote
-   for a clone. For a changed head run
+2. While open, ensure the verified SHA is in the main checkout and also
+   in any standalone clone. Fetch missing commits as in the skill's step 1
+   using each repository's verified base remote. Record the pending SHA
+   before switching. For a changed head run
    `git -C 'COPY' checkout --detach --no-overwrite-ignore --no-recurse-submodules 'NEW_SHA'`.
-   Verify `git -C 'COPY' rev-parse HEAD` and the live PR head before recording
-   the new SHA and giving reviewers the path. If a checkout fails, keep it
-   and report the conflict. Rebuild as needed; never treat cached outputs
-   as proof that the new head passed.
+   Before handoff, including on resume, verify each trusted submodule with
+   `git -C 'COPY' submodule status --recursive`. Stop on failure, an unknown
+   submodule or any line not starting with a space: a missing, changed or
+   conflicted checkout isn't ready. Don't fetch or reset it automatically.
+   Verify `git -C 'COPY' rev-parse HEAD` and the live PR head before replacing
+   the recorded SHA and clearing the pending one. On any mismatch, keep the
+   copy and report the conflict instead of handing it to reviewers.
+   Rebuild as needed; cached outputs don't prove the new head passed.
 3. Once merged or closed, remove only a verified, idle review copy you
    created. Follow [worktree removal](#removing-a-worktree) for linked
-   worktrees, including DerivedData. For a standalone clone also confirm
+   worktrees, including DerivedData. Leave and report previously identified
+   caches whose workspace no longer exists after a switch. Never infer a
+   match from a project name. For a standalone clone also confirm
    there are no linked worktrees, then remove only that recorded folder.
    Clear the record only after confirming the folder is gone. Leave all
    working branches and worktrees of unmerged PRs alone.
