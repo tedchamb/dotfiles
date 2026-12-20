@@ -18,9 +18,17 @@ main() {
     0:) ;;
     1:--admin) exec "$repo/admin.sh" ;;
     1:--full) runAdmin=1 ;;
+    1:-h | 1:--help)
+      usage
+      return
+      ;;
     *)
-      sed -n '3,8p' "$0" | sed -E 's/^# ?//'
-      if [[ $# == 1 && ( "$1" == -h || "$1" == --help ) ]]; then return; fi
+      # As update.ps1 does on Windows: one line on stderr that names each argument in single
+      # quotes, with any single quote in it doubled, so '' and 'a b' read unambiguously.
+      local arg got=() q="'"
+      for arg in "$@"; do got+=("$q${arg//$q/$q$q}$q"); done
+      echo "error: update.sh doesn't take ${got[*]}, so nothing was updated. To update, run it again with no options, --admin or --full." >&2
+      usage
       return 2
       ;;
   esac
@@ -66,6 +74,9 @@ main() {
 }
 
 step() { printf '\n==> %s\n' "$1"; }
+
+# The help: the comment at the top of this file
+usage() { sed -n '3,8p' "$0" | sed -E 's/^# ?//'; }
 
 main "$@"
 exit
