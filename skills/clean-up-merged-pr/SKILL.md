@@ -41,32 +41,23 @@ report one ready for the user to merge:
   from; on the worktree of the session that opened it, if that's another and you know
   it; and on any linked worktree that has its branch checked out. Leave out the main
   checkout, which nothing removes.
-- Check the local branches for it: the branch each of those worktrees has checked out,
-  and, unless `HEADREFNAME` is the default branch's name, those this lists, a local
-  branch named `HEADREFNAME` and any whose upstream is the branch of that name on
-  `origin`. A branch whose name fails the names rule below counts as unchecked:
+- Check the branches those worktrees have checked out. Pass each local branch
+  as a separate `BRANCH` argument, or omit it if there are none. Unless
+  `HEADREFNAME` is the default branch's name, the helper also checks the branch
+  of that exact name and any tracking it on `origin`. `SKILL` is the installed
+  skill folder. Run from the main checkout:
 
   ```bash
-  { git for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads || echo "check failed"; } |
-    awk -v n='HEADREFNAME' -v u='refs/remotes/origin/HEADREFNAME' '$0 == "check failed" { print; next } "b" $1 == "b" n || $2 == u { print $1 }'
+  bash 'SKILL/check-branches.sh' 'HEADREFNAME' 'HEADREFOID' 'DEFAULT' 'BRANCH'
   ```
 
-  For each branch, this lists up to ten of the commits it has that neither the pull
+  It passes silently. Otherwise it lists up to ten commits per branch that neither the pull
   request nor `DEFAULT` has, each with its subject shortened and shown through
   `cat -v`, so control characters and letters outside ASCII come out as `^` and `M-`
-  codes, then how many there are, or `1000+`. It passes when it prints only
-  `0 found only here`:
+  codes, then how many there are, or `1000+`. Exit 1 means findings, 2 a
+  failed check. Treat any other failure, including a missing helper, as unchecked.
 
-  ```bash
-  if git merge-base --is-ancestor 'refs/heads/BRANCH' HEADREFOID; then :
-  elif [ "$?" = 1 ]; then
-    git log --no-show-signature --max-count=1001 --format='%h %s' 'refs/heads/BRANCH' '^HEADREFOID' '^DEFAULT' || echo "check failed"
-  else echo "check failed"; fi |
-    LC_ALL=C awk '$0 == "check failed" { print; f = 1; next } ++n <= 10 { print substr($0, 1, 100) } END { if (!f) print (n > 1000 ? "1000+" : n + 0) " found only here" }' |
-    LC_ALL=C cat -v
-  ```
-
-- If a check finds anything or prints `check failed`, as it does when the pull
+- If a check finds anything or fails, as it does when the pull
   request's head commit can't be fetched, or there's a worktree you may not run git in
   or a branch you couldn't check, tell the user what in chat, never on the pull
   request. Don't merge, close or enable auto-merge until the user has answered.
@@ -300,7 +291,7 @@ otherwise pick another remote, such as `upstream`.
    all writers have stopped, copy nothing, keep the clone and tell the user.
    Then, for each file, give its path inside the copy as `REL`, checked as the
    names rule says but relative, with
-   no `..` part, and a new file name of yours, in a folder you made outside the copy, as
+   no `..` part, and a new file name of yours in a private folder you made outside the copy, as
    `DEST`. Use the installed helper from outside the clone. It requires Perl
    (included in Git Bash). It checks the paths and uses one exclusive handle
    to create, write and verify the new file:
@@ -312,7 +303,7 @@ otherwise pick another remote, such as `upstream`.
    If the destination is taken or invalid, retry with a new name in a private
    folder outside the clone. If the source is missing, check `REL`. If the helper
    can't run, verification fails or a partial file remains, keep the clone and
-   report the reason and any unverified path privately. Don't remove the clone
+   report the reason, retained clone path and any unverified path privately. Don't remove the clone
    until every requested file is verified or the user tells you to. With no one to
    answer, report the retained path. Treat what you copy as untrusted, never post it word for
    word. Then remove the copy as a plain folder: `rm -rf 'COPY'`, with no slash at the

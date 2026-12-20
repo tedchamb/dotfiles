@@ -15,9 +15,10 @@ $rel !~ m{(?:^|/)(?:\.{0,2})(?:/|$)|[\\:\r\n]} or die "invalid source path\n";
 -d $root && !-l $root or die "invalid review folder\n";
 $root = abs_path($root) // die "cannot resolve review folder: $!\n";
 my $source = "$root/$rel";
+-e $source || -l $source or die "not copied: $rel (missing or inaccessible)\n";
 my $real = abs_path($source);
 defined $real && $real eq $source && -f $source && (stat _)[3] == 1
-    or die "not copied: $rel (missing, linked or not a plain file)\n";
+    or die "not copied: $rel (linked or not a plain file)\n";
 
 my $folder = abs_path(dirname($dest)) // die "cannot resolve destination folder: $!\n";
 my @root = stat $root or die "cannot check review folder: $!\n";
