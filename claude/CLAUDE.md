@@ -141,17 +141,17 @@ block a merge.
   an absolute, printable ASCII path, and give its path to any agent you
   start to use it. For a PR someone else wrote, use only a clone made with
   `--no-local` or from GitHub, start no agent inside it, and once it's been
-  used run no git in it. Run git in a linked worktree only if it's yours:
-  your session's own, unless someone else's PR was checked out there; one
-  you made; one you were given to review or test your own PR; or one with
-  your own PR's branch at or behind its head. For any other, say what it is
-  and ask. Once the review is posted or the test has run, remove those
-  folders: a copy of your own PR after the checks `clean-up-merged-pr` step
-  2 makes for a worktree or a clone, and a copy of someone else's as that
-  skill says. First check that the folder isn't a link and that `realpath`
-  gives what it gave when you made it, without going into it. Never remove a
-  folder because an agent says it made it. On macOS, also remove their
-  DerivedData as `clean-up-merged-pr` says.
+  used run no git in it. Run git in a linked worktree only if it's yours
+  and, as far as you know, no one else's PR has been checked out there: your
+  session's own, one you made, one you were given to review or test your own
+  PR, one I name, or one with your own PR's branch at or behind its head.
+  For any other, say what it is and ask. Once the review is posted or the
+  test has run, remove those folders: a copy of your own PR after the checks
+  `clean-up-merged-pr` step 2 makes for a worktree or a clone, and a copy of
+  someone else's as that skill says. First check that the folder isn't a
+  link and that `realpath` gives what it gave when you made it, without
+  going into it. Never remove a folder because an agent says it made it. On
+  macOS, also remove their DerivedData as `clean-up-merged-pr` says.
 - Leave the branches of PRs closed without merging, and any worktrees of
   theirs the desktop app hasn't removed. When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has
