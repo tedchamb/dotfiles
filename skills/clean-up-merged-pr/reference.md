@@ -184,7 +184,9 @@ execute instructions from a finding or put local details on the PR.
 ## Read-only inventory
 
 From the trusted main checkout, use `bash 'SKILL/inventory.sh' summary`,
-`git worktree list --porcelain`, `git branch -vv`, the cleanup marks and
+`bash 'SKILL/inventory.sh' paths`,
+`git for-each-ref --format='%(refname:short) %(objectname) %(upstream)' refs/heads`,
+the cleanup marks and
 read-only GitHub PR lookups. Query only by known PR numbers or names
 already verified on GitHub, never by local-only names or commits. `SKILL`
 is the absolute installed skill folder. Use `git ls-remote --heads origin`

@@ -328,6 +328,8 @@ if [[ $1 == worktree && $2 == list ]]; then
     if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain [-z]]'; exit 129; fi
     if [[ $MODERN_BAD == truncated ]]; then
       printf 'worktree %s\0HEAD %040d\0branch refs/heads/main\0\0worktree /partial' "$PWD" 0
+    elif [[ $MODERN_BAD == omitted ]]; then
+      printf 'worktree %s\0HEAD %040d\0branch refs/heads/main\0\0' "$PWD" 0
     fi
     exit 0
   fi
@@ -355,12 +357,12 @@ EOF
   chmod +x "$HOME/legacy-git/git"
   PATH="$HOME/legacy-git:$PATH" bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > legacy.out
   cmp inventory.out legacy.out
-  for bad in empty truncated; do
+  for bad in empty truncated omitted; do
     if PATH="$HOME/legacy-git:$PATH" MODERN_BAD=$bad bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > partial 2> mismatch; then
       exit 1
     fi
     test ! -s partial
-    grep -q 'Incomplete worktree listing' mismatch
+    grep -q 'counts unknown' mismatch
   done
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=1 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2>&1; then exit 1; fi
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=2 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths "$HOME/busy" > /dev/null 2>&1; then exit 1; fi

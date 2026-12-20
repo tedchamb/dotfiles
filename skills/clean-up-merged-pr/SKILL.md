@@ -94,10 +94,12 @@ once per repository in a session, gives `MERGE`, `SQUASH` or `REBASE`, for `--me
 `--squash` or `--rebase`. Never merge with `--delete-branch`, which deletes the local
 branch without these checks.
 
-**When asking about a finding**, explain what could be lost. Offer to copy
-the files to a new path in the main checkout, commit the intended changes,
-or proceed despite the named findings. Don't commit secrets or overwrite
-existing files. Recheck after saving work. Approval for a known finding
+**When asking about a finding**, explain what could be lost. For ignored
+or sensitive files, default to a private backup outside all checkouts.
+For ordinary files, offer to copy them to the main checkout or commit the
+intended changes. The user can also choose to proceed despite the named
+findings. Don't commit secrets or overwrite existing files. Verify the
+backup and recheck after saving work. Approval for a known finding
 doesn't waive failed checks or authorize deleting another session's work.
 If a list or path is incomplete, [inspect the remainder](reference.md#full-commit-lists)
 first. To recover

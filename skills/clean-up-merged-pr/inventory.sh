@@ -13,9 +13,9 @@ ambiguous() {
   exit 2
 }
 
-# Legacy porcelain has no escaping for embedded newlines. Check every linked
-# path against the independent registration before filtering approved paths.
-legacyPaths() {
+# Count registrations independently. Legacy porcelain also needs the actual
+# paths because it has no escaping for embedded newlines.
+registered() {
   local common admin link
   common=$(git rev-parse --git-common-dir) || ambiguous
   [[ ! -L $common/worktrees ]] || ambiguous
@@ -24,7 +24,10 @@ legacyPaths() {
     { echo "Cannot read Git's worktree registrations; check directory permissions" >&2; exit 2; }
   shopt -s nullglob dotglob
   for admin in "$common"/worktrees/*; do
-    [[ -d $admin && ! -L $admin && -f $admin/gitdir && ! -L $admin/gitdir ]] || ambiguous
+    [[ ! -L $admin ]] || ambiguous
+    [[ -d $admin ]] || continue
+    if (( !legacy )); then printf 'admin\n'; continue; fi
+    [[ -f $admin/gitdir && ! -L $admin/gitdir ]] || ambiguous
     link=''
     if IFS= read -r -d '' -n 32768 link < "$admin/gitdir"; then ambiguous; fi
     link=${link%$'\n'}
@@ -68,18 +71,19 @@ records() {
 registrations() {
   local approved
   {
-    if (( legacy )); then legacyPaths; fi
+    registered
     for approved in "$@"; do printf 'checked\t%q\n' "$approved"; done
     records
   } | awk -F'\t' -v legacy="$legacy" '
+    $1=="admin" { total++; next }
     $1=="expected" { expected[$2]++; next }
     $1=="checked" { checked[$2]=1; next }
     seen[$3]++ || (legacy && expected[$3]!=1) { invalid=1; next }
-    { delete expected[$3] }
+    { delete expected[$3]; listed++ }
     !($3 in checked)
     END {
       for (p in expected) invalid=1
-      if (invalid) exit 2
+      if (invalid || (!legacy && total+0 != listed+0)) exit 2
     }' || ambiguous
 }
 
