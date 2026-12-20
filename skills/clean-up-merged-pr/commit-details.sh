@@ -23,7 +23,7 @@ parents() {
 
 parents "$1" | awk '/^\t/ {print; next} {print $1 (NF>1 ? " " $2 : "")}' |
 git -C "$1" -c core.quotePath=true -c log.showSignature=false diff-tree --stdin --always --root -r \
-  --no-color --no-ext-diff --no-textconv --no-renames \
+  --no-color --no-ext-diff --no-textconv --no-renames --ignore-submodules=none \
   --format='%x01%H %s' --name-only |
   awk '
     function finish() {

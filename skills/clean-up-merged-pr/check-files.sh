@@ -115,13 +115,22 @@ inspected=("$3")
 inspect "$2" "$3" "$peer" ''
 
 # Deinitialized and removed modules can still have their only Git data here.
+stores() {
+  local objects
+  find "$1" -mindepth 1 -name objects -prune -print0 |
+    while IFS= read -r -d '' objects; do
+      if [[ -f $objects/HEAD && -d $objects/objects ]]; then
+        # A submodule itself named "objects".
+        stores "$objects"
+      else
+        printf 'storage\t%q\n' "${objects%/objects}"
+      fi
+    done
+}
 [[ ! -L $3/modules ]] || fail "linked module storage"
 if [[ -d $3/modules ]]; then
   {
     printf 'checked\t%q\n' "${inspected[@]}"
-    find "$3/modules" -name objects ! -exec test -f '{}/HEAD' \; -prune -print0 |
-      while IFS= read -r -d '' objects; do
-        printf 'storage\t%q\n' "${objects%/objects}"
-      done
+    stores "$3/modules"
   } | awk -F'\t' '$1 == "checked" { seen[$2]=1; next } !seen[$2] {print "Unchecked submodule storage: " $2}'
 fi

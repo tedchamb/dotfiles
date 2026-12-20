@@ -322,6 +322,12 @@ if [[ $1 == worktree && $2 == list ]]; then
     printf 'worktree /main\nHEAD %040d\nbranch refs/heads/main\n\nworktree /path\n\nHEAD %040d\nbranch refs/heads/topic\n\n' 0 0
     exit
   fi
+  if [[ ${LEGACY_BAD:-} == 2 ]]; then
+    PATH=${PATH#*:}
+    git worktree list --porcelain
+    printf 'worktree %s\nHEAD %040d\nbranch refs/heads/topic\n\n' "$HOME/busy" 0
+    exit
+  fi
 fi
 PATH=${PATH#*:}
 exec git "$@"
@@ -330,6 +336,7 @@ EOF
   PATH="$HOME/legacy-git:$PATH" bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > legacy.out
   cmp inventory.out legacy.out
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=1 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2>&1; then exit 1; fi
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=2 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths "$HOME/busy" > /dev/null 2>&1; then exit 1; fi
   git worktree add -q --detach "$HOME/unborn"
   git -C "$HOME/unborn" symbolic-ref HEAD refs/heads/unborn-topic
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main unborn-topic > /dev/null 2> unborn.err; then
@@ -353,12 +360,19 @@ EOF
   echo "$merge" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
   test "$(grep -cFx "$merge" details)" = 1
   grep -Fq '[shortened]' details
-  git diff --no-renames --name-only -z "$merge^1" "$merge" -- | tr '\0' '\n' > full-paths
+  git diff --ignore-submodules=none --no-renames --name-only -z "$merge^1" "$merge" -- | tr '\0' '\n' > full-paths
   grep -Fxq "$long" full-paths
   unchanged=$(echo 'unchanged merge' | g commit-tree 'HEAD^{tree}' -p HEAD -p "$stale")
   echo "$unchanged" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
   grep -Fq '(no changed paths)' details
   if grep -q 'shortened' details; then exit 1; fi
+  git update-index --add --cacheinfo "160000,$tip,module"
+  gitlink=$(echo gitlink | g commit-tree "$(git write-tree)" -p HEAD -p "$stale")
+  git config diff.ignoreSubmodules all
+  echo "$gitlink" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fxq '  - module' details
+  git diff --ignore-submodules=none --no-renames --name-only -z "$gitlink^1" "$gitlink" -- | tr '\0' '\n' > full-paths
+  grep -Fxq module full-paths
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
@@ -670,6 +684,9 @@ checkLink "$legacy"
     if [[ $mode == first ]]; then test "$count" = 1; else test "$count" = 3; fi
     test "$(grep -c 'rev-parse -q --verify .*\^2' "$HOME/$mode.trace")" = "$count"
   done
+  { git reflog show --format=%H refs/heads/history && printf '%s\n' refs/heads/history "^$head" '^refs/remotes/origin/main'; } |
+    git rev-list --stdin | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > "$HOME/all-history"
+  test "$(grep -c 'unpublished [123]' "$HOME/all-history")" = 3
   # A failure after some output must not become a normal finding or a pass.
   mkdir "$HOME/failing"
   cat > "$HOME/failing/git" <<'EOF'

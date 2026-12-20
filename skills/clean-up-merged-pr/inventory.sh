@@ -5,10 +5,34 @@ export LC_ALL=C
 mode=${1:-}
 [[ $mode == paths || $mode == summary ]] || { echo "expected paths or summary" >&2; exit 2; }
 shift
+legacy=0
+if [[ $(git worktree list -h 2>&1) != *-z* ]]; then legacy=1; fi
+
+ambiguous() { echo "Ambiguous worktree listing; use Git 2.36 or later" >&2; exit 2; }
+
+# Legacy porcelain has no escaping for embedded newlines. Check every linked
+# path against the independent registration before filtering approved paths.
+legacyPaths() {
+  local common admin link
+  common=$(git rev-parse --git-common-dir)
+  [[ ! -L $common/worktrees ]] || ambiguous
+  if [[ ! -e $common/worktrees ]]; then return; fi
+  [[ -r $common/worktrees && -x $common/worktrees ]] || ambiguous
+  shopt -s nullglob dotglob
+  for admin in "$common"/worktrees/*; do
+    [[ -d $admin && ! -L $admin && -f $admin/gitdir && ! -L $admin/gitdir ]] || ambiguous
+    link=''
+    if IFS= read -r -d '' -n 32768 link < "$admin/gitdir"; then ambiguous; fi
+    link=${link%$'\n'}
+    link=${link%$'\r'}
+    [[ $link == */.git && $link != *$'\n'* && $link != *$'\r'* ]] || ambiguous
+    printf 'expected\t%q\n' "${link%/.git}"
+  done
+}
 
 records() {
   local field next=path
-  if [[ $(git worktree list -h 2>&1) == *-z* ]]; then
+  if (( !legacy )); then
     git worktree list --porcelain -z
   else
     # A newline in a legacy path must not end the record before HEAD.
@@ -20,7 +44,7 @@ records() {
           head:bare|'branch:branch refs/heads/'*|branch:detached) next=end ;;
           end:locked*|end:prunable*) ;;
           end:) next=path ;;
-          *) echo "Ambiguous worktree listing; use Git 2.36 or later" >&2; exit 2 ;;
+          *) ambiguous ;;
         esac
         printf '%s\0' "$field"
       done
@@ -32,6 +56,7 @@ records() {
 registrations() {
   local field path branch first=1 approved
   {
+    if (( legacy )); then legacyPaths; fi
     for approved in "$@"; do printf 'checked\t%q\n' "$approved"; done
     records |
     while IFS= read -r -d '' field; do
@@ -44,7 +69,16 @@ registrations() {
           ;;
       esac
     done
-  } | awk -F'\t' '$1=="checked" { checked[$2]=1; next } !($3 in checked)'
+  } | awk -F'\t' -v legacy="$legacy" '
+    $1=="expected" { expected[$2]++; next }
+    $1=="checked" { checked[$2]=1; next }
+    seen[$3]++ || (legacy && expected[$3]!=1) { invalid=1; next }
+    { delete expected[$3] }
+    !($3 in checked)
+    END {
+      for (p in expected) invalid=1
+      if (invalid) exit 2
+    }' || ambiguous
 }
 
 if [[ $mode == paths ]]; then

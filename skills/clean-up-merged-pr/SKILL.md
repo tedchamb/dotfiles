@@ -1,6 +1,6 @@
 ---
 name: clean-up-merged-pr
-description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then deletes the local branch and the unchanged remote branch, removes the worktree if the agent made it or the user says to (with its Xcode DerivedData on macOS), and updates the base branch. It also deletes local branches the user's other merged pull requests left, and those the default branch already has, and has the checks to run before merging from a worktree. Use when the user says a pull request was merged, before merging one from a worktree, after opening or merging one, or when asked to clean up merged or stale branches or worktrees.
+description: Checks worktrees before merging and cleans up after a pull request is merged. Verifies the merge kept the changes and no work is left only here before removing eligible branches, owned worktrees and their Xcode DerivedData. Updates the base branch. Use before merging, after opening or merging a PR, when the user says a PR merged, and for cleanup or a read-only inventory of local branches and worktrees.
 ---
 
 # Clean up after a pull request is merged
@@ -101,8 +101,8 @@ doesn't waive failed checks or authorize deleting another session's work.
 If a list or path is incomplete, [inspect the remainder](reference.md#full-commit-lists)
 first. To recover
 full file names in the same trusted checkout, compare a merge to its first
-parent with `git diff --no-renames --name-only -z 'SHA^1' SHA --`. For
-non-merges use `git diff-tree --root --no-renames --no-commit-id -r --name-only -z SHA`.
+parent with `git diff --ignore-submodules=none --no-renames --name-only -z 'SHA^1' SHA --`.
+For non-merges use `git diff-tree --root --ignore-submodules=none --no-renames --no-commit-id -r --name-only -z SHA`.
 Handle the NUL-separated names as data.
 Never post local paths, filenames, subjects or private details on GitHub.
 
