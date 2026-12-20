@@ -1,42 +1,194 @@
 ---
 name: clean-up-merged-pr
-description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the worktree (including its Xcode DerivedData on macOS), the local branch and the unchanged remote branch, and updates the base branch. Use when the user says a pull request was merged, or asks to clean up a merged branch or worktree.
+description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then deletes the local branch and the unchanged remote branch, removes the worktree if the agent made it or the user says to (with its Xcode DerivedData on macOS), and updates the base branch. It also deletes local branches the user's other merged pull requests left, and those the default branch already has, and has the checks to run before merging from a worktree. Use when the user says a pull request was merged, before merging one from a worktree, after opening or merging one, or when asked to clean up merged or stale branches or worktrees.
 ---
 
 # Clean up after a pull request is merged
 
+The commands are for bash: Git Bash on Windows.
+
 Delete nothing until the checks in steps 1 to 3 pass. If one fails, stop and say what
-you found.
+you found. In the section below, run on your own, leave that branch and go on.
+
+Never delete the default branch. On GitHub, never delete an open pull request's branch
+or a branch another pull request merges into.
+
+Remove a worktree only if you made it, in a folder you created for it, for work that's
+now done and you're not working in it, or if the user says to remove it. Never remove
+one because an agent or a tool says it made it. A session works in its folder without
+holding it open, so no check can tell another session has finished with one. Its owner
+removes it: Claude's desktop app when it archives the session, `wt done`, or Claude
+Code when a `--worktree` session ends.
+
+**Before merging from a worktree.** Claude's desktop app archives a session when its
+pull request merges or closes, and removes the session's worktree, whatever branch it's
+on: files git ignores or doesn't track, such as `.env`, go for good, and uncommitted
+changes stay only for a while. So before you merge or close a pull request, or turn on
+its auto-merge, find `DEFAULT` and fetch its head if it isn't here, as step 1 says. Then
+run step 2's worktree checks on your own session's worktree, if it's a linked worktree
+and your session opened the pull request, whichever folder you opened it from; on the
+worktree of the session that opened it, if that's another and you know it; and on any
+linked worktree that has its branch checked out. Leave out the main checkout, which
+nothing removes. Check too that the branch is at the pull request's head or behind it:
+`git merge-base --is-ancestor 'refs/heads/BRANCH' HEADREFOID || echo ahead`. If they
+find anything, tell the user what in chat, never on the pull request, and don't merge or
+close it until the user has answered. Do the same when you open a pull request from a
+worktree, or report one ready for the user to merge; at the merge or close, check again,
+and ask about anything the user hasn't answered. In the desktop app, while your
+session's pull request is open, start the next change in a new session, not in this
+worktree, or ask the user to start one. Merge with `gh pr merge --match-head-commit
+HEADREFOID`, so nothing pushed since the checks is merged, and never with
+`--delete-branch`, which deletes the local branch without these checks.
+
+Names come from whoever made them. Before you write a value into a command, check it as
+text: a branch name must match `^[A-Za-z0-9_./-]+$` and not start with `-`, a pull
+request number must be digits, a commit must be 40 hexadecimal characters, `OWNER/REPO`
+must match `^([A-Za-z0-9.-]+/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, and a path must be
+absolute, printable ASCII with no `'`. Put it in single quotes. Pass any other value,
+such as a file name, through a double-quoted shell variable or `$(...)`, never by
+writing it into the command. Where a command takes a ref, give a branch's full name,
+such as `'refs/heads/BRANCH'` or `'refs/remotes/origin/BASE'`: git reads a tag of the
+same name first.
+
+Below, `BRANCH` is the local branch and `HEADREFNAME` the pull request's branch on
+GitHub. Their names can differ, and there may be no local branch. `OWNER/REPO` is the
+repository in the pull request's URL, or else in `origin`'s, with its host first for
+GitHub Enterprise: give it to every `gh` command with `--repo`, since `gh` may
+otherwise pick another remote, such as `upstream`.
 
 1. **The pull request is merged.** Get its details, by number or branch name:
 
    ```bash
-   gh pr view PR --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository
+   gh pr view PR --repo 'OWNER/REPO' --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository
    ```
 
-   If `state` isn't `MERGED`, stop. Then run `git fetch origin`, and if `headRefOid` isn't
-   in this clone, `git fetch origin pull/PR/head`.
+   If `state` isn't `MERGED`, stop. Then run `git fetch --prune origin
+   '+refs/heads/*:refs/remotes/origin/*'`, unless you just have: naming the refs keeps
+   `--prune` to `origin`'s branches. `git symbolic-ref refs/remotes/origin/HEAD` gives
+   the default branch as `DEFAULT`, such as `refs/remotes/origin/main` (run `git remote
+   set-head origin --auto` if it fails or names a branch that isn't there); check it
+   like a branch name. If the head commit isn't here (`git cat-file -e
+   'HEADREFOID^{commit}'` fails), run `git fetch origin pull/PR/head`. If the merge
+   commit isn't here (`git cat-file -e 'MERGECOMMIT^{commit}'`), stop.
 
-2. **No work is only here.** Find where the branch is checked out:
+2. **No work is only here.** Each check below passes when its command prints nothing.
+   The branch's and the worktree's commit checks list commits to look at: pipe their
+   output through the filter at the end of this step.
 
-   ```bash
-   git worktree list --porcelain
-   ```
+   - **The local branch**, if there is one. Every commit its tip or its reflog holds is
+     in the pull request's head or the default branch:
 
-   - The local branch's last commit, `git rev-parse BRANCH`, is `headRefOid` or one of its
-     ancestors: `git merge-base --is-ancestor BRANCH HEADREFOID`. Otherwise it has commits
-     that were never pushed to the pull request.
-   - The worktree that has the branch checked out has no changes: `git -C WORKTREE status
-     --porcelain` prints nothing.
+     ```bash
+     { git reflog show --format=%H 'refs/heads/BRANCH' || echo "check failed"; echo 'refs/heads/BRANCH'; echo '^HEADREFOID'; echo '^DEFAULT'; } |
+       { git rev-list --stdin || echo "check failed"; }
+     ```
 
-3. **The merge kept the branch's changes.** A squash or rebase merge makes new commits, so
-   compare the lines the pull request changed with the lines the merge changed. This prints
-   nothing when they match:
+     A commit the filter leaves was never pushed to the pull request or merged, or was
+     reset or amended away and is kept only by the reflog, which deleting the branch
+     deletes. If it leaves the tip, the branch has work beyond the pull request's head.
+     Note the branch's last commit, `git rev-parse 'refs/heads/BRANCH'`.
+   - - **Where it's checked out:** `git worktree list --porcelain`. If it's the main
+     checkout, `MAIN`, which step 4 switches, that has no changes to tracked files,
+     since switching keeps the rest: `git -C 'MAIN' status --porcelain
+     --untracked-files=no | head -20`. A linked worktree has the checks below.
+   - - **A worktree:** the one that has the branch, or one you'd remove or merge from.
+     Run no git in one that may hold someone else's pull request, such as one whose
+     branch or commit belongs to a pull request whose `author` isn't you: its code may
+     have run there and changed its `.git` file, hooks or config. Say what it is and ask
+     instead. Otherwise it has no changes: `git -C 'WORKTREE' status --porcelain
+     --untracked-files=normal | head -20`. No merge, rebase, cherry-pick, revert or
+     bisect is under way:
+
+     ```bash
+     (cd 'WORKTREE' || { echo "check failed"; exit; }
+      for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
+        p=$(git rev-parse --git-path "$f") || { echo "check failed"; break; }
+        test -e "$p" && echo "$f"
+      done)
+     ```
+
+     No commit is kept only by its HEAD or HEAD's reflog, which go with it. Leave out
+     `'HEADREFOID'` if no pull request is checked out there:
+
+     ```bash
+     { git -C 'WORKTREE' reflog show --format=%H HEAD || echo "check failed"; echo HEAD; } |
+       { git -C 'WORKTREE' rev-list --not --branches --remotes --tags 'HEADREFOID' --stdin || echo "check failed"; }
+     ```
+
+     Nothing in it is kept only there. Removing it deletes the files git ignores. Build
+     output, downloaded packages, caches, `.DS_Store` and folders the repository's
+     instructions or build scripts say are generated can go; this lists the rest:
+
+     ```bash
+     git -C 'WORKTREE' status --porcelain --untracked-files=all --ignored=matching | grep '^!! ' |
+       grep -vE '(^!! |/)(node_modules|target|build|dist|bin|obj|\.build|\.gradle|\.venv|__pycache__)/$|(^!! |/)\.DS_Store$' |
+       head -20
+     ```
+
+     Anything it lists, such as `.env` or `.claude/settings.local.json`, may be the
+     only copy. So may a change to a tracked file git was told to overlook, which
+     `git -C 'WORKTREE' ls-files -v | grep -E '^(S|[a-z]) ' | head -20` lists.
+   - **A clone you'd remove,** such as a review copy of your own pull request: the same
+     checks as a worktree, with this in place of the HEAD check, unfiltered. It lists
+     commits that only the clone's own branches, tags, stashes or reflogs hold:
+
+     ```bash
+     { git -C 'CLONE' reflog show --all --format=%H || echo "check failed"; echo HEAD; git -C 'CLONE' for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash; } |
+       { git -C 'CLONE' rev-list --not --remotes 'HEADREFOID' --stdin || echo "check failed"; }
+     ```
+
+   - **The filter.** It drops a commit the pull request's head or `DEFAULT` already has
+     as an exact copy: one rebased, or amended without changing its patch, before the
+     push, or one from an earlier pull request. `git log --cherry-mark` finds possible
+     copies, and replaying the commit onto a copy's parent with `git merge-tree` must
+     give that copy's tree exactly, since `git cherry` alone ignores whitespace and
+     where in a file an edit lands. It also drops a merge that adds nothing of its own,
+     whose combined diff is empty. It prints at most three of the rest, and keeps a
+     commit it can't check: `merge-tree --merge-base` needs git 2.40 or later. `FOLDER`
+     is the repository or worktree the check ran in. Leave out `'HEADREFOID'` where no
+     pull request is checked out. It's one command: put it after the check and a `|`:
+
+     ```bash
+     while read -r c; do
+       case $c in *[!0-9a-f]*) echo "$c"; continue ;; esac
+       if git -C 'FOLDER' rev-parse -q --verify "$c^2" >/dev/null; then
+         m=$(git -C 'FOLDER' diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
+       else
+         for x in 'HEADREFOID' 'DEFAULT'; do
+           for e in $(git -C 'FOLDER' log --cherry-mark --left-only --no-merges --format='%m %H' "$x...$c" "^$c^" 2>/dev/null | sed -n 's/^= //p'); do
+             t=$(git -C 'FOLDER' merge-tree --write-tree --merge-base="$c^" "$e^" "$c" 2>/dev/null) &&
+               [ "$t" = "$(git -C 'FOLDER' rev-parse "$e^{tree}")" ] && continue 3
+           done
+         done
+       fi
+       echo "$c"
+     done | head -3
+     ```
+
+   Run the checks on a worktree you won't remove with `GIT_OPTIONAL_LOCKS=0`, so they
+   take no lock its session needs. If a worktree or clone check finds anything, say
+   what. For one you'd remove or merge from, ask; for one you'll leave (step 4), the
+   checks only tell you what to say.
+
+   **A copy of someone else's pull request,** for a review or a test: make it with `git
+   clone --no-local`, or from GitHub, so it shares no files with this repository. Once
+   an agent or a test has used it, its code may have run, so run no git in it: its
+   hooks, filters and config can run that code. Start no agent inside it: start one
+   elsewhere and give it the copy's path, since an agent started there loads the copy's
+   settings, hooks and servers. Afterwards, take out anything you need, check that it
+   isn't a link and that `pwd -P` in it gives what it gave when you made it, and remove
+   it as a plain folder: `rm -rf 'FOLDER'`, with no slash at the end.
+
+3. **The merge kept the branch's changes.** If the base branch already has the pull
+   request's head commit (`git merge-base --is-ancestor HEADREFOID
+   'refs/remotes/origin/BASE'`), it kept everything. Otherwise a squash or rebase merge
+   made new commits, so compare the lines the pull request changed with the lines the
+   merge changed. This prints nothing when they match:
 
    ```bash
    lines() { grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | sort; }
    diff <(git diff -U0 MERGECOMMIT^ MERGECOMMIT | lines) \
-     <(git diff -U0 "$(git merge-base HEADREFOID MERGECOMMIT^)" HEADREFOID | lines)
+     <(git diff -U0 "$(git merge-base HEADREFOID MERGECOMMIT^)" HEADREFOID | lines) | head -40
    ```
 
    This works for a squash merge and for a merge commit. If the pull request was merged by
@@ -46,7 +198,14 @@ you found.
    is.
 
 4. **Remove the worktree and branch.** If the main checkout has the branch, switch it
-   to the base branch and leave its build files alone. For a separate worktree:
+   to the base branch and leave its build files alone. If a separate worktree has it
+   and isn't yours to remove (see above), leave the worktree and the branch. Say whose
+   it is to remove if you know: `wt`, Claude Code's `--worktree` and the desktop app may
+   all put worktrees in `.claude/worktrees`. If step 2 found anything in it, say what,
+   and that the desktop app, archiving its session, would delete ignored and untracked
+   files and keep uncommitted changes only for a while. When the user asked you to
+   clean up this pull request, list that worktree with what step 2 found, and ask once.
+   If you made the worktree, remove it:
 
    - On macOS, wait for builds and tests in that worktree to finish. Before removing
      it, check only the immediate subfolders of `~/Library/Developer/Xcode/DerivedData`.
@@ -56,34 +215,169 @@ you found.
      worktree's physical path **followed by a slash**. Record each matching folder's
      exact path, device and inode, and `WorkspacePath`. A project name alone can
      match builds in several worktrees.
-   - Run `git worktree remove WORKTREE`. If it fails, stop and leave DerivedData alone.
+   - Run `git worktree remove 'WORKTREE'` as a command of its own, with a long time
+     limit: a large worktree can take minutes. If it fails, stop and leave DerivedData
+     alone. On Windows a file held open, or a link inside, can leave part of it behind,
+     even when it succeeds: check that the folder is gone, and if it isn't, say so; the
+     checks passed, so nothing in it is needed.
    - After removal succeeds, check each recorded folder again. The worktree path must
      still be absent and the folder's device, inode and `WorkspacePath` unchanged.
      Skip shared caches and folders still in use by Xcode, a build or a test. If in
      doubt, skip the folder and say why. Remove only verified folders by exact path.
 
-   Then delete the local branch with `git branch -D BRANCH`. It needs `-D`, because
-   git doesn't count a squash-merged branch as merged; step 3 checked that it is.
+   Then, unless you left it in a worktree, delete the local branch, if there is one,
+   with `git branch -D 'BRANCH'`. It needs `-D`, because git doesn't count a
+   squash-merged branch as merged; step 3 checked that it is.
 
 5. **Delete the remote branch without asking.** Skip this step for a fork
-   (`isCrossRepository` is true). Check that `origin` fetches from and pushes
-   only to the repository in the PR URL. Never delete the base branch or the
-   repository's default branch (`gh repo view OWNER/REPO --json defaultBranchRef`).
+   (`isCrossRepository` is true). Check that `origin` fetches from and pushes only to
+   the repository in the PR URL. Check `git ls-remote --heads origin
+   'refs/heads/HEADREFNAME'`: if the branch is gone, there's nothing to do.
 
-   Use the PR's `headRefName` for `BRANCH` and its `headRefOid` for `HEADREFOID`.
-   Check `git ls-remote --heads origin "refs/heads/BRANCH"`. If the branch is
-   already gone, there's nothing to do. Only if that exact ref still points to
+   Leave the default branch, an open pull request's branch and a branch another pull
+   request merges into: `gh pr list --repo 'OWNER/REPO' --state open --head 'HEADREFNAME'
+   --json number` and `gh pr list --repo 'OWNER/REPO' --state all --base 'HEADREFNAME'
+   --limit 1 --json number` must both list none. Only if that exact ref still points to
    `HEADREFOID`, delete it:
 
    ```bash
-   git push --delete --force-with-lease="refs/heads/BRANCH:HEADREFOID" origin "refs/heads/BRANCH"
+   git push --delete --force-with-lease='refs/heads/HEADREFNAME:HEADREFOID' origin 'refs/heads/HEADREFNAME'
    ```
 
    The lease prevents deletion if someone pushes between the check and the
    delete. If the branch moved, a check is inconclusive or the push fails,
    leave the branch alone and say why. Never retry without the lease.
 
-6. **Update the base branch.** In the main checkout, if it's on the base branch with no
-   changes, run `git pull --ff-only`. Otherwise leave it, and say so.
+6. **Update the base branch.** If the main checkout is on the base branch with no
+   changes, run `git -C 'MAIN' pull --ff-only`. Otherwise leave it, and say so.
 
-7. Report what you checked and removed, and where the base branch is now.
+7. Report the pull request's link, what you checked and removed, any worktree you left
+   and whose it is to remove, and where the base branch is now. Give each branch you
+   deleted with its last commit, and how to bring it back, also for a session that
+   checks it out again: `git fetch origin pull/PR/head:refs/heads/BRANCH` here, and on
+   GitHub, after that, `git push origin 'HEADREFOID:refs/heads/HEADREFNAME'`, or Restore
+   branch on the pull request's page. For a fork, use `git branch 'BRANCH' SHA` while
+   the commit is still here.
+
+## Branches your other merged pull requests left
+
+Some pull requests are merged by hand, and sessions leave the branches they started on.
+After you open or merge a pull request, look for these yourself. Also do this when asked
+to clean up stale branches or worktrees. Skip it if `origin` isn't on GitHub.
+
+On your own:
+- delete only local branches checked out nowhere, never a worktree, a branch on
+  GitHub or the main checkout's branch
+- ask nothing; if the user refuses a command, stop there
+- leave a branch when a check fails, and mark it (B, C)
+- say nothing unless you deleted something, or marked a branch for commits found only
+  here
+
+When asked, also look at worktrees, at marked branches and at branches only on GitHub.
+List what you would remove that isn't yours to remove, and ask once.
+
+A. **Look here first.** If `git merge-tree --write-tree --merge-base=HEAD HEAD HEAD
+   >/dev/null` fails, stop: this git is too old for the filter, and B and C would mark
+   every branch. Find `DEFAULT` as step 1 says, and run the listing below with `PRE` as
+   `1`, without fetching: it then also lists branches whose upstream on `origin` is
+   still here, which a fetch may find gone. If it lists nothing, stop: no fetch or
+   GitHub call was needed. Otherwise run step 1's fetch, stopping if it fails, and run
+   it again with `PRE` as `0`. It lists, newest first and at most ten of each, the local
+   branches checked out nowhere and not marked at their last commit: `merged` ones with
+   no upstream whose last commit `DEFAULT` already has but isn't `DEFAULT`'s own, and
+   `gone` ones whose upstream on `origin` GitHub deleted. It leaves out the default
+   branch's name and names that fail the checks above:
+
+   ```bash
+   { git config --get-regexp '^branch\..*\.cleanupchecked$' |
+       awk '{ k = $1; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); print "mark\t" k "\t" $2 }'
+     git for-each-ref --merged 'DEFAULT' --format='merged%09%(refname:lstrip=2)' refs/heads
+     git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)%09%(upstream:track)' refs/heads; } |
+     awk -F'\t' -v d="$(git rev-parse 'DEFAULT')" -v dn='DEFAULT' -v pre='PRE' '
+       BEGIN { sub(/^refs\/remotes\/origin\//, "", dn) }
+       $1 == "mark" { left[$2] = $3; next }
+       $1 == "merged" { merged[$2] = 1; next }
+       $2 == dn || $4 != "" || left[$2] == $3 || $2 !~ /^[A-Za-z0-9_.\/-]+$/ || $2 ~ /^-/ { next }
+       $5 == "" && merged[$2] && $3 != d { if (nb++ < 10) print "merged\t" $2 "\t" $3; next }
+       $6 == "origin" && ($8 == "[gone]" || pre == 1) && $7 ~ /^[A-Za-z0-9_.\/-]+$/ && $7 !~ /^-/ { if (ng++ < 10) print "gone\t" $2 "\t" $3 "\t" $7 }'
+   ```
+
+   Each line gives the kind, the branch and its last commit, and for `gone`, the
+   upstream's branch name. If the second run lists nothing, stop.
+
+B. **Branches the default branch already has,** the `merged` lines, often ones an app's
+   session started on. Run this once, with each line's branch and commit as a pair
+   after the first `printf` format. It deletes each branch still at that commit whose
+   tip and reflog hold nothing that step 2's filter keeps, and marks the rest, so later
+   runs skip them until they move:
+
+   ```bash
+   printf '%s\t%s\n' 'BRANCH' 'SHA' 'BRANCH' 'SHA' |
+     while IFS="$(printf '\t')" read -r b s; do
+       [ "$(git rev-parse --verify -q "refs/heads/$b")" = "$s" ] || continue
+       out=$(set -o pipefail
+         { git reflog show --format=%H "refs/heads/$b" || echo "check failed"; echo "$s"; echo '^DEFAULT'; } | git rev-list --stdin |
+           while read -r c; do
+             if git rev-parse -q --verify "$c^2" >/dev/null; then
+               m=$(git diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
+             else
+               for e in $(git log --cherry-mark --left-only --no-merges --format='%m %H' "DEFAULT...$c" "^$c^" 2>/dev/null | sed -n 's/^= //p'); do
+                 t=$(git merge-tree --write-tree --merge-base="$c^" "$e^" "$c" 2>/dev/null) &&
+                   [ "$t" = "$(git rev-parse "$e^{tree}")" ] && continue 2
+               done
+             fi
+             echo "$c"
+           done) || continue
+       if [ -n "$out" ]; then git config "branch.$b.cleanUpChecked" "$s" && printf 'marked\t%s\t%s\n' "$b" "$s"
+       else git branch -D "$b" >/dev/null && printf 'deleted\t%s\t%s\n' "$b" "$s"; fi
+     done
+   ```
+
+C. **Branches whose upstream is gone,** the `gone` lines, one at a time. Find the pull
+   requests by the upstream's branch name, `NAME`; `gh` lists the newest first:
+
+   ```bash
+   gh pr list --repo 'OWNER/REPO' --state all --head 'NAME' --json number,state,author,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository \
+     --jq '.[] | [.number, .state, .author.login, .url, .headRefName, .headRefOid, .baseRefName, .mergeCommit.oid, .isCrossRepository] | @tsv'
+   ```
+
+   If the newest is open, leave the branch. If it was closed without merging, leave and
+   mark it. Otherwise keep the merged pull requests from this repository
+   (`isCrossRepository` false) whose author is you: `gh api user --jq .login`, once,
+   with `--hostname` for a GitHub Enterprise `origin`. If several match, keep the one
+   whose head the branch is at or behind. Then run steps 1, 2 and 3 with these fields,
+   with no second lookup and no fetch but the pull request's head if step 1 needs it.
+   Step 2 holds the branch to that pull request: a branch stacked on it, or one that
+   reuses its name, has commits that neither its head nor `DEFAULT` has, and fails. If
+   they all pass and the branch is still at the listed commit, delete it with `git
+   branch -D 'BRANCH'`.
+
+   Leave and mark a branch none of whose pull requests are yours, one with none, and one
+   that fails a check, step 1's missing merge commit included: `git config
+   'branch.BRANCH.cleanUpChecked' SHA`, with its last commit. Deleting the branch
+   removes the mark. If a command fails, such as `gh` with no network, mark nothing and
+   stop.
+
+D. **When asked,** also take every worktree but the main checkout and yours, every other
+   local branch, marked ones included, and each branch in `refs/remotes/origin` but
+   `DEFAULT`. Find each one's pull request as in C. A detached worktree whose commit
+   `DEFAULT` already has, such as a review copy, has no pull request of its own. For
+   another, `gh pr list --repo 'OWNER/REPO' --state merged --search 'SHA' --json
+   number,author,headRefName,headRefOid` lists those that contain its commit and the one
+   whose merge commit it is: keep one whose head has the commit (`git merge-base
+   --is-ancestor 'SHA' HEADREFOID`). Clean up each of your merged pull requests with
+   steps 1 to 5. List the worktrees that aren't yours to remove, each with whose it is
+   if you know, its pull request and what step 2 found, and ask once before removing
+   any; for a desktop app session's, offer to archive the session instead. Run no git in
+   one whose pull request is someone else's (step 2). Leave the branches and worktrees
+   of pull requests closed without merging: list them, say whether the base branch
+   already has their changes, and ask.
+
+E. **Report.** On your own, say nothing unless you deleted something or marked a branch
+   for commits found only here. Give the `merged` branches you deleted in one line, with
+   how many and each one's name and last commit. Give each other branch a line: whether
+   you deleted or marked it, its pull request's link if it has one, and its last commit.
+   Say once how to bring a deleted one back: `git fetch origin
+   pull/PR/head:refs/heads/BRANCH`, or `git branch 'BRANCH' SHA` for one with no pull
+   request; `git config --get-regexp cleanupchecked` lists the marks. When asked, also
+   list what you left and why.

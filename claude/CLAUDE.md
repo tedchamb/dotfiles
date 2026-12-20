@@ -15,9 +15,6 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
-- When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
-  remote branch without asking if it's in the same repository and still
-  points to the PR's head commit. Never delete the base or default branch.
 - Whenever you mention a GitHub issue, use a clickable Markdown link to its
   full URL. Don't rely on the client to turn an issue number into a link.
 
@@ -86,10 +83,62 @@ reviewing unrelated changes together. Briefly explain the decision on the PR.
 ### After review
 
 Resume the requested work when reviews recover. Merge only if I authorized
-it, tests and required checks pass, and the head still matches the reviews.
-Don't merge if a required agent is unavailable, a required review is missing
-or stale, or a blocking finding remains unresolved. Advisory suggestions
-don't block a merge.
+it, tests and required checks pass, the head still matches the reviews, and
+the worktree checks before merging found nothing I haven't answered. Don't
+merge if a required agent is unavailable, a required review is missing or
+stale, or a blocking finding remains unresolved. Advisory suggestions don't
+block a merge.
+
+## Cleaning up after a merge
+
+- When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
+  remote branch without asking if it's in the same repository and still
+  points to the PR's head commit. Never delete the base or default branch.
+- Before you merge or close a PR, or turn on its auto-merge, run the checks
+  `clean-up-merged-pr` gives for that on your own session's linked worktree,
+  for any PR your session opened, whichever folder you opened it from, and
+  on any linked worktree that has its branch checked out, but not on the
+  main checkout. The desktop app archives a session when its PR merges or
+  closes and removes its worktree, whatever branch it's on: ignored and
+  untracked files, such as `.env`, go for good, and uncommitted changes stay
+  only for a while. If the checks find anything, tell me what in chat, not
+  on the PR, and don't merge or close it until I've answered. Do the same
+  when you open a PR from a worktree or tell me one is ready to merge; at
+  the merge or close, check again and ask about anything I haven't answered.
+  In the desktop app, while your session's PR is open, start the next change
+  in a new session, or ask me to start one. Merge with `gh pr merge
+  --match-head-commit`, never with `--delete-branch`.
+- After you merge a PR, clean it up in the same task. Remove its worktree
+  only if you made it, in a folder you created for it, and you're not
+  working in it. Otherwise leave the worktree and its branch, and say whose
+  it is to remove if you know.
+- Worktrees are removed by whoever made them: the desktop app when it
+  archives a session, `wt done`, or Claude Code when a `--worktree` session
+  ends. Remove another session's worktree only when I say to.
+- Some PRs I merge myself. So after you open or merge a PR, also delete the
+  local branches my other merged PRs left in that repository, and those the
+  default branch already has, as `clean-up-merged-pr` says. It deletes only
+  branches checked out nowhere, once their work is merged, asks nothing, and
+  says nothing unless it deleted a branch or kept one for commits found only
+  there.
+- To review or test a change, make a detached worktree (`git worktree add
+  --detach`) or a clone in a new folder you create, with an absolute,
+  printable ASCII path, and give its path to any agent you start to use it.
+  For a PR someone else wrote, use only a clone made with `--no-local` or
+  from GitHub, start no agent inside it, and once it's been used run no git
+  in it, nor in any worktree that may hold one. Once the review is posted or
+  the test has run, remove those folders: a copy of your own PR after the
+  checks `clean-up-merged-pr` step 2 makes for a worktree or a clone, and a
+  copy of someone else's as that skill says. First check that the folder
+  isn't a link and that `pwd -P` in it gives what it gave when you made it.
+  Never remove a folder because an agent says it made it. On macOS, also
+  remove their DerivedData as `clean-up-merged-pr` says.
+- Leave the branches of PRs closed without merging, and any worktrees of
+  theirs the desktop app hasn't removed. When I ask you to clean up stale
+  branches or worktrees, list them, say whether the base branch already has
+  their changes, and ask.
+- When you create a repository, turn on GitHub's "Automatically delete head
+  branches", so merging a PR deletes its branch.
 
 ## Working folders on macOS
 
@@ -102,8 +151,8 @@ don't block a merge.
   and start the agent there instead.
 - These folders aren't backed up. Push work you need to keep, and don't keep
   the only copy of important files there.
-- When cleaning up a merged pull request, also remove the separate worktree's
-  Xcode DerivedData. Follow `clean-up-merged-pr`: match `WorkspacePath` in
+- When cleaning up a merged pull request, also remove the Xcode DerivedData
+  of a worktree you remove. Follow `clean-up-merged-pr`: match `WorkspacePath` in
   `info.plist` before removing the worktree, then remove only its unused build
   folders once the worktree is gone. Never match by name or age, or clear the
   main checkout's or another worktree's builds.
