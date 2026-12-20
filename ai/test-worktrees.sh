@@ -242,6 +242,8 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   git clone -q "$HOME/origin.git" "$HOME/candidates"
   cd "$HOME/candidates"
   candidates() { bash "$repo/skills/clean-up-merged-pr/candidates.sh" refs/remotes/origin/main "$1"; }
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  test ! -s inventory.out
   git branch -q --track unpushed origin/main
   candidates before > listing
   test ! -s listing
@@ -348,6 +350,9 @@ EOF
     test "$?" = 2
   fi
   grep -q 'Ambiguous worktree listing' mismatch
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=3 bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > partial 2> mismatch; then exit 1; fi
+  test ! -s partial
+  grep -q 'counts unknown' mismatch
   git worktree add -q --detach "$HOME/unborn"
   git -C "$HOME/unborn" symbolic-ref HEAD refs/heads/unborn-topic
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main unborn-topic > /dev/null 2> unborn.err; then
@@ -399,6 +404,13 @@ EOF
   done | git fast-import --quiet --date-format=now
   git rev-list batch | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
   test "$(grep -c '^  batch ' details)" = 129
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main batch > preview; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  test "$(grep -c '^  batch ' preview)" = 10
+  grep -Fxq '129 not in PR or default' preview
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
@@ -706,7 +718,9 @@ checkLink "$legacy"
   for mode in first branch; do
     if GIT_TRACE="$HOME/$mode.trace" checks "$mode" history > "$HOME/unique"; then exit 1; else test "$?" = 1; fi
     count=$(grep -Ec '^[0-9a-f]{40}$' "$HOME/unique")
-    grep -q 'Preview limit reached' "$HOME/unique"
+    if [[ $mode == first ]]; then
+      grep -q 'Preview limit reached' "$HOME/unique"
+    elif grep -q 'Preview limit reached' "$HOME/unique"; then exit 1; fi
     if [[ $mode == first ]]; then test "$count" = 1; else test "$count" = 3; fi
     test "$(grep -c 'rev-parse -q --verify .*\^2' "$HOME/$mode.trace")" = "$count"
   done

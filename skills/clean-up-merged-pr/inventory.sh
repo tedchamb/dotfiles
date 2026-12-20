@@ -90,10 +90,10 @@ if [[ $mode == paths ]]; then
   exit
 fi
 
-{
+summary=$({
   registrations "$@"
-  { git config --local --get-regexp '^branch\..*\.cleanupchecked$' || [[ $? == 1 ]]; } |
-    awk '{sub(/^branch\./, "", $1); sub(/\.cleanupchecked$/, "", $1); print "mark\t" $1 "\t" $2}'
+  { git config --get-regexp '^branch\..*\.cleanupchecked$' || [[ $? == 1 ]]; } |
+    awk '{sub(/^branch\./, "", $1); sub(/\.cleanupchecked$/, "", $1); print "mark\t" $1 "\t" $2}' || exit 2
   git for-each-ref --format='tip%09%(refname:lstrip=2)%09%(objectname)' refs/heads
 } | awk -F'\t' '
   $1=="linked" { linked++; if ($2=="-") detached++; next }
@@ -102,4 +102,5 @@ fi
   END {
     if (marked || linked)
       printf "Kept: %d marked %s, %d linked %s (%d detached). Ask for a read-only inventory before cleanup.\n", marked, (marked==1 ? "branch" : "branches"), linked, (linked==1 ? "worktree" : "worktrees"), detached
-  }'
+  }') || { echo "Cleanup counts unknown: inventory failed" >&2; exit 2; }
+if [[ -n $summary ]]; then printf '%s\n' "$summary"; fi
