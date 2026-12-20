@@ -50,6 +50,18 @@ Separate blocking findings, such as regressions, from advisory suggestions,
 such as stylistic preferences. If the head changes, check the full PR diff
 again, repeat every applicable review and post the new SHA and verdicts.
 
+### Acting on review findings
+
+Handle findings from every review, including security, without asking me
+which ones to fix.
+
+- Fix every blocker before merge. Verify the fixes and repeat the required
+  reviews at the new head.
+- For each advisory, decide whether it's easier to fix in this PR or in a
+  follow-up. If it's easier here, fix it here. Otherwise, file a GitHub issue,
+  link it from the PR and work on it next, before unrelated work. Don't
+  publish sensitive details in a public issue or comment.
+
 ### Recovering interrupted reviews
 
 - If a review times out or loses its connection, retry automatically after

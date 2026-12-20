@@ -830,6 +830,11 @@ is missing or stale, or a blocking finding remains unresolved. Advisory
 suggestions don't block a merge. These are instructions for the agents, not
 GitHub branch protection rules.
 
+Agents [act on review findings](claude/CLAUDE.md#acting-on-review-findings)
+without asking which to fix. They fix every blocker before merge. For each
+advisory, they choose the easier path: fix it in the PR or file a linked
+issue and work on it next.
+
 While an agent is running, it [retries interrupted reviews](claude/CLAUDE.md#recovering-interrupted-reviews)
 after waits of 1, 3, 5 and 10 minutes. It keeps completed reviews for the
 same commit and stops for billing, quota or authentication problems.
