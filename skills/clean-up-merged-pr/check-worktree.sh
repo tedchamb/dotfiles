@@ -4,14 +4,15 @@
 set -eu
 
 fail() {
-  echo "Worktree check failed: $1" >&2
+  printf 'Worktree check failed for %s: %s\n' "${tree:-<unspecified>}" "$1" >&2
   exit 1
 }
 
 [[ $# == 1 ]] || fail "expected a linked worktree path"
 tree=$1
 [[ -z ${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-} ]] || fail "unset Git directory overrides first"
-[[ ! -L $tree && -f $tree/.git && ! -L $tree/.git ]] || fail "expected a regular .git file"
+[[ ! -L $tree ]] || fail "the worktree folder is a symbolic link"
+[[ -f $tree/.git && ! -L $tree/.git ]] || fail "expected a regular .git file"
 
 common=$(git rev-parse --git-common-dir) || fail "can't find the main repository"
 # Let Git parse both absolute and relative gitdir links without entering the worktree.
@@ -23,7 +24,8 @@ admin=$(git rev-parse --resolve-git-dir "$tree/.git") || fail "can't resolve the
 checkLink() {
   local path
   [[ -f $admin/$1 && ! -L $admin/$1 ]] || fail "missing or linked $1"
-  path=$(<"$admin/$1")
+  IFS= read -r -n 32768 path < "$admin/$1" || fail "can't read $1"
+  [[ -n $path && ${#path} -lt 32768 ]] || fail "empty or oversized $1"
   case $path in
     /* | [A-Za-z]:/*) ;;
     *) path=$admin/$path ;;

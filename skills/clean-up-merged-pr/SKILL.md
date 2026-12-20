@@ -130,12 +130,17 @@ otherwise pick another remote, such as `upstream`.
      else's pull request, whose code may have run there and changed its `.git` file,
      hooks or config: run no git in it, say what it is, and ask.
 
+     For a detached worktree you didn't make, its current commit, even one on
+     `DEFAULT`, doesn't tell you what ran there before. Unless you know its history,
+     ask the user to confirm it hasn't held someone else's pull request. Naming it
+     for removal alone isn't confirmation. If in doubt, run no git there.
+
      **Before running any git in a linked worktree**, run this from the trusted main
      checkout. `SKILL` is the absolute path of this installed skill's folder, not a
      path in the worktree. It checks the `.git` file, this repository's admin folder
      and the link back to that worktree. Skip this script for a standalone clone.
-     If it fails or can't run, run no git there, don't merge or remove the worktree,
-     and tell the user why and ask.
+     If it fails or can't run, run no git there, don't merge the pull request or
+     remove the worktree, and tell the user why and ask.
 
      ```bash
      bash 'SKILL/check-worktree.sh' 'WORKTREE'

@@ -288,12 +288,28 @@ checkLink() {
 }
 checkLink "$legacy"
 relative="$HOME/relative worktree"
-git -C "$first" -c worktree.useRelativePaths=true worktree add -q --detach "$relative"
+if [[ $(git -C "$first" worktree add -h 2>&1) == *relative-paths* ]]; then
+  git -C "$first" worktree add -q --detach --relative-paths "$relative"
+  grep -q '^gitdir: \.\./' "$relative/.git"
+else
+  git -C "$first" worktree add -q --detach "$relative"
+fi
 checkLink "$relative"
+if GIT_DIR="$first/.git" checkLink "$relative" 2> /dev/null; then exit 1; fi
+ln -s "$legacy" "$HOME/linked-worktree"
+if checkLink "$HOME/linked-worktree" 2> "$HOME/link.err"; then exit 1; fi
+grep -Fq "$HOME/linked-worktree: the worktree folder is a symbolic link" "$HOME/link.err"
 if checkLink "$linuxPath" 2> /dev/null; then exit 1; fi
+otherAdmin=$(git -C "$first" rev-parse --resolve-git-dir "$relative/.git")
+for link in commondir gitdir; do
+  mv "$otherAdmin/$link" "$otherAdmin/saved"
+  ln -s saved "$otherAdmin/$link"
+  if checkLink "$relative" 2> /dev/null; then exit 1; fi
+  rm "$otherAdmin/$link"
+  mv "$otherAdmin/saved" "$otherAdmin/$link"
+done
 mv "$legacy/.git" "$HOME/original-link"
 # An absolute pointer into the right repository but the wrong worktree.
-otherAdmin=$(git -C "$first" rev-parse --resolve-git-dir "$relative/.git")
 printf 'gitdir: %s\n' "$otherAdmin" > "$legacy/.git"
 if checkLink "$legacy" 2> /dev/null; then exit 1; fi
 rm "$legacy/.git"
