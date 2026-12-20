@@ -48,6 +48,7 @@ filter() {
     printf '%s\n' "$commit"
     count=$((count + 1))
     if (( count == $1 )); then
+      printf '\tPreview limit reached; inspect the full reflog before discarding work.\n'
       # Stop replaying immediately but drain rev-list so pipefail still catches Git errors.
       cat >/dev/null
       break

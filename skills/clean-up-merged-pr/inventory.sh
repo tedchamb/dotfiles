@@ -7,19 +7,25 @@ mode=${1:-}
 shift
 
 records() {
-  local field
+  local field next=path
   if [[ $(git worktree list -h 2>&1) == *-z* ]]; then
     git worktree list --porcelain -z
   else
-    # Pre-2.36 Git cannot represent embedded newlines unambiguously.
-    git worktree list --porcelain |
+    # A newline in a legacy path must not end the record before HEAD.
+    git worktree list --porcelain | {
       while IFS= read -r field; do
-        case $field in
-          'worktree /'*|'worktree '[A-Za-z]:/*|'HEAD '*|'branch refs/heads/'*|bare|detached|locked*|prunable*|'') ;;
+        case $next:$field in
+          'path:worktree /'*|'path:worktree '[A-Za-z]:/*) next='head' ;;
+          'head:HEAD '*) next=branch ;;
+          head:bare|'branch:branch refs/heads/'*|branch:detached) next=end ;;
+          end:locked*|end:prunable*) ;;
+          end:) next=path ;;
           *) echo "Ambiguous worktree listing; use Git 2.36 or later" >&2; exit 2 ;;
         esac
         printf '%s\0' "$field"
       done
+      [[ $next == path ]] || { echo "Incomplete worktree listing" >&2; exit 2; }
+    }
   fi
 }
 

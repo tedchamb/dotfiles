@@ -5,6 +5,9 @@ description: Cleans up after a pull request is merged. It checks that the merge 
 
 # Clean up after a pull request is merged
 
+**Read-only inventory request?** Use only [read-only inventory](reference.md#read-only-inventory)
+and stop. Don't run the merge or cleanup workflow below.
+
 Use Bash (Git Bash on Windows). `SKILL` is this installed skill's absolute
 folder, never a helper from the worktree under inspection. Before recording
 or comparing a review path, check `command -v realpath`. If unavailable,
@@ -337,13 +340,12 @@ On your own:
 - say nothing unless you deleted something, marked a branch for commits found only
   here, or left branches because git is too old (A)
 
-When asked for a read-only inventory, list and explain only; don't run any
-cleanup, mark or delete commands. For a cleanup request, also look at
+For a cleanup request, also look at
 worktrees, at marked branches and at branches only on GitHub.
 List what you would remove that isn't yours to remove, and ask once.
 
 A. **Look here first.** The early exits here end only unattended cleanup.
-   When asked, still inspect the other branches and worktrees in D; don't
+   For explicit cleanup, still inspect the other branches and worktrees in D; don't
    remove anything on a failed check. Find `DEFAULT` as step 1 says.
    From the main checkout run:
 
@@ -415,7 +417,7 @@ C. **Branches whose upstream is gone,** the `gone` lines, one at a time. Find th
    branch removes the mark. If a command fails, such as `gh` with no network, mark
    nothing and stop.
 
-D. **When asked,** also follow [the explicit inventory](reference.md#explicit-inventory),
+D. **For explicit cleanup only,** also follow [the explicit inventory](reference.md#explicit-inventory),
    even if there were no unattended candidates.
 
 E. **Report.** Keep quiet runs quiet. Unattended cleanup reports only deletions,

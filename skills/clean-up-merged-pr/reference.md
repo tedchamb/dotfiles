@@ -149,9 +149,20 @@ Report the pull request's link, what you checked and removed, any worktree you l
 
 For a local branch with no pull request, use `git branch BRANCH SHA`.
 
+## Read-only inventory
+
+From the trusted main checkout, use `bash 'SKILL/inventory.sh' summary`,
+`git worktree list --porcelain`, `git branch -vv`, the cleanup marks and
+read-only GitHub PR lookups. `SKILL` is the absolute installed skill
+folder. Use `git ls-remote --heads origin` if live branch names are needed.
+Describe cached refs as potentially stale. Report unknowns, skipped folders
+and any review copies known to the session privately. Don't enter other
+worktrees, fetch, prune, mark, switch, archive or remove anything. Stop
+here; only an explicit cleanup request uses D.
+
 ## Explicit inventory
 
-D. **When asked,** before listing or removing anything, run step 1's scoped
+D. **Only for explicit cleanup,** before listing or removing anything, run step 1's scoped
    `origin` fetch unless it succeeded in this phase (a pre-merge fetch never
    counts after merging). This is required even
    if A listed nothing or `FETCH_HEAD` is recent. Stop on failure. Resolve

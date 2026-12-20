@@ -310,6 +310,10 @@ EOF
 if [[ $1 == worktree && $2 == list ]]; then
   if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain]'; exit 129; fi
   if [[ $4 == -z ]]; then exit 129; fi
+  if [[ ${LEGACY_BAD:-} == 1 ]]; then
+    printf 'worktree /main\nHEAD %040d\nbranch refs/heads/main\n\nworktree /path\n\nHEAD %040d\nbranch refs/heads/topic\n\n' 0 0
+    exit
+  fi
 fi
 PATH=${PATH#*:}
 exec git "$@"
@@ -317,6 +321,7 @@ EOF
   chmod +x "$HOME/legacy-git/git"
   PATH="$HOME/legacy-git:$PATH" bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > legacy.out
   cmp inventory.out legacy.out
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=1 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2>&1; then exit 1; fi
   git worktree add -q --detach "$HOME/unborn"
   git -C "$HOME/unborn" symbolic-ref HEAD refs/heads/unborn-topic
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main unborn-topic > /dev/null 2> unborn.err; then
@@ -342,6 +347,10 @@ EOF
   grep -Fq '[shortened]' details
   git diff --no-renames --name-only -z "$merge^1" "$merge" -- | tr '\0' '\n' > full-paths
   grep -Fxq "$long" full-paths
+  unchanged=$(echo 'unchanged merge' | g commit-tree 'HEAD^{tree}' -p HEAD -p "$stale")
+  echo "$unchanged" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fq '(no changed paths)' details
+  if grep -q 'shortened' details; then exit 1; fi
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
@@ -645,6 +654,7 @@ checkLink "$legacy"
   for mode in first branch; do
     if GIT_TRACE="$HOME/$mode.trace" checks "$mode" history > "$HOME/unique"; then exit 1; else test "$?" = 1; fi
     count=$(grep -Ec '^[0-9a-f]{40}$' "$HOME/unique")
+    grep -q 'Preview limit reached' "$HOME/unique"
     if [[ $mode == first ]]; then test "$count" = 1; else test "$count" = 3; fi
     test "$(grep -c 'rev-parse -q --verify .*\^2' "$HOME/$mode.trace")" = "$count"
   done
