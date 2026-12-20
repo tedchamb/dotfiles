@@ -128,10 +128,21 @@ otherwise pick another remote, such as `upstream`.
      `git merge-base --is-ancestor 'SHA' HEADREFOID` in the main checkout says of the
      commit `git worktree list --porcelain` shows for it. Any other may hold someone
      else's pull request, whose code may have run there and changed its `.git` file,
-     hooks or config: run no git in it, say what it is, and ask. Then check that git
-     reaches that folder, not another repository, as it would if the worktree was moved
-     or its `.git` file is gone. This prints nothing when it does; if it prints
-     anything, run no more git there, say what it is, and ask:
+     hooks or config: run no git in it, say what it is, and ask.
+
+     **Before running any git in a linked worktree**, run this from the trusted main
+     checkout. `SKILL` is the absolute path of this installed skill's folder, not a
+     path in the worktree. It checks the `.git` file, this repository's admin folder
+     and the link back to that worktree. Skip this script for a standalone clone.
+     If it fails or can't run, run no git there, don't merge or remove the worktree,
+     and tell the user why and ask.
+
+     ```bash
+     bash 'SKILL/check-worktree.sh' 'WORKTREE'
+     ```
+
+     Then check that git reaches that folder. If this prints anything, run no more
+     git there, say what it is, and ask:
 
      ```bash
      [ "$(git -C 'WORKTREE' rev-parse --show-toplevel)" -ef 'WORKTREE' ] || echo "check failed"

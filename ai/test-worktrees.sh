@@ -282,6 +282,27 @@ test "$linuxPath" = "$second/.claude/worktrees/linux-feature"
 test "$(cat "$linuxPath/.env")" = local-value
 test -z "$(git -C "$second" status --porcelain)"
 
+# Check the registration from the main checkout, before running git in the worktree.
+checkLink() {
+  (cd "$first" && bash "$repo/skills/clean-up-merged-pr/check-worktree.sh" "$1")
+}
+checkLink "$legacy"
+relative="$HOME/relative worktree"
+git -C "$first" -c worktree.useRelativePaths=true worktree add -q --detach "$relative"
+checkLink "$relative"
+if checkLink "$linuxPath" 2> /dev/null; then exit 1; fi
+mv "$legacy/.git" "$HOME/original-link"
+# An absolute pointer into the right repository but the wrong worktree.
+otherAdmin=$(git -C "$first" rev-parse --resolve-git-dir "$relative/.git")
+printf 'gitdir: %s\n' "$otherAdmin" > "$legacy/.git"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+rm "$legacy/.git"
+ln -s "$HOME/original-link" "$legacy/.git"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+rm "$legacy/.git"
+git init -q "$legacy"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+
 # Omarchy's ga can visit an existing worktree. Neither that nor asking for help should
 # grant trust to the mise config in a folder we haven't reviewed.
 (
