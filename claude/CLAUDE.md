@@ -94,21 +94,22 @@ don't block a merge.
   remote branch without asking if it's in the same repository and still
   points to the PR's head commit. Never delete the base or default branch.
 - After you merge a PR, clean it up in the same task. If you're working in
-  its worktree, leave that worktree and its local branch, clean up the rest,
-  and tell me the worktree goes at a later clean-up once I archive this
-  session in the desktop app, or close it in a terminal.
+  its worktree, leave that worktree and its local branch, and clean up the
+  rest. The desktop app removes a session's worktree when it archives the
+  session.
 - Some PRs I merge myself, and an agent can't remove the worktree it works
   in. So after you open or merge a PR, while you wait for its reviews and
   checks, also clean up my other merged PRs in that repository, as
   `clean-up-merged-pr` says for all of them at once. It looks at this
-  machine's worktrees and branches, covers only my own PRs, asks nothing,
-  says nothing unless it removed something, and leaves anything in use or in
-  doubt.
+  machine's branches and worktrees, leaving agent apps' session worktrees to
+  the apps. It covers only my own PRs, asks nothing, says nothing unless it
+  removed something, and leaves anything in use or in doubt.
 - Remove worktrees and clones you made only to review or test a change once
   the review is posted or the test has run, after the checks
   `clean-up-merged-pr` makes before removing a worktree. For a clone, also
-  check that `git stash list` and `git log --branches --tags --not --remotes`
-  print nothing. On macOS, also remove their DerivedData as it says.
+  check that `git stash list` and `git log HEAD --branches --tags --not
+  --remotes` print nothing. On macOS, also remove their DerivedData as it
+  says.
 - Leave the branches and worktrees of PRs closed without merging. When I ask
   you to clean up stale branches or worktrees, list them, say whether the
   base branch already has their changes, and ask.
