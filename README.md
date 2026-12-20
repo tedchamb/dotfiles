@@ -816,6 +816,10 @@ before review. Merging remains manual by default. The owner can explicitly
 authorize a merge or give standing permission in a specific repository's
 trusted default-branch instructions. This never waives tests or reviews.
 
+Agents [ask before running code from other authors' PRs](claude/CLAUDE.md#running-code-from-other-authors-prs),
+even in a container or VM. Without approval they can still review the
+diff and existing check results as text.
+
 Each [required PR review](claude/CLAUDE.md#independent-pr-reviews) needs its
 own independent expert agent. Use the full diff at the PR's current head to
 decide which reviews apply:

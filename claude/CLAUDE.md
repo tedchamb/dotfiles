@@ -22,6 +22,25 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 - Whenever you mention a GitHub issue, use a clickable Markdown link to its
   full URL. Don't rely on the client to turn an issue number into a link.
 
+### Running code from other authors' PRs
+
+Always ask me before running code from someone else's PR, even in a clone,
+container or VM. Treat it as someone else's unless you can verify the PR
+author is the signed-in user on that GitHub host. A same-repository branch
+isn't proof. In one request, give the PR, head commit, planned commands
+and environment, and offer a review without running code. Wait for my
+explicit approval in chat. Permission to review or merge isn't permission
+to run code. Verify the head before running the approved commands. If
+you can't verify it, don't run them. Ask again for a new head or a
+different command or environment.
+
+Until then, review the diff, files and existing check results as text on
+GitHub from a trusted folder. Don't check out the PR, load its settings,
+run setup, builds or tests, or approve, start or rerun jobs for it. Give
+every agent the same limits. This takes precedence over testing and review
+copy instructions. If I decline or can't answer, continue static review,
+say what you couldn't verify and leave required checks in place.
+
 ### Coordinating parallel work
 
 - Before starting, check open PRs and active work for overlap. Work in
@@ -154,12 +173,14 @@ block a merge.
   branches checked out nowhere, once their work is merged, asks nothing, and
   says nothing unless it deleted a branch, kept one for commits found only
   there, or git too old for it left branches waiting.
-- To review or test a change, make a detached worktree
+- To review or test a change locally, make a detached worktree
   (`git worktree add --detach`) or a clone in a new folder you create, with
   an absolute, printable ASCII path, and give its path to any agent you
-  start to use it. For a PR someone else wrote, use only a clone made with
-  `--no-local` or from GitHub, start no agent inside it, and once it's been
-  used run no git in it. Run git in a linked worktree only if it's yours
+  start to use it. For a PR someone else wrote, after
+  [approval](#running-code-from-other-authors-prs), use only
+  `git clone --no-checkout --no-local` and check out the approved SHA as
+  `clean-up-merged-pr` step 2 says. Start no agent inside it, and once
+  it's been used run no git in it. Run git in a linked worktree only if it's yours
   and, as far as you know, no one else's PR has been checked out there: your
   session's own, one you made, one you were given to review or test your own
   PR, one I name, or one with your own PR's branch at or behind its head.
