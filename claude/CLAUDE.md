@@ -96,18 +96,21 @@ block a merge.
   points to the PR's head commit. Never delete the base or default branch.
 - Before you merge or close a PR, or turn on its auto-merge, run the checks
   `clean-up-merged-pr` gives for that on your own session's linked worktree,
-  for any PR your session opened, whichever folder you opened it from, and
-  on any linked worktree that has its branch checked out, but not on the
-  main checkout. The desktop app archives a session when its PR merges or
-  closes and removes its worktree, whatever branch it's on: ignored and
+  for any PR your session opened, whichever folder you opened it from, on
+  the worktree of the session that opened it if that's another and you know
+  it, and on any linked worktree that has its branch checked out, but not on
+  the main checkout. The desktop app archives a session when its PR merges
+  or closes and removes its worktree, whatever branch it's on: ignored and
   untracked files, such as `.env`, go for good, and uncommitted changes stay
   only for a while. If the checks find anything, tell me what in chat, not
   on the PR, and don't merge or close it until I've answered. Do the same
   when you open a PR from a worktree or tell me one is ready to merge; at
   the merge or close, check again and ask about anything I haven't answered.
-  In the desktop app, while your session's PR is open, start the next change
-  in a new session, or ask me to start one. Merge with `gh pr merge
-  --match-head-commit`, never with `--delete-branch`.
+  While its auto-merge is on, check again before each push to it. In the
+  desktop app, while your session's PR is open, start the next change in a
+  new session, or ask me to start one. Merge with `gh pr merge
+  --match-head-commit` and the repository's merge method, never with
+  `--delete-branch`.
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
@@ -126,13 +129,14 @@ block a merge.
   printable ASCII path, and give its path to any agent you start to use it.
   For a PR someone else wrote, use only a clone made with `--no-local` or
   from GitHub, start no agent inside it, and once it's been used run no git
-  in it, nor in any worktree that may hold one. Once the review is posted or
-  the test has run, remove those folders: a copy of your own PR after the
-  checks `clean-up-merged-pr` step 2 makes for a worktree or a clone, and a
-  copy of someone else's as that skill says. First check that the folder
-  isn't a link and that `pwd -P` in it gives what it gave when you made it.
-  Never remove a folder because an agent says it made it. On macOS, also
-  remove their DerivedData as `clean-up-merged-pr` says.
+  in it, nor in any worktree that may hold one or whose origin you don't
+  know. Once the review is posted or the test has run, remove those folders:
+  a copy of your own PR after the checks `clean-up-merged-pr` step 2 makes
+  for a worktree or a clone, and a copy of someone else's as that skill
+  says. First check that the folder isn't a link and that `realpath` gives
+  what it gave when you made it, without going into it. Never remove a
+  folder because an agent says it made it. On macOS, also remove their
+  DerivedData as `clean-up-merged-pr` says.
 - Leave the branches of PRs closed without merging, and any worktrees of
   theirs the desktop app hasn't removed. When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has
