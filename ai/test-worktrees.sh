@@ -328,6 +328,11 @@ if [[ $1 == worktree && $2 == list ]]; then
     printf 'worktree %s\nHEAD %040d\nbranch refs/heads/topic\n\n' "$HOME/busy" 0
     exit
   fi
+  if [[ ${LEGACY_BAD:-} == 3 ]]; then
+    PATH=${PATH#*:}
+    git worktree list --porcelain | sed 's|/busy$|/different|'
+    exit
+  fi
 fi
 PATH=${PATH#*:}
 exec git "$@"
@@ -337,6 +342,12 @@ EOF
   cmp inventory.out legacy.out
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=1 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2>&1; then exit 1; fi
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=2 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths "$HOME/busy" > /dev/null 2>&1; then exit 1; fi
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=3 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2> mismatch; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -q 'Ambiguous worktree listing' mismatch
   git worktree add -q --detach "$HOME/unborn"
   git -C "$HOME/unborn" symbolic-ref HEAD refs/heads/unborn-topic
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main unborn-topic > /dev/null 2> unborn.err; then
@@ -785,6 +796,7 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   git clone -q "$HOME/origin.git" "$HOME/parent"
   cd "$HOME/parent"
   git -c protocol.file.allow=always submodule add -q "$HOME/seed" 'child module'
+  git -c protocol.file.allow=always submodule add -q "$HOME/seed" objects
   g commit -qm 'add submodule'
   git worktree add -q --detach "$HOME/with modules"
   copy="$HOME/with modules"

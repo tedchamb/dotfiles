@@ -107,10 +107,11 @@ Handle the NUL-separated names as data.
 Never post local paths, filenames, subjects or private details on GitHub.
 
 If merging or closing may archive this session, tell the user what will
-remain **before** doing it. Send the verified outcome to the originating
-private conversation if available. Otherwise leave a private handoff
-outside the worktree in persistent session state and surface it on resume;
-don't claim cleanup succeeded in advance.
+remain **before** doing it. Record a pending private handoff outside the
+worktree in persistent session state first. Update it with the verified
+outcome and send that to the originating private conversation if available.
+On resume, reconcile pending work with GitHub and local state. Never
+claim cleanup succeeded in advance.
 
 Names come from whoever made them. Before you write a value into a command, check it as
 text: a branch name must match `^[A-Za-z0-9_./-]+$` and not start with `-`, a pull
@@ -238,8 +239,8 @@ otherwise pick another remote, such as `upstream`.
      include the clone's branches, tags, stashes and reflogs, unfiltered.
      Keep the clone if any other worktree depends on it. If the list of
      clone commits is truncated, rerun with `SHOW_ALL_COMMITS=1` before deciding.
-     This expands the clone's history only. For submodules use the command
-     printed with the finding in that trusted submodule:
+     This expands the clone's history only. See [full commit lists](reference.md#full-commit-lists)
+     for trusted submodules and omitted file lists. For the clone run:
 
      ```bash
      bash 'SKILL/checks.sh' clone 'HEADREFOID' - 'CLONE'
