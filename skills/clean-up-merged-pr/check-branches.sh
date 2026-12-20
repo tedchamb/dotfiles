@@ -52,7 +52,10 @@ matches=$({
     else {
       sub(/^branch\./, "", key)
       if (sub(/\.remote$/, "", key)) remote["b" key]=$3
-      else { sub(/\.merge$/, "", key); merge["b" key]=$3 }
+      else {
+        sub(/\.merge$/, "", key)
+        if (!("b" key in merge)) merge["b" key]=$3
+      }
     }
     next
   }
@@ -63,9 +66,9 @@ matches=$({
     tracks=(merge[b] == "refs/heads/" name)
     byName=(b == "b" name && b != "b" def)
     if (fork == "-") {
-      matchHead=(byName || (b != "b" def && tracks && fromBase))
+      matchHead=(byName || (tracks && fromBase))
     } else {
-      matchHead=(byName || b == "b" parts[2] "/" name || (b != "b" def && tracks && src == tolower(fork)))
+      matchHead=(byName || b == "b" parts[2] "/" name || (tracks && src == tolower(fork)))
     }
     if ((b in explicit) || pull || matchHead) {
       if (NF != 3) exit 2

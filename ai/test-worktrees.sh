@@ -321,6 +321,7 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git config branch.alias.merge refs/pull/12/head
   git config branch.by-url.remote git@github.com:user/project.git
   git config branch.by-url.merge refs/heads/main
+  git config --add branch.by-url.merge refs/heads/other
   git config branch.narrow.remote contributor
   git config branch.narrow.merge refs/heads/main
   git config branch.unrelated.remote origin
@@ -344,6 +345,19 @@ second=$(cd "$HOME/two/project" && pwd -P)
   if forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
   test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+  git switch -q --detach
+  git worktree add -q "$HOME/fork main" main
+  git remote rename origin upstream
+  git remote add origin https://github.com/user/project.git
+  git update-ref refs/remotes/origin/main "$head"
+  git config branch.main.remote origin
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main \
+      --pr 12 upstream github.com/user/project "$HOME/alias copy" > /dev/null 2> "$HOME/fork.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq "$HOME/fork main" "$HOME/fork.err"
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.

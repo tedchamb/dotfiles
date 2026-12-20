@@ -103,14 +103,20 @@ folderCheck() {
       branches+=("${name#refs/heads/}")
     elif [[ $? != 1 ]]; then fail "can't read worktree branch"; fi
   else
+    if [[ ${SHOW_ALL_COMMITS:-0} == 1 ]]; then
+      local codes
+      if cloneCommits "$path" "${exclude[@]}" |
+          awk 'NR==1 {print "Local commits:"} {print} END {if (NR) exit 10}'; then
+        return 0
+      else
+        codes=("${PIPESTATUS[@]}")
+        [[ ${codes[0]} == 0 && ${codes[1]} == 10 ]] || fail "can't list clone commits"
+        status=1
+        return 0
+      fi
+    fi
     out=$(cloneCommits "$path" "${exclude[@]}" |
       awk 'NR<=3; END {if (NR>3) print NR-3 " more: rerun with SHOW_ALL_COMMITS=1"}')
-    if [[ ${SHOW_ALL_COMMITS:-0} == 1 && $out == *" more:"* ]]; then
-      echo "Local commits:"
-      cloneCommits "$path" "${exclude[@]}"
-      status=1
-      return
-    fi
   fi
   report "Local commits" "$out"
 }
@@ -138,7 +144,6 @@ case $mode in
     if [[ ${1:-} == --pr ]]; then
       [[ $# -ge 4 ]] || fail "missing PR metadata"
       branches+=("$1" "$2" "$3" "$4")
-      if [[ $4 != - ]]; then registered=; fi
       shift 4
     fi
     if [[ -n $registered && ! $registered -ef $main ]]; then
