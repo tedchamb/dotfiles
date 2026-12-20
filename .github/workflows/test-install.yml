@@ -957,17 +957,6 @@ jobs:
           $crlf = git ls-files --eol | Select-String 'w/crlf'
           if ($crlf) { $crlf; throw 'These files have CRLF line endings in the checkout' }
 
-      - name: Check linked worktree paths and CRLF metadata in Git Bash
-        if: matrix.shell == 'pwsh'
-        shell: bash
-        run: |
-          tree="$(cygpath -m "$RUNNER_TEMP")/linked worktree"
-          git worktree add -q --detach "$tree" HEAD
-          bash skills/clean-up-merged-pr/check-worktree.sh "$tree"
-          printf '%s\r\n' "$(cat "$tree/.git")" > "$tree/.git"
-          bash skills/clean-up-merged-pr/check-worktree.sh "$tree"
-          git worktree remove "$tree"
-
       - name: Give Claude Code instructions and settings of this machine's own
         run: |
           New-Item -ItemType Directory -Force "$HOME\.claude" | Out-Null
@@ -1008,6 +997,17 @@ jobs:
               Assert ($link.LinkType -eq 'Junction' -and @($link.Target)[0] -eq $skill.FullName) "$($skill.Name) in $skillsFolder"
             }
           }
+
+      - name: Check linked worktree paths and CRLF metadata through the installed Git Bash skills
+        if: matrix.shell == 'pwsh'
+        shell: bash
+        run: |
+          tree="$(cygpath -m "$RUNNER_TEMP")/linked worktree"
+          git worktree add -q --detach "$tree" HEAD
+          bash "$HOME/.claude/skills/clean-up-merged-pr/check-worktree.sh" "$tree"
+          printf '%s\r\n' "$(cat "$tree/.git")" > "$tree/.git"
+          bash "$HOME/.copilot/skills/clean-up-merged-pr/check-worktree.sh" "$tree"
+          git worktree remove "$tree"
 
       - name: Check the status line and notification hook in Git Bash, as Claude Code runs them
         run: |
