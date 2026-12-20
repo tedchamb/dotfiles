@@ -7,6 +7,10 @@ description: Cleans up after a pull request is merged. It checks that the merge 
 
 The commands are for bash: Git Bash on Windows.
 
+Start in the trusted main checkout. If you're in a linked worktree, run no git
+there until you've checked its ownership and links from the main checkout as
+step 2 says. If you can't find the main checkout safely, stop and ask.
+
 Delete nothing until the checks in steps 1 to 3 pass. A review or test copy of your own
 pull request needs only step 2's checks for a worktree or a clone, and a copy of someone
 else's only the checks its paragraph in step 2 gives. If one fails, stop and say what
@@ -128,10 +132,27 @@ otherwise pick another remote, such as `upstream`.
      `git merge-base --is-ancestor 'SHA' HEADREFOID` in the main checkout says of the
      commit `git worktree list --porcelain` shows for it. Any other may hold someone
      else's pull request, whose code may have run there and changed its `.git` file,
-     hooks or config: run no git in it, say what it is, and ask. Then check that git
-     reaches that folder, not another repository, as it would if the worktree was moved
-     or its `.git` file is gone. This prints nothing when it does; if it prints
-     anything, run no more git there, say what it is, and ask:
+     hooks or config: run no git in it, say what it is, and ask.
+
+     For a detached worktree you didn't make, its current commit, even one on
+     `DEFAULT`, doesn't tell you what ran there before. Unless you know its history,
+     ask the user to confirm it hasn't held someone else's pull request. Naming it
+     for removal alone isn't confirmation. If in doubt, run no git there.
+
+     **Before running any git in a linked worktree**, run this from the trusted main
+     checkout. `SKILL` is the absolute path of this installed skill's folder, not a
+     path in the worktree. It checks the `.git` file, this repository's admin folder
+     and the link back to that worktree. Skip this script for a standalone clone.
+     If it fails or can't run, run no git there, don't merge the pull request or
+     remove the worktree. Explain why and ask for the path or registration to be
+     corrected. Run the check again; only continue once it passes.
+
+     ```bash
+     bash 'SKILL/check-worktree.sh' 'WORKTREE'
+     ```
+
+     Then check that git reaches that folder. If this prints anything, run no more
+     git there, say what it is, and ask:
 
      ```bash
      [ "$(git -C 'WORKTREE' rev-parse --show-toplevel)" -ef 'WORKTREE' ] || echo "check failed"

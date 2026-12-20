@@ -282,6 +282,54 @@ test "$linuxPath" = "$second/.claude/worktrees/linux-feature"
 test "$(cat "$linuxPath/.env")" = local-value
 test -z "$(git -C "$second" status --porcelain)"
 
+# Check the registration from the main checkout, before running git in the worktree.
+checkLink() {
+  (cd "$first" && bash "$repo/skills/clean-up-merged-pr/check-worktree.sh" "$1")
+}
+checkLink "$legacy"
+relative="$HOME/relative worktree"
+if [[ $(git -C "$first" worktree add -h 2>&1) == *relative-paths* ]]; then
+  git -C "$first" worktree add -q --detach --relative-paths "$relative"
+  grep -q '^gitdir: \.\./' "$relative/.git"
+else
+  git -C "$first" worktree add -q --detach "$relative"
+fi
+checkLink "$relative"
+if GIT_DIR="$first/.git" checkLink "$relative" 2> /dev/null; then exit 1; fi
+ln -s "$legacy" "$HOME/linked-worktree"
+if checkLink "$HOME/linked-worktree" 2> "$HOME/link.err"; then exit 1; fi
+grep -Fq "$HOME/linked-worktree: the worktree folder is a symbolic link" "$HOME/link.err"
+if checkLink "$HOME/linked-worktree/" 2> /dev/null; then exit 1; fi
+if checkLink "$linuxPath" 2> /dev/null; then exit 1; fi
+otherAdmin=$(git -C "$first" rev-parse --resolve-git-dir "$relative/.git")
+for link in commondir gitdir; do
+  mv "$otherAdmin/$link" "$otherAdmin/saved"
+  ln -s saved "$otherAdmin/$link"
+  if checkLink "$relative" 2> /dev/null; then exit 1; fi
+  rm "$otherAdmin/$link"
+  printf '%s' "$(cat "$otherAdmin/saved")" > "$otherAdmin/$link"
+  checkLink "$relative"
+  printf '%32768s' x > "$otherAdmin/$link"
+  if checkLink "$relative" 2> "$HOME/link.err"; then exit 1; fi
+  grep -Fq "oversized or invalid $link" "$HOME/link.err"
+  mv "$otherAdmin/saved" "$otherAdmin/$link"
+done
+mv "$legacy/.git" "$HOME/original-link"
+printf '%s\0extra\n' "$(cat "$HOME/original-link")" > "$legacy/.git"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+printf 'gitdir: %32768s\n' x > "$legacy/.git"
+if checkLink "$legacy" 2> "$HOME/link.err"; then exit 1; fi
+grep -Fq 'oversized or invalid .git' "$HOME/link.err"
+# An absolute pointer into the right repository but the wrong worktree.
+printf 'gitdir: %s\n' "$otherAdmin" > "$legacy/.git"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+rm "$legacy/.git"
+ln -s "$HOME/original-link" "$legacy/.git"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+rm "$legacy/.git"
+git init -q "$legacy"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+
 # Omarchy's ga can visit an existing worktree. Neither that nor asking for help should
 # grant trust to the mise config in a folder we haven't reviewed.
 (
