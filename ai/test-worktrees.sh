@@ -242,12 +242,32 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   git clone -q "$HOME/origin.git" "$HOME/candidates"
   cd "$HOME/candidates"
   candidates() { bash "$repo/skills/clean-up-merged-pr/candidates.sh" refs/remotes/origin/main "$1"; }
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  test ! -s inventory.out
   git branch -q --track unpushed origin/main
   candidates before > listing
   test ! -s listing
   tip=$(git rev-parse HEAD)
   git update-ref refs/remotes/origin/topic "$tip"
   git branch -q --track local origin/topic
+  # Release the worktree between the upstream list and the candidate list.
+  # Its live upstream wasn't in the first scan, so it cannot be classified.
+  git worktree add -q "$HOME/during-scan" local
+  mkdir "$HOME/release-during-scan"
+  cat > "$HOME/release-during-scan/git" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#*:}
+if [[ $1 == for-each-ref && $2 == --format=*upstream* ]]; then
+  git "$@" || exit 1
+  git worktree remove "$HOME/during-scan"
+  exit
+fi
+exec git "$@"
+EOF
+  chmod +x "$HOME/release-during-scan/git"
+  PATH="$HOME/release-during-scan:$PATH" candidates after > listing
+  test ! -e "$HOME/during-scan"
+  test ! -s listing
   touch -t 200101010000 .git/FETCH_HEAD
   candidates before > listing
   grep -qx "$(printf 'live\tlocal\t%s\ttopic' "$tip")" listing
@@ -270,6 +290,12 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   git remote add upstream "$HOME/seed"
   stale=$(echo 'fork only' | g commit-tree 'HEAD^{tree}' -p HEAD)
   git update-ref refs/remotes/origin/main "$stale"
+  export GIT_CONFIG_GLOBAL="$HOME/fixture.gitconfig"
+  git config --global branch.local.cleanUpChecked "$stale"
+  candidates after > listing
+  test ! -s listing
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  grep -Fq '1 marked branch,' inventory.out
   git fetch -q upstream '+refs/heads/main:refs/remotes/upstream/main'
   test "$(git rev-parse origin/main)" = "$stale"
   git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
@@ -278,6 +304,139 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   git update-ref refs/remotes/origin/main "$stale"
   candidates after > listing
   grep -qx "$(printf 'merged\tintegrated\t%s' "$tip")" listing
+  git worktree add -q "$HOME/busy" integrated
+  git worktree add -q --detach "$HOME/review checkout" "$tip"
+  for i in {1..12}; do git branch "merged-$i" "$tip"; done
+  candidates after > listing
+  test "$(grep -c '^merged' listing)" = 10
+  if grep -q integrated listing; then exit 1; fi
+  snapshot() {
+    git for-each-ref --format='%(refname) %(objectname)'
+    git config --local --get-regexp cleanupchecked
+    git worktree list --porcelain
+  }
+  snapshot > before-inventory
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  snapshot > after-inventory
+  cmp before-inventory after-inventory
+  grep -Fq '1 marked branch, 2 worktree registrations (1 detached)' inventory.out
+  mkdir "$HOME/legacy-git"
+  cat > "$HOME/legacy-git/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == worktree && $2 == list ]]; then
+  if [[ -n ${MODERN_BAD:-} ]]; then
+    if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain [-z]]'; exit 129; fi
+    if [[ $MODERN_BAD == truncated ]]; then
+      printf 'worktree %s\0HEAD %040d\0branch refs/heads/main\0\0worktree /partial' "$PWD" 0
+    elif [[ $MODERN_BAD == omitted ]]; then
+      printf 'worktree %s\0HEAD %040d\0branch refs/heads/main\0\0' "$PWD" 0
+    fi
+    exit 0
+  fi
+  if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain]'; exit 129; fi
+  if [[ $4 == -z ]]; then exit 129; fi
+  if [[ ${LEGACY_BAD:-} == 1 ]]; then
+    printf 'worktree /main\nHEAD %040d\nbranch refs/heads/main\n\nworktree /path\n\nHEAD %040d\nbranch refs/heads/topic\n\n' 0 0
+    exit
+  fi
+  if [[ ${LEGACY_BAD:-} == 2 ]]; then
+    PATH=${PATH#*:}
+    git worktree list --porcelain
+    printf 'worktree %s\nHEAD %040d\nbranch refs/heads/topic\n\n' "$HOME/busy" 0
+    exit
+  fi
+  if [[ ${LEGACY_BAD:-} == 3 ]]; then
+    PATH=${PATH#*:}
+    git worktree list --porcelain | sed 's|/busy$|/different|'
+    exit
+  fi
+fi
+PATH=${PATH#*:}
+exec git "$@"
+EOF
+  chmod +x "$HOME/legacy-git/git"
+  PATH="$HOME/legacy-git:$PATH" bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > legacy.out
+  cmp inventory.out legacy.out
+  for bad in empty truncated omitted; do
+    if PATH="$HOME/legacy-git:$PATH" MODERN_BAD=$bad bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > partial 2> mismatch; then
+      exit 1
+    fi
+    test ! -s partial
+    grep -q 'counts unknown' mismatch
+  done
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=1 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2>&1; then exit 1; fi
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=2 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths "$HOME/busy" > /dev/null 2>&1; then exit 1; fi
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=3 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2> mismatch; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -q 'Ambiguous worktree listing' mismatch
+  if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=3 bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > partial 2> mismatch; then exit 1; fi
+  test ! -s partial
+  grep -q 'counts unknown' mismatch
+  git worktree add -q --detach "$HOME/unborn"
+  git -C "$HOME/unborn" symbolic-ref HEAD refs/heads/unborn-topic
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main unborn-topic > /dev/null 2> unborn.err; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq 'unborn branch' unborn.err
+  git config branch.unborn-topic.remote origin
+  git config branch.unborn-topic.merge refs/pull/42/head
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main other \
+      --pr 42 origin - > /dev/null 2> unborn.err; then exit 1; else test "$?" = 2; fi
+  grep -Fq 'unborn branch' unborn.err
+  git update-ref refs/heads/local "$stale"
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  grep -Fq '0 marked branches' inventory.out
+  long=$(printf '%190s' x | tr ' ' x)
+  echo a > "$long"
+  echo b > '   '
+  echo c > ' leading'
+  echo d > 'trailing '
+  git add -- "$long" '   ' ' leading' 'trailing '
+  g commit -qm 'path preview'
+  git rev-parse HEAD | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fq '[shortened]' details
+  grep -Fq '"   "' details
+  grep -Fxq '  - " leading"' details
+  grep -Fxq '  - "trailing "' details
+  merge=$(echo 'preview merge' | g commit-tree 'HEAD^{tree}' -p "$stale" -p HEAD)
+  echo "$merge" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  test "$(grep -cFx "$merge" details)" = 1
+  grep -Fq '[shortened]' details
+  git diff --ignore-submodules=none --no-renames --name-only -z "$merge^1" "$merge" -- | tr '\0' '\n' > full-paths
+  grep -Fxq "$long" full-paths
+  unchanged=$(echo 'unchanged merge' | g commit-tree 'HEAD^{tree}' -p HEAD -p "$stale")
+  echo "$unchanged" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fq '(no changed paths)' details
+  if grep -q 'shortened' details; then exit 1; fi
+  git update-index --add --cacheinfo "160000,$tip,module"
+  gitlink=$(echo gitlink | g commit-tree "$(git write-tree)" -p HEAD -p "$stale")
+  git config diff.ignoreSubmodules all
+  echo "$gitlink" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fxq '  - module' details
+  git diff --ignore-submodules=none --no-renames --name-only -z "$gitlink^1" "$gitlink" -- | tr '\0' '\n' > full-paths
+  grep -Fxq module full-paths
+  for i in {1..10}; do echo "$i" > "path-$i"; done
+  git add -- path-*
+  echo 'many files' | g commit-tree "$(git write-tree)" -p HEAD |
+    bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fxq '  ... 3 more paths' details
+  for i in {1..129}; do
+    printf 'commit refs/heads/batch\ncommitter CI <ci@example.invalid> now\ndata <<END\nbatch %d\nEND\n\n' "$i"
+  done | git fast-import --quiet --date-format=now
+  git rev-list batch | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  test "$(grep -c '^  batch ' details)" = 129
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main batch > preview; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  test "$(grep -c '^  batch ' preview)" = 10
+  grep -Fxq '129 not in PR or default' preview
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
@@ -379,6 +538,13 @@ second=$(cd "$HOME/two/project" && pwd -P)
   if grep -Fq "$HOME/alias copy" "$HOME/omit.trace"; then exit 1; fi
   if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
   test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+  # Git permits two registrations for one branch when explicitly requested.
+  git worktree add -q --force "$HOME/second alias" alias
+  if forkCheck "$HOME/alias copy" > /dev/null 2> "$HOME/duplicates"; then exit 1; else test "$?" = 2; fi
+  grep -Fq "$(printf '%q' "$HOME/second alias")" "$HOME/duplicates"
+  if forkCheck "$HOME/alias copy" "$HOME/second alias" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+  git worktree remove "$HOME/second alias"
   git switch -q --detach
   git worktree add -q "$HOME/fork main" main
   git remote rename origin upstream
@@ -391,7 +557,7 @@ second=$(cd "$HOME/two/project" && pwd -P)
   else
     test "$?" = 2
   fi
-  grep -Fq "$HOME/fork main" "$HOME/fork.err"
+  grep -Fq "$(printf '%q' "$HOME/fork main")" "$HOME/fork.err"
   git worktree remove "$HOME/fork main"
   git switch -q main
   g commit --allow-empty -qm 'unpublished fork default'
@@ -413,7 +579,11 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git worktree add -q "$PWD"$'\n' named-ref
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
       --pr 13 upstream github.com/user/project > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
-  grep -Fq 'named-ref (head upstream)' "$HOME/fork.err"
+  if [[ $(git worktree list -h 2>&1) == *-z* ]]; then
+    grep -Fq 'named-ref (head upstream)' "$HOME/fork.err"
+  else
+    grep -Fq 'Ambiguous worktree listing' "$HOME/fork.err"
+  fi
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
@@ -493,6 +663,15 @@ checkLink "$legacy"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
   cp "$first/.env" "$legacy/.env"
   checks before ci/legacy "$legacy" > "$HOME/preflight"
+  mkdir "$HOME/compare-failure"
+  printf '#!/bin/sh\nexit 2\n' > "$HOME/compare-failure/cmp"
+  chmod +x "$HOME/compare-failure/cmp"
+  if PATH="$HOME/compare-failure:$PATH" checks worktree "$legacy" > "$HOME/preflight" 2>&1; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -q 'cannot compare' "$HOME/preflight"
   if (cd "$legacy" && checks worktree "$legacy") > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   git worktree add -q --detach "$HOME/sibling"
   if (cd "$HOME/sibling" && checks worktree "$legacy") > /dev/null 2> "$HOME/sibling.err"; then
@@ -542,6 +721,19 @@ checkLink "$legacy"
     reworded=$(echo reworded | g commit-tree 'HEAD^{tree}' -p 'HEAD^')
     git branch equivalent "$reworded"
     checks branch equivalent
+    # Whitespace changes keep the patch ID but not the resulting tree.
+    (
+      export GIT_INDEX_FILE="$HOME/different-index"
+      git read-tree HEAD
+      blob=$(printf 't wo\n' | git hash-object -w --stdin)
+      git update-index --cacheinfo "100644,$blob,file"
+      near=$(printf 'unpublished spacing\n' | g commit-tree "$(git write-tree)" -p 'HEAD^')
+      git branch near "$near"
+      if checks branch near > "$HOME/near"; then exit 1; else test "$?" = 1; fi
+      grep -Fxq "$near" "$HOME/near"
+      grep -Fq 'unpublished spacing' "$HOME/near"
+      grep -Fxq '  - file' "$HOME/near"
+    )
   fi
   git branch history "$head"
   for n in 1 2 3; do
@@ -552,9 +744,15 @@ checkLink "$legacy"
   for mode in first branch; do
     if GIT_TRACE="$HOME/$mode.trace" checks "$mode" history > "$HOME/unique"; then exit 1; else test "$?" = 1; fi
     count=$(grep -Ec '^[0-9a-f]{40}$' "$HOME/unique")
+    if [[ $mode == first ]]; then
+      grep -q 'Preview limit reached' "$HOME/unique"
+    elif grep -q 'Preview limit reached' "$HOME/unique"; then exit 1; fi
     if [[ $mode == first ]]; then test "$count" = 1; else test "$count" = 3; fi
     test "$(grep -c 'rev-parse -q --verify .*\^2' "$HOME/$mode.trace")" = "$count"
   done
+  { git reflog show --format=%H refs/heads/history && printf '%s\n' refs/heads/history "^$head" '^refs/remotes/origin/main'; } |
+    git rev-list --stdin | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > "$HOME/all-history"
+  test "$(grep -c 'unpublished [123]' "$HOME/all-history")" = 3
   # A failure after some output must not become a normal finding or a pass.
   mkdir "$HOME/failing"
   cat > "$HOME/failing/git" <<'EOF'
@@ -653,6 +851,7 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   git clone -q "$HOME/origin.git" "$HOME/parent"
   cd "$HOME/parent"
   git -c protocol.file.allow=always submodule add -q "$HOME/seed" 'child module'
+  git -c protocol.file.allow=always submodule add -q "$HOME/seed" objects
   g commit -qm 'add submodule'
   git worktree add -q --detach "$HOME/with modules"
   copy="$HOME/with modules"
@@ -663,6 +862,19 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   }
   checkModules
   moduleAdmin=$(git -C "$copy/child module" rev-parse --absolute-git-dir)
+  mkdir "$HOME/nested-failure"
+  cat > "$HOME/nested-failure/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == -C && $2 == */'child module' && $3 == rev-list ]]; then exit 11; fi
+PATH=${PATH#*:}
+exec git "$@"
+EOF
+  chmod +x "$HOME/nested-failure/git"
+  echo retained > "$copy/child module/.env"
+  if PATH="$HOME/nested-failure:$PATH" checkModules 2> "$HOME/nested.err"; then exit 1; else test "$?" = 2; fi
+  grep -q 'Incomplete file checks' "$HOME/modules.out"
+  grep -Fq '.env' "$HOME/modules.out"
+  rm "$copy/child module/.env"
   mkdir "$moduleAdmin/rebase-merge"
   if checkModules; then exit 1; else test "$?" = 1; fi
   grep -Fq 'child module/rebase-merge' "$HOME/modules.out"

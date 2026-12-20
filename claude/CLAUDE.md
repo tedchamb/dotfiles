@@ -248,7 +248,9 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
-  it is to remove if you know.
+  it is to remove if you know. If the app may archive the session, flag
+  expected leftovers before merging and leave the verified outcome in a
+  private conversation or handoff that survives archival, never on the PR.
 - Worktrees are removed by whoever made them: the desktop app when it
   archives a session, `wt done`, or Claude Code when a `--worktree` session
   ends. Remove another session's worktree only when I say to.
@@ -257,7 +259,8 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   default branch already has, as `clean-up-merged-pr` says. It deletes only
   branches checked out nowhere, once their work is merged, asks nothing, and
   says nothing unless it deleted a branch, kept one for commits found only
-  there, or git too old for it left branches waiting.
+  there, or git too old for it left branches waiting. When reporting, include
+  the skill's one-line count of what remains and how to request an inventory.
 - To review or test a change locally, make a detached worktree
   (`git worktree add --detach`) or a clone in a new folder you create, with
   an absolute, printable ASCII path, and give its path to any agent you

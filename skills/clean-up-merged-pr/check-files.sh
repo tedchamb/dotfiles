@@ -18,7 +18,9 @@ sameFile() {
   local from=$1 to=$2 rel=$3
   [[ -f $from/$rel && -f $to/$rel ]] || return 1
   plainPath "$from" "$rel" && plainPath "$to" "$rel" || return 1
-  cmp -s "$from/$rel" "$to/$rel"
+  if cmp -s "$from/$rel" "$to/$rel"; then return 0
+  elif [[ $? == 1 ]]; then return 1
+  else fail "cannot compare $(printf '%q' "$rel")"; fi
 }
 
 files() {
@@ -92,8 +94,11 @@ inspect() {
     inspect "$top" "$dir" '' "$prefix$name/"
     # A gitlink in the parent doesn't publish an object to the submodule remote.
     commits=$(git -C "$sub" rev-list -n 4 HEAD --all --reflog --not --remotes |
-      awk 'NR<=3; NR==4 {print "More local commits omitted; in this trusted submodule run: git rev-list HEAD --all --reflog --not --remotes"}')
-    if [[ -n $commits ]]; then printf 'Submodule %s%s: local commits\n%s\n' "$prefix" "$name" "$commits"; fi
+      awk 'NR<=3; NR==4 {print "\tMore local commits omitted; in this trusted submodule run: git rev-list HEAD --all --reflog --not --remotes"}')
+    if [[ -n $commits ]]; then
+      printf 'Submodule %s%s: local commits\n' "$prefix" "$name"
+      printf '%s\n' "$commits" | bash "$(dirname "$0")/commit-details.sh" "$sub"
+    fi
   done <<< "$entries"
   files "$path" "$peer" "$prefix"
 }
@@ -110,13 +115,22 @@ inspected=("$3")
 inspect "$2" "$3" "$peer" ''
 
 # Deinitialized and removed modules can still have their only Git data here.
+stores() {
+  local objects
+  find "$1" -mindepth 1 -name objects -prune -print0 |
+    while IFS= read -r -d '' objects; do
+      if [[ -f $objects/HEAD && -d $objects/objects ]]; then
+        # A submodule itself named "objects".
+        stores "$objects"
+      else
+        printf 'storage\t%q\n' "${objects%/objects}"
+      fi
+    done
+}
 [[ ! -L $3/modules ]] || fail "linked module storage"
 if [[ -d $3/modules ]]; then
   {
     printf 'checked\t%q\n' "${inspected[@]}"
-    find "$3/modules" -name objects -prune -print0 |
-      while IFS= read -r -d '' objects; do
-        printf 'storage\t%q\n' "${objects%/objects}"
-      done
+    stores "$3/modules"
   } | awk -F'\t' '$1 == "checked" { seen[$2]=1; next } !seen[$2] {print "Unchecked submodule storage: " $2}'
 fi
