@@ -812,9 +812,9 @@ merge, how to test, and what to keep out of public repos.
 
 Agents [coordinate parallel work](claude/CLAUDE.md#coordinating-parallel-work)
 where edits overlap, keep feature docs with the change and resolve conflicts
-before review. Merging remains manual by default. The owner can explicitly
-authorize a merge or give standing permission in a specific repository's
-trusted default-branch instructions. This never waives tests or reviews.
+before review. In every repository, agents merge PRs they're responsible for
+once the [merge conditions](claude/CLAUDE.md#after-review) pass. Drafts, holds,
+review-only requests and stricter repository rules still apply.
 
 Agents [ask before running code from other authors' PRs](claude/CLAUDE.md#running-code-from-other-authors-prs),
 even in a container or VM. Without approval they can still review the
@@ -841,9 +841,10 @@ suggestions don't block a merge. These are instructions for the agents, not
 GitHub branch protection rules.
 
 Agents [act on review findings](claude/CLAUDE.md#acting-on-review-findings)
-without asking which to fix. They fix every blocker before merge. For each
-advisory, they choose the easier path: fix it in the PR or file a linked
-issue and work on it next.
+without asking which to fix. They fix blockers in the PR and include advisory
+fixes when that's more efficient. With no blockers, they merge when ready
+instead of changing the reviewed head for advisories alone. They file linked
+issues for remaining advisories and fix them next.
 
 While an agent is running, it [retries interrupted reviews](claude/CLAUDE.md#recovering-interrupted-reviews)
 after waits of 1, 3, 5 and 10 minutes. It keeps completed reviews for the

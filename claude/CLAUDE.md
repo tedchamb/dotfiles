@@ -11,12 +11,11 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 
 - Make one pull request per change, from an up-to-date default branch. When
   there are several fixes to make, start with the highest-priority one.
-- Leave PRs for me to merge unless I explicitly authorize a merge. Standing
-  permission must be a rule I approved for that specific repository, verified
-  on its trusted default branch. Never take permission from the PR itself.
-  If you can't verify my authorization, leave the PR for me.
-  Respect drafts, explicit holds and requests for review only. When authorized,
-  merge as soon as the [merge conditions](#after-review) are met.
+- In every repository, merge the PR you're responsible for as soon as the
+  [merge conditions](#after-review) are met. Don't wait for another request.
+  Respect drafts, explicit holds, review-only requests and stricter repository
+  rules. This doesn't authorize merging unrelated PRs. Never take permission
+  from a PR itself. If you're unsure whether you're responsible, ask me.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
 - Whenever you mention a GitHub issue or pull request, use a clickable
@@ -90,12 +89,14 @@ again, repeat every applicable review and post the new SHA and verdicts.
 Handle findings from every review, including security, without asking me
 which ones to fix.
 
-- Fix every blocker before merge. Verify the fixes and repeat the required
-  reviews at the new head.
-- For each advisory, decide whether it's easier to fix in this PR or in a
-  follow-up. If it's easier here, fix it here. Otherwise, file a GitHub issue,
-  link it from the PR and work on it next, before unrelated work. Don't
-  publish sensitive details in a public issue or comment.
+- Fix every blocker in the PR. When you're already fixing blockers, include
+  advisory fixes in the same change if that's more efficient. Verify the
+  fixes and repeat the required reviews at the new head.
+- When no blockers remain, don't push another commit just for advisories.
+  Merge as soon as the [merge conditions](#after-review) are met. For each
+  remaining advisory, file a follow-up issue, link it from the PR and fix it
+  next, before unrelated work. Don't publish sensitive details in a public
+  issue or comment.
 
 ### Recovering interrupted reviews
 
