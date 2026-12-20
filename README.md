@@ -139,12 +139,19 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
   or admin rights.
 - **PowerShell 7's profile** gets a line at the top that runs
   `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
-  it. A profile that's only a copy of the shared one, as it is now or as any
-  commit left it, gets the line instead: the copy would run after the shared
-  profile, override it and go stale. A profile with settings of its own is
-  kept, and the installer warns when it defines one of the shared profile's
-  functions again, such as `dotfiles`, as an old copy with settings added would.
-  Windows PowerShell 5.1's own profile is left alone.
+  it. A profile that's only a copy of the shared one gets the line instead,
+  since the copy would run after the shared profile, override it and go stale.
+  The copy is kept next to the profile, as `Microsoft.PowerShell_profile.ps1.bak`.
+  A copy of the shared profile as it is now always counts; one of an older
+  version counts when the clone has git and the repo's history, not in a ZIP
+  download. If the copy set variables the shared profile no longer sets, such
+  as `AzureSubscriptionId`, the installer says to put them in
+  `~/.config/dotfiles/env.local`. A profile with settings of its own is kept,
+  and the installer warns when it defines one of the shared profile's
+  `function global:` functions again, such as `dotfiles`, as an old copy with
+  settings added would. To replace one of them on purpose, define it without
+  `global:`, such as `function k { … }`. Windows PowerShell 5.1's own profile
+  is left alone.
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run
