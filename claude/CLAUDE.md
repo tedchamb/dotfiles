@@ -19,8 +19,9 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   merge as soon as the [merge conditions](#after-review) are met.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
-- Whenever you mention a GitHub issue, use a clickable Markdown link to its
-  full URL. Don't rely on the client to turn an issue number into a link.
+- Whenever you mention a GitHub issue or pull request, use a clickable
+  Markdown link to its full URL. Don't rely on the client to turn an issue
+  or PR number into a link.
 
 ### Running code from other authors' PRs
 
