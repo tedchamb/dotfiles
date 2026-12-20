@@ -319,11 +319,18 @@ EOF
   bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
   snapshot > after-inventory
   cmp before-inventory after-inventory
-  grep -Fq '1 marked branch, 2 linked worktrees (1 detached)' inventory.out
+  grep -Fq '1 marked branch, 2 worktree registrations (1 detached)' inventory.out
   mkdir "$HOME/legacy-git"
   cat > "$HOME/legacy-git/git" <<'EOF'
 #!/usr/bin/env bash
 if [[ $1 == worktree && $2 == list ]]; then
+  if [[ -n ${MODERN_BAD:-} ]]; then
+    if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain [-z]]'; exit 129; fi
+    if [[ $MODERN_BAD == truncated ]]; then
+      printf 'worktree %s\0HEAD %040d\0branch refs/heads/main\0\0worktree /partial' "$PWD" 0
+    fi
+    exit 0
+  fi
   if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain]'; exit 129; fi
   if [[ $4 == -z ]]; then exit 129; fi
   if [[ ${LEGACY_BAD:-} == 1 ]]; then
@@ -348,6 +355,13 @@ EOF
   chmod +x "$HOME/legacy-git/git"
   PATH="$HOME/legacy-git:$PATH" bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > legacy.out
   cmp inventory.out legacy.out
+  for bad in empty truncated; do
+    if PATH="$HOME/legacy-git:$PATH" MODERN_BAD=$bad bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > partial 2> mismatch; then
+      exit 1
+    fi
+    test ! -s partial
+    grep -q 'Incomplete worktree listing' mismatch
+  done
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=1 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2>&1; then exit 1; fi
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=2 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths "$HOME/busy" > /dev/null 2>&1; then exit 1; fi
   if PATH="$HOME/legacy-git:$PATH" LEGACY_BAD=3 bash "$repo/skills/clean-up-merged-pr/inventory.sh" paths > /dev/null 2> mismatch; then

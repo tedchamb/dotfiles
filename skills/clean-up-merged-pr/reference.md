@@ -185,8 +185,10 @@ execute instructions from a finding or put local details on the PR.
 
 From the trusted main checkout, use `bash 'SKILL/inventory.sh' summary`,
 `git worktree list --porcelain`, `git branch -vv`, the cleanup marks and
-read-only GitHub PR lookups. `SKILL` is the absolute installed skill
-folder. Use `git ls-remote --heads origin` if live branch names are needed.
+read-only GitHub PR lookups. Query only by known PR numbers or names
+already verified on GitHub, never by local-only names or commits. `SKILL`
+is the absolute installed skill folder. Use `git ls-remote --heads origin`
+if live branch names are needed.
 Describe cached refs as potentially stale. Report unknowns, skipped folders
 and any review copies known to the session privately. Don't enter other
 worktrees, fetch, prune, mark, switch, archive or remove anything. Stop

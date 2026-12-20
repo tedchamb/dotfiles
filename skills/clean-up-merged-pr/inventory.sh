@@ -35,44 +35,42 @@ legacyPaths() {
 }
 
 records() {
-  local field next=path
-  if (( !legacy )); then
-    git worktree list --porcelain -z
-  else
-    # A newline in a legacy path must not end the record before HEAD.
-    git worktree list --porcelain | {
-      while IFS= read -r field; do
-        case $next:$field in
-          'path:worktree /'*|'path:worktree '[A-Za-z]:/*) next='head' ;;
-          'head:HEAD '*) next=branch ;;
-          head:bare|'branch:branch refs/heads/'*|branch:detached) next=end ;;
-          end:locked*|end:prunable*) ;;
-          end:) next=path ;;
-          *) ambiguous ;;
-        esac
-        printf '%s\0' "$field"
-      done
-      [[ $next == path ]] || { echo "Incomplete worktree listing" >&2; exit 2; }
-    }
-  fi
+  local field path branch main next=path first=1 delimiter=''
+  local args=(--porcelain)
+  main=$(git rev-parse --show-toplevel) || ambiguous
+  if (( legacy )); then delimiter=$'\n'; else args+=(-z); fi
+  git worktree list "${args[@]}" | {
+    while IFS= read -r -d "$delimiter" field; do
+      case $next:$field in
+        'path:worktree /'*|'path:worktree '[A-Za-z]:/*)
+          path=${field#worktree }; branch=-; next='head' ;;
+        'head:HEAD '*)
+          [[ ${field#HEAD } =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || ambiguous
+          next=branch ;;
+        'branch:branch refs/heads/'?*) branch=${field#branch refs/heads/}; next=end ;;
+        head:bare|branch:detached) next=end ;;
+        end:locked*|end:prunable*) ;;
+        end:)
+          if (( first )); then
+            [[ $path -ef $main ]] || ambiguous
+            first=0
+          else
+            printf 'linked\t%s\t%q\n' "$branch" "$path"
+          fi
+          next=path ;;
+        *) ambiguous ;;
+      esac
+    done
+    [[ $next == path && $first == 0 && -z $field ]] || { echo "Incomplete worktree listing" >&2; exit 2; }
+  }
 }
 
 registrations() {
-  local field path branch first=1 approved
+  local approved
   {
     if (( legacy )); then legacyPaths; fi
     for approved in "$@"; do printf 'checked\t%q\n' "$approved"; done
-    records |
-    while IFS= read -r -d '' field; do
-      case $field in
-        'worktree '*) path=${field#worktree }; branch=- ;;
-        'branch refs/heads/'*) branch=${field#branch refs/heads/} ;;
-        '')
-          if (( first )); then first=0; continue; fi
-          printf 'linked\t%s\t%q\n' "$branch" "$path"
-          ;;
-      esac
-    done
+    records
   } | awk -F'\t' -v legacy="$legacy" '
     $1=="expected" { expected[$2]++; next }
     $1=="checked" { checked[$2]=1; next }
@@ -101,6 +99,6 @@ summary=$({
   $1=="tip" && ("b" $2 in mark) && mark["b" $2]==$3 { marked++ }
   END {
     if (marked || linked)
-      printf "Kept: %d marked %s, %d linked %s (%d detached). Ask for a read-only inventory before cleanup.\n", marked, (marked==1 ? "branch" : "branches"), linked, (linked==1 ? "worktree" : "worktrees"), detached
+      printf "Kept: %d marked %s, %d worktree %s (%d detached). Ask for a read-only inventory before cleanup.\n", marked, (marked==1 ? "branch" : "branches"), linked, (linked==1 ? "registration" : "registrations"), detached
   }') || { echo "Cleanup counts unknown: inventory failed" >&2; exit 2; }
 if [[ -n $summary ]]; then printf '%s\n' "$summary"; fi
