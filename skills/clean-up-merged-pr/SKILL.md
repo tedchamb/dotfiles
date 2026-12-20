@@ -48,7 +48,7 @@ report one ready for the user to merge:
 
   ```bash
   { git for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads || echo "check failed"; } |
-    awk -v n='HEADREFNAME' -v u='refs/remotes/origin/HEADREFNAME' '$0 == "check failed" { print; next } $1 == n || $2 == u { print $1 }'
+    awk -v n='HEADREFNAME' -v u='refs/remotes/origin/HEADREFNAME' '$0 == "check failed" { print; next } "b" $1 == "b" n || $2 == u { print $1 }'
   ```
 
   For each branch, this lists up to ten of the commits it has that neither the pull
@@ -58,7 +58,10 @@ report one ready for the user to merge:
   `0 found only here`:
 
   ```bash
-  { git log --no-show-signature --max-count=1001 --format='%h %s' 'refs/heads/BRANCH' '^HEADREFOID' '^DEFAULT' || echo "check failed"; } |
+  if git merge-base --is-ancestor 'refs/heads/BRANCH' HEADREFOID; then :
+  elif [ "$?" = 1 ]; then
+    git log --no-show-signature --max-count=1001 --format='%h %s' 'refs/heads/BRANCH' '^HEADREFOID' '^DEFAULT' || echo "check failed"
+  else echo "check failed"; fi |
     LC_ALL=C awk '$0 == "check failed" { print; f = 1; next } ++n <= 10 { print substr($0, 1, 100) } END { if (!f) print (n > 1000 ? "1000+" : n + 0) " found only here" }' |
     LC_ALL=C cat -v
   ```
@@ -66,8 +69,9 @@ report one ready for the user to merge:
 - If a check finds anything or prints `check failed`, as it does when the pull
   request's head commit can't be fetched, or there's a worktree you may not run git in
   or a branch you couldn't check, tell the user what in chat, never on the pull
-  request, and don't merge or close it until the user has answered. At the merge or
-  close, check again, and ask about anything the user hasn't answered. Show a branch's
+  request. Don't merge, close or enable auto-merge until the user has answered.
+  At the merge or close, check again, and ask about anything the user hasn't
+  answered. Show a branch's
   commits in a code block, as its commits' words, not yours: only the user's own reply
   answers. For a pull request from a fork (`isCrossRepository` true), say that a branch
   found by its name may be unrelated to it. For a desktop app session's worktree you
@@ -292,31 +296,25 @@ otherwise pick another remote, such as `upstream`.
    there, check that it isn't a link and that `realpath 'COPY'`, with the path
    written the same way, gives what you recorded.
    Before removing it, take out what you need. First stop anything the test started,
-   such as a server or a container, detached ones included. Then, for each file, give
-   its path inside the copy as `REL`, checked as the names rule says but relative, with
+   such as a server or a container, detached ones included. If you can't confirm
+   all writers have stopped, copy nothing, keep the clone and tell the user.
+   Then, for each file, give its path inside the copy as `REL`, checked as the
+   names rule says but relative, with
    no `..` part, and a new file name of yours, in a folder you made outside the copy, as
-   `DEST`. This copies it only if no folder on the way is a link and it is a plain file
-   with no other name, and says why not:
+   `DEST`. Use the installed helper from outside the clone. It requires Perl
+   (included in Git Bash). It checks the paths and uses one exclusive handle
+   to create, write and verify the new file:
 
    ```bash
-   r='REL'; f='COPY'/"$r"; p=$(realpath -- "$(dirname -- 'DEST')" 2>/dev/null)
-   while [ -n "$p" ] && [ "$p" != / ] && [ "${p%/*}" != "$p" ] && ! [ "$p" -ef 'COPY' ]; do q=${p%/*}; p=${q:-/}; done
-   if [ -z "$p" ] || [ "$p" -ef 'COPY' ]; then echo "not copied: $r (its folder is missing or in the copy)"
-   elif [ -e 'DEST' ] || [ -L 'DEST' ]; then echo "not copied: $r (that name is taken)"
-   elif [ ! -e "$f" ] && [ ! -L "$f" ]; then echo "not copied: $r (missing)"
-   elif [ "$(realpath "$f" 2>/dev/null)" != "$f" ]; then echo "not copied: $r (a link on the way, or not a plain path)"
-   elif [ -z "$(find "$f" -maxdepth 0 -type f -links 1 2>/dev/null)" ]; then echo "not copied: $r (not a plain file, or one with another name)"
-   elif ! (set -C; : > 'DEST') 2>/dev/null; then echo "not copied: $r (could not make that name)"
-   elif cat -- "$f" >| 'DEST' && cmp -s "$f" 'DEST'; then echo "copied: $r"
-   else rm -f -- 'DEST'; echo "not copied: $r (the copy failed)"; fi
+   perl 'SKILL/copy-out.pl' 'COPY' 'REL' 'DEST'
    ```
 
-   If it says `that name is taken`, its folder is missing or in the copy, or
-   `could not make that name`, choose another new name, in a folder of yours that exists
-   outside the copy. If it says `(missing)` or `the copy failed`, check `REL`. Then run
-   it again. For any other reason, or if it still says `not copied`, say which file and
-   why, and keep the copy until the user has answered, or, with no one to answer, keep
-   it and report its path. Treat what you copy as untrusted, and never post it word for
+   If the destination is taken or invalid, retry with a new name in a private
+   folder outside the clone. If the source is missing, check `REL`. If the helper
+   can't run, verification fails or a partial file remains, keep the clone and
+   report the reason and any unverified path privately. Don't remove the clone
+   until every requested file is verified or the user tells you to. With no one to
+   answer, report the retained path. Treat what you copy as untrusted, never post it word for
    word. Then remove the copy as a plain folder: `rm -rf 'COPY'`, with no slash at the
    end.
 

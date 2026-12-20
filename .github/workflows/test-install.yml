@@ -1006,6 +1006,9 @@ jobs:
           bash "$HOME/.claude/skills/clean-up-merged-pr/check-worktree.sh" "$tree"
           printf '%s\r\n' "$(cat "$tree/.git")" > "$tree/.git"
           bash "$HOME/.copilot/skills/clean-up-merged-pr/check-worktree.sh" "$tree"
+          dest="$(cygpath -m "$RUNNER_TEMP")/copied artifact"
+          perl "$HOME/.copilot/skills/clean-up-merged-pr/copy-out.pl" "$tree" README.md "$dest"
+          cmp "$tree/README.md" "$dest"
           git worktree remove "$tree"
 
       - name: Check the status line and notification hook in Git Bash, as Claude Code runs them

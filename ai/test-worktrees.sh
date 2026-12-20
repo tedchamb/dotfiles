@@ -12,6 +12,28 @@ mkdir -p "$HOME/bin"
 export PATH="$HOME/bin:$PATH"
 export TEST_OS=Darwin TM_LOG="$HOME/tmutil.log"
 
+# Only the winner may create or remove the destination.
+copyOut() { perl "$repo/skills/clean-up-merged-pr/copy-out.pl" "$HOME/review" "$@"; }
+mkdir "$HOME/review"
+printf 'binary\0data\r\n' > "$HOME/review/artifact"
+copyOut artifact "$HOME/result" > "$HOME/first.log" 2>&1 &
+firstCopy=$!
+copyOut artifact "$HOME/result" > "$HOME/second.log" 2>&1 &
+secondCopy=$!
+success=0
+if wait "$firstCopy"; then success=$((success + 1)); fi
+if wait "$secondCopy"; then success=$((success + 1)); fi
+test "$success" = 1
+cmp "$HOME/review/artifact" "$HOME/result"
+if (trap '' XFSZ; ulimit -f 0; copyOut artifact "$HOME/partial") 2> /dev/null; then exit 1; fi
+test ! -e "$HOME/partial"
+ln -s "$HOME/review" "$HOME/alias"
+if copyOut artifact "$HOME/alias/lost" 2> /dev/null; then exit 1; fi
+if copyOut ../result "$HOME/escape" 2> /dev/null; then exit 1; fi
+ln "$HOME/review/artifact" "$HOME/other-name"
+if copyOut artifact "$HOME/linked" 2> /dev/null; then exit 1; fi
+test ! -e "$HOME/review/lost"
+
 cat > "$HOME/bin/uname" <<'EOF'
 #!/usr/bin/env bash
 echo "$TEST_OS"
