@@ -810,6 +810,12 @@ Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 follow in every project: how to handle pull requests, how to clean up after a
 merge, how to test, and what to keep out of public repos.
 
+Agents [coordinate parallel work](claude/CLAUDE.md#coordinating-parallel-work)
+where edits overlap, keep feature docs with the change and resolve conflicts
+before review. Merging remains manual by default. The owner can explicitly
+authorize a merge or give standing permission in a specific repository's
+trusted default-branch instructions. This never waives tests or reviews.
+
 Each [required PR review](claude/CLAUDE.md#independent-pr-reviews) needs its
 own independent expert agent. Use the full diff at the PR's current head to
 decide which reviews apply:
