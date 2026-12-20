@@ -23,15 +23,19 @@ Code when a `--worktree` session ends.
 **Before merging from a worktree.** Claude's desktop app archives a session when its pull
 request merges or closes, and removes the session's worktree: files git ignores or
 doesn't track, such as `.env`, go for good, and uncommitted changes stay only for a
-while. So before you merge a pull request whose branch is checked out in a worktree,
-your own session's included, run step 2's worktree checks on it. If they list anything,
-say what and ask before merging. When you open a pull request from a worktree, say what
-they list.
+while. So before you merge or close a pull request whose branch is checked out in a
+worktree, your own session's included, check that the branch is at the pull request's
+head (`git rev-parse 'refs/heads/BRANCH'` is `headRefOid`) and run step 2's worktree
+checks on it. If they find anything, tell the user what in chat, never on the pull
+request, and ask before merging. Do the same when you open a pull request from a
+worktree, or report one ready for the user to merge. Merge without `gh pr merge
+--delete-branch`, which deletes the local branch without these checks.
 
 Names come from whoever made them. Before you write a value into a command, check it as
 text: a branch name must match `^[A-Za-z0-9_./-]+$` and not start with `-`, a pull
 request number must be digits, a commit must be 40 hexadecimal characters, `OWNER/REPO`
-must match `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, and a path must be ASCII with no `'`.
+must match `^([A-Za-z0-9.-]+/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, and a path must be
+ASCII with no `'`.
 Put it in single quotes. Pass any other value, such as a file name, through a
 double-quoted shell variable or `$(...)`, never by writing it into the command. Where a
 command takes a ref, give a branch's full name, such as `'refs/heads/BRANCH'` or
@@ -39,8 +43,9 @@ command takes a ref, give a branch's full name, such as `'refs/heads/BRANCH'` or
 
 Below, `BRANCH` is the local branch and `HEADREFNAME` the pull request's branch on
 GitHub. Their names can differ, and there may be no local branch. `OWNER/REPO` is the
-repository in `origin`'s URL: give it to every `gh` command with `--repo`, since `gh`
-may otherwise pick another remote, such as `upstream`.
+repository in the pull request's URL, or else in `origin`'s, with its host first for
+GitHub Enterprise: give it to every `gh` command with `--repo`, since `gh` may
+otherwise pick another remote, such as `upstream`.
 
 1. **The pull request is merged.** Get its details, by number or branch name:
 
@@ -68,13 +73,16 @@ may otherwise pick another remote, such as `upstream`.
      ```
 
      A commit it prints was never pushed to the pull request, or was reset or amended
-     away and is kept only by the reflog, which deleting the branch deletes. Note the
-     branch's last commit, `git rev-parse 'refs/heads/BRANCH'`.
+     away and is kept only by the reflog, which deleting the branch deletes. One
+     rebased or amended before the push, whose changes the pull request has anyway, is
+     printed too: say so when you ask. Note the branch's last commit, `git rev-parse
+     'refs/heads/BRANCH'`.
    - **Where it's checked out:** `git worktree list --porcelain`. If it's the main
-     checkout, which step 4 switches, or a worktree, that folder has no changes:
-     `git -C 'FOLDER' status --porcelain --untracked-files=normal`.
-   - **A worktree you'd remove, or would merge from.** No merge, rebase, cherry-pick,
-     revert or bisect is under way:
+     checkout, which step 4 switches, that has no changes: `git status --porcelain
+     --untracked-files=normal` prints nothing. A worktree has the checks below.
+   - **A worktree:** the one that has the branch, or one you'd remove or merge from. It
+     has no changes: `git -C 'WORKTREE' status --porcelain --untracked-files=normal`.
+     No merge, rebase, cherry-pick, revert or bisect is under way:
 
      ```bash
      for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
@@ -93,7 +101,8 @@ may otherwise pick another remote, such as `upstream`.
      ```
 
      Nothing in it is kept only there. Removing it deletes the files git ignores. Build
-     output, downloaded packages and `.DS_Store` can go; this lists the rest:
+     output, downloaded packages, `.DS_Store` and folders the repository's instructions
+     or build scripts say are generated can go; this lists the rest:
 
      ```bash
      git -C 'WORKTREE' status --porcelain --untracked-files=all --ignored=matching | grep '^!! ' |
@@ -109,7 +118,7 @@ may otherwise pick another remote, such as `upstream`.
      branches, tags, stashes or reflogs hold:
 
      ```bash
-     { git -C 'CLONE' reflog show --all --format=%H; git -C 'CLONE' for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash; } |
+     { git -C 'CLONE' reflog show --all --format=%H; echo HEAD; git -C 'CLONE' for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash; } |
        git -C 'CLONE' rev-list --max-count=3 --not --remotes 'HEADREFOID' --stdin || echo "check failed"
      ```
 
@@ -144,7 +153,7 @@ may otherwise pick another remote, such as `upstream`.
    and that the desktop app, archiving its session, would delete ignored and untracked
    files and keep uncommitted changes only for a while. When the user asked you to
    clean up this pull request, list that worktree with what step 2 found, and ask once.
-   Otherwise:
+   If you made the worktree, remove it:
 
    - On macOS, wait for builds and tests in that worktree to finish. Before removing
      it, check only the immediate subfolders of `~/Library/Developer/Xcode/DerivedData`.
@@ -214,7 +223,7 @@ List what you would remove that isn't yours to remove, and ask once.
 
 A. **Look here first.** If every local branch is checked out somewhere, stop: `git
    for-each-ref --format='%(worktreepath)' refs/heads | grep -qx ''` fails. Otherwise run
-   step 1's fetch and find `DEFAULT` as it says. This lists, newest first and at most ten
+   step 1's fetch, stopping if it fails, and find `DEFAULT` as it says. This lists, newest first and at most ten
    of each, the local branches checked out nowhere and not marked at their last commit:
    `merged` ones with no upstream whose last commit `DEFAULT` already has but isn't
    `DEFAULT`'s own, and `gone` ones whose upstream on `origin` GitHub deleted. It leaves
@@ -225,8 +234,8 @@ A. **Look here first.** If every local branch is checked out somewhere, stop: `g
        awk '{ k = $1; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); print "mark\t" k "\t" $2 }'
      git for-each-ref --merged 'DEFAULT' --format='merged%09%(refname:lstrip=2)' refs/heads
      git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)%09%(upstream:track)' refs/heads; } |
-     awk -F'\t' -v d="$(git rev-parse 'DEFAULT')" -v dn="$(git rev-parse --abbrev-ref 'DEFAULT')" '
-       BEGIN { sub(/^origin\//, "", dn) }
+     awk -F'\t' -v d="$(git rev-parse 'DEFAULT')" -v dn='DEFAULT' '
+       BEGIN { sub(/^refs\/remotes\/origin\//, "", dn) }
        $1 == "mark" { left[$2] = $3; next }
        $1 == "merged" { merged[$2] = 1; next }
        $2 == dn || $4 != "" || left[$2] == $3 || $2 !~ /^[A-Za-z0-9_.\/-]+$/ || $2 ~ /^-/ { next }

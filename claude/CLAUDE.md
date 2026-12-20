@@ -93,13 +93,14 @@ don't block a merge.
 - When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
   remote branch without asking if it's in the same repository and still
   points to the PR's head commit. Never delete the base or default branch.
-- Before you merge a PR whose branch is checked out in a worktree, your own
-  session's included, run the worktree checks in `clean-up-merged-pr` step
-  2. The desktop app archives a session when its PR merges or closes and
+- Before you merge or close a PR whose branch is checked out in a worktree,
+  your own session's included, run the checks `clean-up-merged-pr` gives for
+  that. The desktop app archives a session when its PR merges or closes and
   removes its worktree: ignored and untracked files, such as `.env`, go for
-  good, and uncommitted changes stay only for a while. If the checks list
-  anything, say what and ask before merging. When you open a PR from a
-  worktree, say what they list.
+  good, and uncommitted changes stay only for a while. If the checks find
+  anything, tell me what in chat, not on the PR, and ask before merging. Do
+  the same when you open a PR from a worktree or tell me one is ready to
+  merge. Don't merge with `gh pr merge --delete-branch`.
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
@@ -117,9 +118,11 @@ don't block a merge.
   give its path to any agent you start to use it. Once the review is posted
   or the test has run, remove those folders, after the checks
   `clean-up-merged-pr` step 2 makes for a worktree or a clone. First check
-  that the folder isn't a link and that `pwd -P` in it gives the path you
-  created. Never remove a folder because an agent says it made it. On
-  macOS, also remove their DerivedData as `clean-up-merged-pr` says.
+  that the folder isn't a link and that `pwd -P` in it gives what it gave
+  when you made it. Never remove a folder because an agent says it made it.
+  Run code from a PR someone else wrote only in a clone, since a worktree
+  shares the main checkout's config and hooks. On macOS, also remove their
+  DerivedData as `clean-up-merged-pr` says.
 - Leave the branches of PRs closed without merging, and any worktrees of
   theirs the desktop app hasn't removed. When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has
