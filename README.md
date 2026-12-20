@@ -140,6 +140,32 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 - **PowerShell 7's profile** gets a line at the top that runs
   `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
   it. Windows PowerShell 5.1's own profile is left alone.
+  - **A copy of the shared profile**, with or without the line above it, is
+    replaced by the line, since the copy would override the shared profile and
+    go stale. The copy is kept next to the profile, as
+    `Microsoft.PowerShell_profile.ps1.bak`, or `.2.bak` and so on if that's
+    taken.
+  - **Older copies:** a copy of the shared profile as it is now always counts.
+    Older ones are recognized from the repo's git history, so they aren't
+    recognized without git or in a ZIP download. One that isn't recognized is
+    kept below the line, and the installer warns that it defines the shared
+    profile's functions again. The first version, which only sets a variable,
+    counts as this machine's settings.
+  - **Links:** a profile that is a link, or in a linked folder, or in a folder
+    that also holds the repo's `install.sh`, as when a clone's `pwsh` folder
+    links to it, may be a clone's file, so a copy in it is never replaced. With
+    the shared profile's text it's left alone. Otherwise it gets the line, and
+    if it holds a copy, the warning below, which says it's a link.
+  - **Variables:** the copy's lines that set variables nothing shared sets
+    now, such as `AzureSubscriptionId` in older versions, stay below the line,
+    as this machine's settings, so a profile that OneDrive syncs keeps them on
+    every PC. To share them with zsh too, move them to
+    `~/.config/dotfiles/env.local`, creating it if needed, as `export` lines.
+  - **Functions defined again:** a profile with settings of its own is kept.
+    The installer warns when it defines one of the shared profile's
+    `function global:` functions again, such as `dotfiles`, as an old copy with
+    settings added would. To replace one of them on purpose, define it as
+    `function name { … }`, without `global:`.
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run
@@ -152,8 +178,9 @@ in this repo. It pulls this repo, if it's on `main` with no uncommitted changes,
 lists what's new on `main`, and reruns `install.ps1`. It takes no options, and
 `dotfiles doctor` isn't on Windows yet. CI runs `install.ps1` twice on a Windows
 runner, in both PowerShell versions, checks the result, checks that it installs
-Git for Windows, PowerShell 7 and jq with a stand-in for winget, and runs
-`update.ps1` against a local copy of the repo.
+Git for Windows, PowerShell 7 and jq with a stand-in for winget, checks each kind
+of PowerShell 7 profile it may find in a throwaway home, and runs `update.ps1`
+against a local copy of the repo.
 
 ### macOS admin steps
 
