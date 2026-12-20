@@ -95,7 +95,9 @@ the files to a new path in the main checkout, commit the intended changes,
 or proceed despite the named findings. Don't commit secrets or overwrite
 existing files. Recheck after saving work. Approval for a known finding
 doesn't waive failed checks or authorize deleting another session's work.
-If a destination or commit list is incomplete, inspect the remainder first.
+If a list or path is incomplete, inspect the remainder first. To recover
+full file names use `git diff-tree --root --no-commit-id -r --name-only -z SHA`
+in the same trusted checkout and handle the NUL-separated names as data.
 Never post local paths, filenames, subjects or private details on GitHub.
 
 If merging or closing may archive this session, tell the user what will

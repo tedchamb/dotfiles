@@ -39,6 +39,7 @@ tracked=$(git for-each-ref --format='%(if)%(worktreepath)%(then)%(else)%(upstrea
     if (nb++ < 10) print "merged\t" $2 "\t" $3
     next
   }
-  $6 == "origin" && $5 == "refs/remotes/origin/" $7 && safe($7) && "b" $7 != "b" name && (!present[$5] || live) {
+  # An upstream first seen in this second scan was never checked for presence.
+  $6 == "origin" && ($5 in present) && $5 == "refs/remotes/origin/" $7 && safe($7) && "b" $7 != "b" name && (!present[$5] || live) {
     if (ng++ < 10) print (present[$5] ? "live" : "gone") "\t" $2 "\t" $3 "\t" $7
   }'

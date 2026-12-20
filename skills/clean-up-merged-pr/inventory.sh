@@ -6,22 +6,39 @@ mode=${1:-}
 [[ $mode == paths || $mode == summary ]] || { echo "expected paths or summary" >&2; exit 2; }
 shift
 
+records() {
+  local field
+  if [[ $(git worktree list -h 2>&1) == *-z* ]]; then
+    git worktree list --porcelain -z
+  else
+    # Pre-2.36 Git cannot represent embedded newlines unambiguously.
+    git worktree list --porcelain |
+      while IFS= read -r field; do
+        case $field in
+          'worktree /'*|'worktree '[A-Za-z]:/*|'HEAD '*|'branch refs/heads/'*|bare|detached|locked*|prunable*|'') ;;
+          *) echo "Ambiguous worktree listing; use Git 2.36 or later" >&2; exit 2 ;;
+        esac
+        printf '%s\0' "$field"
+      done
+  fi
+}
+
 registrations() {
   local field path branch first=1 approved
-  git worktree list --porcelain -z |
+  {
+    for approved in "$@"; do printf 'checked\t%q\n' "$approved"; done
+    records |
     while IFS= read -r -d '' field; do
       case $field in
         'worktree '*) path=${field#worktree }; branch=- ;;
         'branch refs/heads/'*) branch=${field#branch refs/heads/} ;;
         '')
           if (( first )); then first=0; continue; fi
-          for approved in "$@"; do
-            if [[ $path -ef $approved ]]; then continue 2; fi
-          done
           printf 'linked\t%s\t%q\n' "$branch" "$path"
           ;;
       esac
     done
+  } | awk -F'\t' '$1=="checked" { checked[$2]=1; next } !($3 in checked)'
 }
 
 if [[ $mode == paths ]]; then

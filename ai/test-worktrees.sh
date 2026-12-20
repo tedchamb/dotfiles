@@ -248,6 +248,24 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   tip=$(git rev-parse HEAD)
   git update-ref refs/remotes/origin/topic "$tip"
   git branch -q --track local origin/topic
+  # Release the worktree between the upstream list and the candidate list.
+  # Its live upstream wasn't in the first scan, so it cannot be classified.
+  git worktree add -q "$HOME/during-scan" local
+  mkdir "$HOME/release-during-scan"
+  cat > "$HOME/release-during-scan/git" <<'EOF'
+#!/usr/bin/env bash
+PATH=${PATH#*:}
+if [[ $1 == for-each-ref && $2 == --format=*upstream* ]]; then
+  git "$@" || exit 1
+  git worktree remove "$HOME/during-scan"
+  exit
+fi
+exec git "$@"
+EOF
+  chmod +x "$HOME/release-during-scan/git"
+  PATH="$HOME/release-during-scan:$PATH" candidates after > listing
+  test ! -e "$HOME/during-scan"
+  test ! -s listing
   touch -t 200101010000 .git/FETCH_HEAD
   candidates before > listing
   grep -qx "$(printf 'live\tlocal\t%s\ttopic' "$tip")" listing
@@ -286,9 +304,38 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   if grep -q integrated listing; then exit 1; fi
   bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
   grep -Fq '1 marked branch, 2 linked worktrees (1 detached)' inventory.out
+  mkdir "$HOME/legacy-git"
+  cat > "$HOME/legacy-git/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == worktree && $2 == list ]]; then
+  if [[ $3 == -h ]]; then echo 'usage: git worktree list [--porcelain]'; exit 129; fi
+  if [[ $4 == -z ]]; then exit 129; fi
+fi
+PATH=${PATH#*:}
+exec git "$@"
+EOF
+  chmod +x "$HOME/legacy-git/git"
+  PATH="$HOME/legacy-git:$PATH" bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > legacy.out
+  cmp inventory.out legacy.out
+  git worktree add -q --detach "$HOME/unborn"
+  git -C "$HOME/unborn" symbolic-ref HEAD refs/heads/unborn-topic
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main unborn-topic > /dev/null 2> unborn.err; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq 'unborn branch' unborn.err
   git update-ref refs/heads/local "$stale"
   bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
   grep -Fq '0 marked branches' inventory.out
+  long=$(printf '%190s' x | tr ' ' x)
+  echo a > "$long"
+  echo b > '   '
+  git add -- "$long" '   '
+  g commit -qm 'path preview'
+  git rev-parse HEAD | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fq '[shortened]' details
+  grep -Fq '"   "' details
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"

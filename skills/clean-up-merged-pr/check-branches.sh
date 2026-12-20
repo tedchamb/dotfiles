@@ -105,9 +105,13 @@ matches=$({
       reason=(b in explicit) ? "checked worktree" : verified ? "head upstream" : (pull && fromBase) ? "PR ref" : "possible match, verify ownership"
       print $2 "\t" $3 "\t" reason "\t" paths[b]
       delete explicit[b]
+      delete paths[b]
     }
   }
-  END { for (b in explicit) exit 2 }') || fail "can't determine all local branches"
+  END {
+    if ("b" name in paths) exit 2
+    for (b in explicit) exit 2
+  }') || fail "can't determine all local branches; check for a worktree on an unborn branch"
 
 status=0
 incomplete=0

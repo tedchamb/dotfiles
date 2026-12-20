@@ -15,10 +15,14 @@ git -C "$1" -c core.quotePath=true -c log.showSignature=false diff-tree --stdin 
       finish()
       commit=1
       print substr($0,2,40)
-      print "  " substr($0,43,120)
+      print "  " substr($0,43,120) (length($0)>162 ? " [shortened]" : "")
       next
     }
     /^\t/ { finish(); print substr($0,2); next }
-    NF && ++files <= 8 { print "  - " substr($0,1,180) }
+    length && ++files <= 8 {
+      path=substr($0,1,180)
+      if ($0 ~ /^ +$/) path="\"" path "\""
+      print "  - " path (length($0)>180 ? " [shortened]" : "")
+    }
     END { finish() }
   ' | cat -v
