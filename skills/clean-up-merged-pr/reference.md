@@ -86,7 +86,8 @@ For a local branch with no pull request, use `git branch BRANCH SHA`.
 ## Explicit inventory
 
 D. **When asked,** before listing or removing anything, run step 1's scoped
-   `origin` fetch unless it succeeded in this operation. This is required even
+   `origin` fetch unless it succeeded in this phase (a pre-merge fetch never
+   counts after merging). This is required even
    if A listed nothing or `FETCH_HEAD` is recent. Stop on failure. Resolve
    `DEFAULT` again after fetching. Take every worktree but the main checkout and yours, every other
    local branch, marked ones included, and each branch in `refs/remotes/origin` but

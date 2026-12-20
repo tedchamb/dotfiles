@@ -382,13 +382,24 @@ checkLink "$legacy"
   checks() { bash "$repo/skills/clean-up-merged-pr/checks.sh" "$1" "$head" refs/remotes/origin/main "${@:2}"; }
   checks before ci/legacy "$legacy" > "$HOME/preflight"
   grep -q 'Local branches' "$HOME/preflight"
+  checks before ci > "$HOME/preflight"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
   echo edits >> "$legacy/file"
   echo note > "$legacy/.env"
   if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
   grep -q '!! .env' "$HOME/preflight"
   grep -q ' M file' "$HOME/preflight"
-  if checks worktree "$HOME/unknown" 2> /dev/null; then exit 1; else test "$?" = 2; fi
+  if checks worktree "$HOME/unknown" > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  git clone -q "$HOME/origin.git" "$HOME/own"
+  checks clone "$HOME/own" > "$HOME/preflight"
+  g -C "$HOME/own" commit -q --allow-empty -m unpublished
+  if checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$(git -C "$HOME/own" rev-parse HEAD)" "$HOME/preflight"
+  if [[ $(git merge-tree -h 2>&1) == *merge-base* ]]; then
+    reworded=$(echo reworded | g commit-tree 'HEAD^{tree}' -p 'HEAD^')
+    git branch equivalent "$reworded"
+    checks branch equivalent
+  fi
   git branch history "$head"
   for n in 1 2 3; do
     commit=$(echo "unpublished $n" | g commit-tree 'HEAD^{tree}' -p HEAD)
@@ -396,10 +407,26 @@ checkLink "$legacy"
   done
   git update-ref refs/heads/history "$head"
   for mode in first branch; do
-    if checks "$mode" history > "$HOME/unique"; then exit 1; else test "$?" = 1; fi
+    if GIT_TRACE="$HOME/$mode.trace" checks "$mode" history > "$HOME/unique"; then exit 1; else test "$?" = 1; fi
     count=$(grep -Ec '^[0-9a-f]{40}$' "$HOME/unique")
     if [[ $mode == first ]]; then test "$count" = 1; else test "$count" = 3; fi
+    test "$(grep -c 'rev-parse -q --verify .*\^2' "$HOME/$mode.trace")" = "$count"
   done
+  # A failure after some output must not become a normal finding or a pass.
+  mkdir "$HOME/failing"
+  cat > "$HOME/failing/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == rev-list ]]; then
+  cat > /dev/null
+  echo "$TEST_COMMIT"
+  exit 11
+fi
+PATH=${PATH#*:}
+exec git "$@"
+EOF
+  chmod +x "$HOME/failing/git"
+  export TEST_COMMIT="$commit"
+  if PATH="$HOME/failing:$PATH" checks first history > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
 )
 relative="$HOME/relative worktree"
 if [[ $(git -C "$first" worktree add -h 2>&1) == *relative-paths* ]]; then

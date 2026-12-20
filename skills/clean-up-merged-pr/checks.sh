@@ -113,7 +113,8 @@ case $mode in
     [[ $head != - && $1 =~ ^[a-zA-Z0-9_./-]+$ && $1 != -* ]] || fail "invalid PR head or branch"
     branches=("$1" "$head" "$default")
     main=$(git rev-parse --show-toplevel)
-    registered=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$1")
+    registered=$(git for-each-ref --format='%(refname)%09%(worktreepath)' "refs/heads/$1" |
+      awk -F'\t' -v ref="refs/heads/$1" '$1 == ref {sub(/^[^\t]*\t/, ""); print}')
     shift
     if [[ -n $registered && ! $registered -ef $main ]]; then
       for path in "$@"; do
