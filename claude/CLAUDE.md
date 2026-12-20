@@ -118,12 +118,10 @@ block a merge.
   on the PR, and don't merge or close it until I've answered. Do the same
   when you open a PR from a worktree or tell me one is ready to merge; at
   the merge or close, check again and ask about anything I haven't answered.
-  Before you push to a PR whose auto-merge is on, turn it off, and turn it
-  on again only as you'd merge. In the desktop app, while your session's PR
-  is open, start the next change in a new session, or ask me to start one.
-  Merge with `gh pr merge --match-head-commit` and the method GitHub's merge
-  button would use, unless I asked for another, never with
-  `--delete-branch`.
+  In the desktop app, while your session's PR is open, start the next change
+  in a new session, or ask me to start one. Merge with
+  `gh pr merge --match-head-commit` and the method GitHub's merge button
+  would use, unless I asked for another, never with `--delete-branch`.
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
