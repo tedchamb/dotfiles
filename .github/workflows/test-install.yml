@@ -1234,19 +1234,19 @@ jobs:
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
           # A clone whose shared profile changed in two commits after the checkout's, so a copy of the
           # checkout's is an old copy, as on a machine where the repo changed after the copy was made.
-          # The first commit sets a variable for one machine, as versions before env.local did, and the
-          # second drops it again and has a newer dotfiles function. A clone also has history, which
+          # The first commit sets variables for one machine, as versions before env.local did, and the
+          # second drops them again and has a newer dotfiles function. A clone also has history, which
           # the checkout doesn't.
           $clone = Join-Path $env:RUNNER_TEMP 'profile clone'
           git clone -q . $clone
           $shared = Join-Path $clone 'pwsh\Microsoft.PowerShell_profile.ps1'
           $old = [IO.File]::ReadAllText($shared)
-          $withVariable = "$old`$env:ExampleSubscriptionId = 'example'`n"
+          $withVariables = "$old`$env:ExampleSubscriptionId = 'example'`n`$env:ExampleRegion = 'example'`n"
           $newer = $old.Replace('function global:dotfiles {', "function global:dotfiles {`n    if (`$args[0] -eq 'version') { return 'newer' }")
           Assert ($newer -cne $old) 'a newer dotfiles function'
           $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '-am'
-          [IO.File]::WriteAllText($shared, $withVariable)
-          git -C $clone @commit 'A variable for one machine'
+          [IO.File]::WriteAllText($shared, $withVariables)
+          git -C $clone @commit 'Variables for one machine'
           [IO.File]::WriteAllText($shared, $newer)
           git -C $clone @commit 'A newer dotfiles function'
 
@@ -1259,19 +1259,31 @@ jobs:
           $setUp = "# Shared profile from the dotfiles repo. Add settings for this machine below.`n. '$shared'`n"
 
           # Runs pwsh\install.ps1 in ${{ matrix.shell }}, as a profile might, in strict mode and with
-          # PowerShell 7 stopping on a native command's exit code. With -NoGit, git isn't on PATH.
-          # Returns its output on one line: Windows PowerShell 5.1 wraps long warnings at the console's
-          # width, even in the middle of a word, so the lines are joined back up.
-          function Invoke-ProfileInstall([string]$Repo = $clone, [switch]$NoGit) {
+          # PowerShell 7 stopping on a native command's exit code. With -NoGit, git isn't on PATH. With
+          # -OddGit, git has settings and variables that change how it writes the history, or where it
+          # reads it from. Keeps the profile's bytes, to compare a backup with. Returns the output on
+          # one line: Windows PowerShell 5.1 wraps long warnings at the console's width, even in the
+          # middle of a word, so the lines are joined back up.
+          $oddGit = @{
+            GIT_DIFF_OPTS = '-u3'; GIT_DIR = (Join-Path $env:RUNNER_TEMP 'no repo'); GIT_CONFIG_COUNT = '2'
+            GIT_CONFIG_KEY_0 = 'diff.suppressBlankEmpty'; GIT_CONFIG_VALUE_0 = 'true'
+            GIT_CONFIG_KEY_1 = 'log.showSignature'; GIT_CONFIG_VALUE_1 = 'true'
+          }
+          function Invoke-ProfileInstall([string]$Repo = $clone, [switch]$NoGit, [switch]$OddGit) {
+            $script:before = if (Test-Path -LiteralPath $profilePath -PathType Leaf) { [IO.File]::ReadAllBytes($profilePath) }
             $path = $env:Path
             try {
               if ($NoGit) {
                 $env:Path = @($env:Path -split ';' | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'git.exe')) }) -join ';'
                 Assert (-not (Get-Command git.exe -ErrorAction Ignore)) 'no git on PATH'
               }
+              if ($OddGit) {
+                foreach ($name in $oddGit.Keys) { Set-Item -LiteralPath "Env:$name" -Value $oddGit[$name] }
+              }
               $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "Set-StrictMode -Version Latest; `$PSNativeCommandUseErrorActionPreference = `$true; & '$Repo\pwsh\install.ps1'" 2>&1 | Out-String
             } finally {
               $env:Path = $path
+              foreach ($name in $oddGit.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction Ignore }
             }
             $output | Out-Host
             if ($LASTEXITCODE) { throw "pwsh\install.ps1 failed: $LASTEXITCODE" }
@@ -1282,10 +1294,10 @@ jobs:
             [IO.File]::WriteAllText($profilePath, $Text)
           }
           function Get-Profile { [IO.File]::ReadAllText($profilePath) }
-          function Assert-Replaced([string]$Output, [string]$Copy, [string]$Backup = "$profilePath.bak", [string]$What) {
+          function Assert-Replaced([string]$Output, [string]$Backup = "$profilePath.bak", [string]$What) {
             Assert ((Get-Profile) -ceq $setUp) "the line instead of $What"
-            Assert ($Output -match [regex]::Escape("instead of the copy of it that was there, which is now in $Backup")) "the message for $What"
-            Assert ([IO.File]::ReadAllText($Backup) -ceq $Copy) "the backup of $What"
+            Assert ($Output -match [regex]::Escape("PowerShell 7 now loads the shared profile, through $profilePath. The copy of it that was there is kept in $Backup.")) "the message for $What"
+            Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Backup)) -ceq [Convert]::ToBase64String($script:before)) "the backup of $What, byte for byte"
             Remove-Item -Force -Path "$profilePath*.bak"
           }
           $replaced = "WARNING: PowerShell 7's profile defines the shared profile's dotfiles, \S+ and \d+ more functions again after the line that loads it, so the shared versions don't run\."
@@ -1312,13 +1324,13 @@ jobs:
           # one of the shared profile's functions, defined again as it does, gets a warning
           Set-Profile "$setUp`nfunction global:k { 'mine' }`n"
           $output = Invoke-ProfileInstall
-          Assert ($output -match "WARNING: PowerShell 7's profile defines the shared profile's k function again after the line that loads it, so the shared versions don't run\..* To replace a function on purpose, define it without global:\.") 'the warning for one function'
+          Assert ($output -match "WARNING: PowerShell 7's profile defines the shared profile's k function again after the line that loads it, so the shared version doesn't run\. If it's from an old copy .* To replace it on purpose, define it without global:\.") 'the warning for one function'
 
           # an old copy of the shared profile gives way to the line, and is kept in a backup, so the
           # newer dotfiles function runs
           Set-Profile $old
           $output = Invoke-ProfileInstall
-          Assert-Replaced $output $old -What 'an old copy'
+          Assert-Replaced $output -What 'an old copy'
           Assert ($output -notmatch 'WARNING') 'no warning for an old copy'
           $version = pwsh -NoLogo -NonInteractive -Command 'dotfiles version' 2>&1 | Out-String
           Assert ($version.Trim() -ceq 'newer') "the newer dotfiles function, not: $version"
@@ -1329,31 +1341,46 @@ jobs:
           Set-Profile "$setUp`n$old"
           $output = Invoke-ProfileInstall
           Assert ((Get-Content -Raw -LiteralPath "$profilePath.bak") -match 'an earlier backup') 'the earlier backup kept'
-          Assert-Replaced $output "$setUp`n$old" "$profilePath.2.bak" 'an old copy below the line'
+          Assert-Replaced $output "$profilePath.2.bak" 'an old copy below the line'
 
-          # an old copy that set a variable for this machine: the note says where it goes now, unless
-          # env.local has it
-          Set-Profile $withVariable
-          $output = Invoke-ProfileInstall
+          # an old copy that set variables for this machine: the note says where they go now, unless
+          # env.local has them. Its version is found even with git settings and variables that change
+          # how git writes the history, or where it reads it from.
+          Set-Profile $withVariables
+          $output = Invoke-ProfileInstall -OddGit
           $envLocal = Join-Path $env:USERPROFILE '.config\dotfiles\env.local'
-          Assert ($output -match [regex]::Escape("WARNING: The copy set ExampleSubscriptionId, which the shared profile no longer sets. To keep it for this machine, add it to $envLocal as export NAME=value lines. Its value is in $profilePath.bak.")) 'the note for a variable'
-          Assert-Replaced $output $withVariable -What 'an old copy that set a variable'
+          Assert ($output -match [regex]::Escape("WARNING: The replaced copy set ExampleRegion and ExampleSubscriptionId, which the shared profile no longer sets. To keep them on this machine, add a line for each to $envLocal, such as export ExampleRegion=<value>. Their values are in $profilePath.bak.")) 'the note for variables'
+          Assert-Replaced $output -What 'an old copy that set variables'
+          Assert (-not (Test-Path -LiteralPath Env:GIT_DIR)) 'the git variables gone again'
           New-Item -ItemType Directory -Force -Path (Split-Path -Parent $envLocal) | Out-Null
           Set-Content -LiteralPath $envLocal -Value "export ExampleSubscriptionId='example'"
-          Set-Profile $withVariable
+          Set-Profile $withVariables
           $output = Invoke-ProfileInstall
-          Assert-Replaced $output $withVariable -What 'an old copy that set a variable env.local has'
-          Assert ($output -notmatch 'WARNING') 'no note for a variable env.local has'
+          Assert ($output -match [regex]::Escape("WARNING: The replaced copy set ExampleRegion, which the shared profile no longer sets. To keep it on this machine, add export ExampleRegion=<value> to $envLocal. Its value is in $profilePath.bak.")) 'the note for a variable that env.local does not have'
+          Assert-Replaced $output -What 'an old copy that set a variable env.local has'
 
           # and a copy of the current one, byte for byte, or saved with CRLF line endings, a byte order
-          # mark and no spaces at the ends of lines
+          # mark and no spaces at the ends of lines, or as UTF-16, as Windows PowerShell 5.1's > saves
           Copy-Item -LiteralPath $shared -Destination $profilePath
           $output = Invoke-ProfileInstall
-          Assert-Replaced $output $newer -What 'a copy of the current one'
+          Assert-Replaced $output -What 'a copy of the current one'
           $saved = $newer -replace '[ \t]+(?=\n)' -replace "`n", "`r`n"
           [IO.File]::WriteAllText($profilePath, $saved, (New-Object Text.UTF8Encoding $true))
           $output = Invoke-ProfileInstall
-          Assert-Replaced $output $saved -What 'a copy saved by an editor'
+          Assert-Replaced $output -What 'a copy saved by an editor'
+          [IO.File]::WriteAllText($profilePath, $newer, [Text.Encoding]::Unicode)
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'a copy saved as UTF-16'
+
+          # a copy that can't be written fails, as before, without a backup that each rerun would add to
+          Set-Profile $old
+          Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $true
+          $failed = $false
+          try { Invoke-ProfileInstall | Out-Null } catch { $failed = $true }
+          Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $false
+          Assert $failed 'a read-only copy, an error'
+          Assert ((Get-Profile) -ceq $old) 'a read-only copy, kept'
+          Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup of a read-only copy'
 
           # an old copy with this machine's settings stays, with a warning that names the functions
           # it replaces, whether or not it had the line, and when git isn't there
@@ -1390,6 +1417,24 @@ jobs:
             Assert ([IO.File]::ReadAllText($shared) -ceq $newer) "the shared profile, through a $kind, kept"
             if ($kind -eq 'Junction') { [IO.Directory]::Delete($profileFolder) } else { Remove-Item -LiteralPath $profilePath }
           }
+          # a link into another clone is left alone too: at the same version, as before, and at an older
+          # one, with a warning, instead of writing into that clone
+          $other = Join-Path $env:RUNNER_TEMP 'profile other clone'
+          git clone -q $clone $other
+          New-Item -ItemType Junction -Path $profileFolder -Target (Join-Path $other 'pwsh') | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert (-not $output.Trim()) 'nothing for a junction into another clone at the same version'
+          [IO.Directory]::Delete($profileFolder)
+          git -C $other reset -q --hard HEAD~2
+          New-Item -ItemType Directory -Path $profileFolder | Out-Null
+          New-Item -ItemType HardLink -Path $profilePath -Target (Join-Path $other 'pwsh\Microsoft.PowerShell_profile.ps1') | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) is a link to a copy of the shared profile, maybe in another clone of the repo, so it wasn't changed\.") 'the warning for a link into an older clone'
+          Assert ((Get-Profile) -ceq $old) 'a link into an older clone, kept'
+          Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup for a link into an older clone'
+          Remove-Item -LiteralPath $profilePath, $profileFolder
+          Assert (-not (git -C $other status --porcelain)) 'the other clone as it was'
+
           # so is a profile that the repo links to: its pwsh folder a junction to the profile's folder
           $repoFolder = Split-Path -Parent $shared
           Move-Item -LiteralPath $repoFolder -Destination $profileFolder
@@ -1409,7 +1454,7 @@ jobs:
           New-Item -ItemType Junction -Path $documents -Target (Join-Path $env:RUNNER_TEMP 'profile documents') | Out-Null
           Set-Profile $newer
           $output = Invoke-ProfileInstall
-          Assert-Replaced $output $newer -What 'a copy of the current one in a junctioned Documents folder'
+          Assert-Replaced $output -What 'a copy of the current one in a junctioned Documents folder'
           [IO.Directory]::Delete($documents)
 
           # without the repo's history, as in a download of it, an old copy is kept, with the warning,
