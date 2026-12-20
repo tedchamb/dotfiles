@@ -278,6 +278,17 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   git update-ref refs/remotes/origin/main "$stale"
   candidates after > listing
   grep -qx "$(printf 'merged\tintegrated\t%s' "$tip")" listing
+  git worktree add -q "$HOME/busy" integrated
+  git worktree add -q --detach "$HOME/review checkout" "$tip"
+  for i in {1..12}; do git branch "merged-$i" "$tip"; done
+  candidates after > listing
+  test "$(grep -c '^merged' listing)" = 10
+  if grep -q integrated listing; then exit 1; fi
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  grep -Fq '1 marked branch, 2 linked worktrees (1 detached)' inventory.out
+  git update-ref refs/heads/local "$stale"
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  grep -Fq '0 marked branches' inventory.out
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
@@ -379,6 +390,13 @@ second=$(cd "$HOME/two/project" && pwd -P)
   if grep -Fq "$HOME/alias copy" "$HOME/omit.trace"; then exit 1; fi
   if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
   test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+  # Git permits two registrations for one branch when explicitly requested.
+  git worktree add -q --force "$HOME/second alias" alias
+  if forkCheck "$HOME/alias copy" > /dev/null 2> "$HOME/duplicates"; then exit 1; else test "$?" = 2; fi
+  grep -Fq "$(printf '%q' "$HOME/second alias")" "$HOME/duplicates"
+  if forkCheck "$HOME/alias copy" "$HOME/second alias" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+  git worktree remove "$HOME/second alias"
   git switch -q --detach
   git worktree add -q "$HOME/fork main" main
   git remote rename origin upstream
@@ -391,7 +409,7 @@ second=$(cd "$HOME/two/project" && pwd -P)
   else
     test "$?" = 2
   fi
-  grep -Fq "$HOME/fork main" "$HOME/fork.err"
+  grep -Fq "$(printf '%q' "$HOME/fork main")" "$HOME/fork.err"
   git worktree remove "$HOME/fork main"
   git switch -q main
   g commit --allow-empty -qm 'unpublished fork default'
@@ -493,6 +511,15 @@ checkLink "$legacy"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
   cp "$first/.env" "$legacy/.env"
   checks before ci/legacy "$legacy" > "$HOME/preflight"
+  mkdir "$HOME/compare-failure"
+  printf '#!/bin/sh\nexit 2\n' > "$HOME/compare-failure/cmp"
+  chmod +x "$HOME/compare-failure/cmp"
+  if PATH="$HOME/compare-failure:$PATH" checks worktree "$legacy" > "$HOME/preflight" 2>&1; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -q 'cannot compare' "$HOME/preflight"
   if (cd "$legacy" && checks worktree "$legacy") > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   git worktree add -q --detach "$HOME/sibling"
   if (cd "$HOME/sibling" && checks worktree "$legacy") > /dev/null 2> "$HOME/sibling.err"; then
@@ -542,6 +569,19 @@ checkLink "$legacy"
     reworded=$(echo reworded | g commit-tree 'HEAD^{tree}' -p 'HEAD^')
     git branch equivalent "$reworded"
     checks branch equivalent
+    # Whitespace changes keep the patch ID but not the resulting tree.
+    (
+      export GIT_INDEX_FILE="$HOME/different-index"
+      git read-tree HEAD
+      blob=$(printf 't wo\n' | git hash-object -w --stdin)
+      git update-index --cacheinfo "100644,$blob,file"
+      near=$(printf 'unpublished spacing\n' | g commit-tree "$(git write-tree)" -p 'HEAD^')
+      git branch near "$near"
+      if checks branch near > "$HOME/near"; then exit 1; else test "$?" = 1; fi
+      grep -Fxq "$near" "$HOME/near"
+      grep -Fq 'unpublished spacing' "$HOME/near"
+      grep -Fxq '  - file' "$HOME/near"
+    )
   fi
   git branch history "$head"
   for n in 1 2 3; do
@@ -663,6 +703,19 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   }
   checkModules
   moduleAdmin=$(git -C "$copy/child module" rev-parse --absolute-git-dir)
+  mkdir "$HOME/nested-failure"
+  cat > "$HOME/nested-failure/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == -C && $2 == */'child module' && $3 == rev-list ]]; then exit 11; fi
+PATH=${PATH#*:}
+exec git "$@"
+EOF
+  chmod +x "$HOME/nested-failure/git"
+  echo retained > "$copy/child module/.env"
+  if PATH="$HOME/nested-failure:$PATH" checkModules 2> "$HOME/nested.err"; then exit 1; else test "$?" = 2; fi
+  grep -q 'Incomplete file checks' "$HOME/modules.out"
+  grep -Fq '.env' "$HOME/modules.out"
+  rm "$copy/child module/.env"
   mkdir "$moduleAdmin/rebase-merge"
   if checkModules; then exit 1; else test "$?" = 1; fi
   grep -Fq 'child module/rebase-merge' "$HOME/modules.out"

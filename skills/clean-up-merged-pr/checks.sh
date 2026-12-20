@@ -3,12 +3,21 @@
 set -eEuo pipefail
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0
 trap 'echo "Check failed; remaining checks are incomplete" >&2; exit 2' ERR
-skill=$(cd "$(dirname "$0")" && pwd -P)
+skill=${BASH_SOURCE[0]%/*}
+if [[ $skill == "${BASH_SOURCE[0]}" ]]; then skill=.; fi
 status=0
 fail() { printf 'Check failed: %s\n' "$1" >&2; exit 2; }
 report() {
   if [[ -n $2 ]]; then
     printf '%s:\n%s\n' "$1" "$2"
+    status=1
+  fi
+}
+
+reportCommits() {
+  if [[ -n $3 ]]; then
+    printf '%s:\n' "$2"
+    printf '%s\n' "$3" | bash "$skill/commit-details.sh" "$1"
     status=1
   fi
 }
@@ -54,7 +63,7 @@ branchCheck() {
     printf '%s\n' "refs/heads/$branch" "^$default"
     if [[ $head != - ]]; then printf '^%s\n' "$head"; fi
   } | git rev-list --stdin | filter "$limit")
-  report "Branch $branch: local commits" "$out"
+  reportCommits . "Branch $branch: local commits" "$out"
 }
 
 cloneCommits() {
@@ -100,19 +109,20 @@ folderCheck() {
     if [[ ${SHOW_ALL_COMMITS:-0} == 1 ]]; then
       local codes
       if cloneCommits "$path" "${exclude[@]}" |
+          bash "$skill/commit-details.sh" "$path" |
           awk 'NR==1 {print "Local commits:"} {print} END {if (NR) exit 10}'; then
         return 0
       else
         codes=("${PIPESTATUS[@]}")
-        [[ ${codes[0]} == 0 && ${codes[1]} == 10 ]] || fail "can't list clone commits"
+        [[ ${codes[0]} == 0 && ${codes[1]} == 0 && ${codes[2]} == 10 ]] || fail "can't list clone commits"
         status=1
         return 0
       fi
     fi
     out=$(cloneCommits "$path" "${exclude[@]}" |
-      awk 'NR<=3; END {if (NR>3) print NR-3 " more: rerun with SHOW_ALL_COMMITS=1"}')
+      awk 'NR<=3; END {if (NR>3) print "\t" (NR-3) " more: rerun with SHOW_ALL_COMMITS=1"}')
   fi
-  report "Local commits" "$out"
+  reportCommits "$path" "Local commits" "$out"
 }
 
 [[ $# -ge 4 ]] || fail "expected mode, PR head or -, default ref and target"
@@ -131,24 +141,15 @@ case $mode in
   before)
     [[ $head != - && $1 =~ ^[a-zA-Z0-9_./-]+$ && $1 != -* ]] || fail "invalid PR head or branch"
     branches=("$1" "$head" "$default")
-    main=$(git rev-parse --show-toplevel)
-    registered=$(git for-each-ref --format='%(refname)%09%(worktreepath)' "refs/heads/$1" |
-      awk -F'\t' -v ref="refs/heads/$1" '$1 == ref {sub(/^[^\t]*\t/, ""); print}')
     shift
     if [[ ${1:-} == --pr ]]; then
       [[ $# -ge 4 ]] || fail "missing PR metadata"
       branches+=("$1" "$2" "$3" "$4")
       shift 4
     fi
-    if [[ -n $registered && ! $registered -ef $main ]]; then
-      for path in "$@"; do
-        if [[ $path -ef $registered ]]; then registered=; break; fi
-      done
-      [[ -z $registered ]] || fail "PR worktree not checked: $registered"
-    fi
     for path in "$@"; do folderCheck worktree "$path"; done
     echo '== Local branches =='
-    if bash "$skill/check-branches.sh" "${branches[@]}"; then :
+    if bash "$skill/check-branches.sh" "${branches[@]}" --paths "$@"; then :
     elif [[ $? == 1 ]]; then status=1
     else fail "remaining branches unchecked"; fi
     ;;

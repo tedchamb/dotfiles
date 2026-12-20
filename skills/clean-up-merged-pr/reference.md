@@ -171,5 +171,7 @@ D. **When asked,** before listing or removing anything, run step 1's scoped
    yours to remove, each with whose it is if you know, its pull request and what step 2
    found, and ask once before removing any; for a desktop app session's, offer to
    archive the session instead. Run no git in one whose pull request is someone else's
-   (step 2). Leave the branches and worktrees of pull requests closed without merging:
+   (step 2). Follow [review copies](#review-copies) for a verified detached
+   review copy you created. Leave the branches and working worktrees of pull
+   requests closed without merging:
    list them, say whether the base branch already has their changes, and ask.

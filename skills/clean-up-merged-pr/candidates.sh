@@ -16,14 +16,18 @@ if [[ $2 == before ]]; then
   if [[ -z $recent ]]; then live=1; fi
 fi
 
+tracked=$(git for-each-ref --format='%(if)%(worktreepath)%(then)%(else)%(upstream)%(end)' refs/heads |
+  awk -v d="$default" '/^refs\/remotes\/origin\// && $0 != d && !seen[$0]++ {print "track\t" $0}')
 {
   { git config --get-regexp '^branch\..*\.cleanupchecked$' || [[ $? == 1 ]]; } |
     awk '{ k=$1; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); print "mark\t" k "\t" $2 }'
   git for-each-ref --merged "$default" --format='merged%09%(refname:lstrip=2)' refs/heads
   # Compare ref names once instead of computing ahead/behind counts per branch.
-  git for-each-ref --format='track%09%(upstream)' refs/heads
-  git for-each-ref --format='remote%09%(refname)' refs/remotes/origin
-  git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)' refs/heads
+  if [[ -n $tracked ]]; then
+    printf '%s\n' "$tracked"
+    git for-each-ref --format='remote%09%(refname)' refs/remotes/origin
+  fi
+  git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(if)%(worktreepath)%(then)busy%(end)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)' refs/heads
 } | awk -F'\t' -v tip="$tip" -v name="${default#refs/remotes/origin/}" -v live="$live" '
   function safe(b) { return b ~ /^[A-Za-z0-9_.\/-]+$/ && b !~ /^-/ }
   $1 == "mark" { left["b" $2] = $3; next }
