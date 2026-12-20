@@ -238,6 +238,47 @@ echo .env > "$HOME/seed/.worktreeinclude"
 g -C "$HOME/seed" add file .gitignore .worktreeinclude
 g -C "$HOME/seed" commit -q -m one
 git clone -q --bare "$HOME/seed" "$HOME/origin.git"
+(
+  git clone -q "$HOME/origin.git" "$HOME/candidates"
+  cd "$HOME/candidates"
+  candidates() { bash "$repo/skills/clean-up-merged-pr/candidates.sh" refs/remotes/origin/main "$1"; }
+  git branch -q --track unpushed origin/main
+  candidates before > listing
+  test ! -s listing
+  tip=$(git rev-parse HEAD)
+  git update-ref refs/remotes/origin/topic "$tip"
+  git branch -q --track local origin/topic
+  touch -t 200101010000 .git/FETCH_HEAD
+  candidates before > listing
+  grep -qx "$(printf 'live\tlocal\t%s\ttopic' "$tip")" listing
+  candidates after > listing
+  test ! -s listing
+  touch .git/FETCH_HEAD
+  candidates before > listing
+  test ! -s listing
+  git update-ref -d refs/remotes/origin/topic "$tip"
+  candidates before > listing
+  grep -qx "$(printf 'gone\tlocal\t%s\ttopic' "$tip")" listing
+  candidates after > listing
+  grep -qx "$(printf 'gone\tlocal\t%s\ttopic' "$tip")" listing
+  git config branch.local.cleanUpChecked "$tip"
+  for pass in before after; do
+    candidates "$pass" > listing
+    test ! -s listing
+  done
+  # The fork was reset while the base repository stayed at its current tip.
+  git remote add upstream "$HOME/seed"
+  stale=$(echo 'fork only' | g commit-tree 'HEAD^{tree}' -p HEAD)
+  git update-ref refs/remotes/origin/main "$stale"
+  git fetch -q upstream '+refs/heads/main:refs/remotes/upstream/main'
+  test "$(git rev-parse origin/main)" = "$stale"
+  git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
+  test "$(git rev-list "$stale" --not origin/main upstream/main)" = "$stale"
+  git branch integrated "$tip"
+  git update-ref refs/remotes/origin/main "$stale"
+  candidates after > listing
+  grep -qx "$(printf 'merged\tintegrated\t%s' "$tip")" listing
+)
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
   git -C "$HOME/$parent/project" config wt.branchPrefix ci/
