@@ -22,7 +22,7 @@ fi
 # leaves %(upstream) empty. Keep URLs inside the pipeline, never in diagnostics.
 config() {
   local pair
-  { git config -z --get-regexp '^(branch\..*\.(remote|merge)|remote\..*\.url)$' || [[ $? == 1 ]]; } |
+  { git config -z --get-regexp '^(branch\..*\.(remote|merge)|remote\..*\.url|url\..*\.insteadof)$' || [[ $? == 1 ]]; } |
     while IFS= read -r -d '' pair; do
       [[ $pair != *$'\t'* && ${pair#*$'\n'} != *$'\n'* ]] || fail "unexpected multiline configuration"
       printf 'config\t%s\t%s\n' "${pair%%$'\n'*}" "${pair#*$'\n'}"
@@ -33,9 +33,13 @@ main=$(git rev-parse --show-toplevel)
 matches=$({
   for b in "$@"; do printf 'explicit\t%s\n' "$b"; done
   config || exit 2
-  git for-each-ref --format='ref%09%(refname:lstrip=2)%09%(worktreepath)' refs/heads
+  git for-each-ref --sort=objectname --format='ref%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)' refs/heads
 } | awk -F'\t' -v pr="$pr" -v base="$base" -v fork="$fork" -v name="$name" -v def="${default#refs/remotes/origin/}" '
-  function repo(url) {
+  function repo(url,    i, best) {
+    # Git applies the longest matching insteadOf prefix once.
+    for (i=1; i<=rules; i++)
+      if (index(url, prefix[i]) == 1 && length(prefix[i]) > length(prefix[best])) best=i
+    if (best) url=replacement[best] substr(url, length(prefix[best])+1)
     sub(/^[a-zA-Z+]+:\/\//, "", url); sub(/^[^\/]*@/, "", url)
     sub(/:([0-9]+)?\//, "/", url); sub(/:/, "/", url)
     sub(/\/$/, "", url); sub(/\.git$/, "", url)
@@ -45,7 +49,11 @@ matches=$({
   $1 == "explicit" { explicit["b" $2] = 1; next }
   $1 == "config" {
     key=$2
-    if (sub(/^remote\./, "", key)) {
+    if (sub(/^url\./, "", key)) {
+      sub(/\.insteadof$/, "", key)
+      prefix[++rules]=$3
+      replacement[rules]=key
+    } else if (sub(/^remote\./, "", key)) {
       sub(/\.url$/, "", key)
       if (!(key in url)) url[key]=$3
     }
@@ -71,26 +79,31 @@ matches=$({
       matchHead=(byName || b == "b" parts[2] "/" name || (tracks && src == tolower(fork)))
     }
     if ((b in explicit) || pull || matchHead) {
-      if (NF != 3) exit 2
-      print $2 "\t" (explicit[b] ? "" : $3)
+      if (NF != 4) exit 2
+      print $2 "\t" $3 "\t" (explicit[b] ? "" : $4)
       delete explicit[b]
     }
   }
   END { for (b in explicit) exit 2 }') || fail "can't determine all local branches"
 
 status=0
-while IFS=$'\t' read -r branch folder; do
+previous=''
+while IFS=$'\t' read -r branch tip folder; do
   [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
   if [[ -n $pr && -n $folder && ! $folder -ef $main ]]; then
     fail "inspect the linked worktree for $branch before merging: $(printf '%q' "$folder")"
   fi
-  ref=refs/heads/$branch
-  if git merge-base --is-ancestor "$ref" "$head"; then continue
-  elif [[ $? != 1 ]]; then fail "can't check $branch"; fi
-  commits=$(git log --no-show-signature --max-count=1001 --format='%h %s' "$ref" "^$head" "^$default" |
-    awk 'NR<=10 { print substr($0,1,100) } END { if (NR) print (NR>1000 ? "1000+" : NR) " found only here" }' |
-    cat -v) || fail "can't list commits on $branch"
+  # Adjacent aliases at the same tip share one history walk.
+  if [[ $tip != "$previous" ]]; then
+    previous=$tip
+    if git merge-base --is-ancestor "$tip" "$head"; then commits=''
+    elif [[ $? == 1 ]]; then
+      commits=$(git log --no-show-signature --max-count=1001 --format='%h %s' "$tip" "^$head" "^$default" |
+        awk 'NR<=10 { print substr($0,1,100) } END { if (NR) print (NR>1000 ? "1000+" : NR) " found only here" }' |
+        cat -v) || fail "can't list commits on $branch"
+    else fail "can't check $branch"; fi
+  fi
   if [[ $commits ]]; then
     printf 'Branch %s:\n%s\n' "$branch" "$commits"
     status=1

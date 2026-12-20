@@ -324,6 +324,12 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git config --add branch.by-url.merge refs/heads/other
   git config branch.narrow.remote contributor
   git config branch.narrow.merge refs/heads/main
+  git config url.https://github.com/other/.insteadOf gh:
+  git config url.https://github.com/user/.insteadOf gh:user/
+  git remote add short gh:user/project.git
+  git branch rewritten "$extra"
+  git config branch.rewritten.remote short
+  git config branch.rewritten.merge refs/heads/main
   git config branch.unrelated.remote origin
   git config branch.unrelated.merge refs/heads/main
   git branch other-pr "$extra"
@@ -333,8 +339,8 @@ second=$(cd "$HOME/two/project" && pwd -P)
     bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main --pr 12 origin github.com/user/project "$@"
   }
   if forkCheck > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
-  test "$(grep -c '^Branch ' "$HOME/fork.log")" = 4
-  for b in alias by-url narrow user/main; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
+  test "$(grep -c '^Branch ' "$HOME/fork.log")" = 5
+  for b in alias by-url narrow user/main rewritten; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
   git branch topic "$extra"
   git config branch.topic.remote origin
   git config branch.topic.merge refs/heads/main
@@ -358,6 +364,16 @@ second=$(cd "$HOME/two/project" && pwd -P)
     test "$?" = 2
   fi
   grep -Fq "$HOME/fork main" "$HOME/fork.err"
+  git worktree remove "$HOME/fork main"
+  git switch -q main
+  g commit --allow-empty -qm 'unpublished fork default'
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main \
+      --pr 12 upstream github.com/user/project "$HOME/alias copy" > "$HOME/fork.log"; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  grep -Fxq 'Branch main:' "$HOME/fork.log"
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
