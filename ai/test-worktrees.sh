@@ -299,6 +299,7 @@ if GIT_DIR="$first/.git" checkLink "$relative" 2> /dev/null; then exit 1; fi
 ln -s "$legacy" "$HOME/linked-worktree"
 if checkLink "$HOME/linked-worktree" 2> "$HOME/link.err"; then exit 1; fi
 grep -Fq "$HOME/linked-worktree: the worktree folder is a symbolic link" "$HOME/link.err"
+if checkLink "$HOME/linked-worktree/" 2> /dev/null; then exit 1; fi
 if checkLink "$linuxPath" 2> /dev/null; then exit 1; fi
 otherAdmin=$(git -C "$first" rev-parse --resolve-git-dir "$relative/.git")
 for link in commondir gitdir; do
@@ -314,6 +315,11 @@ for link in commondir gitdir; do
   mv "$otherAdmin/saved" "$otherAdmin/$link"
 done
 mv "$legacy/.git" "$HOME/original-link"
+printf '%s\0extra\n' "$(cat "$HOME/original-link")" > "$legacy/.git"
+if checkLink "$legacy" 2> /dev/null; then exit 1; fi
+printf 'gitdir: %32768s\n' x > "$legacy/.git"
+if checkLink "$legacy" 2> "$HOME/link.err"; then exit 1; fi
+grep -Fq 'oversized or invalid .git' "$HOME/link.err"
 # An absolute pointer into the right repository but the wrong worktree.
 printf 'gitdir: %s\n' "$otherAdmin" > "$legacy/.git"
 if checkLink "$legacy" 2> /dev/null; then exit 1; fi

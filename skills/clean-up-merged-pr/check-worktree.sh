@@ -10,6 +10,8 @@ fail() {
 
 [[ $# == 1 ]] || fail "expected a linked worktree path"
 tree=$1
+[[ $tree == /* || $tree == [A-Za-z]:/* ]] || fail "expected an absolute path"
+[[ $tree != */ && $tree != */. && $tree != */.. ]] || fail "use the exact path from git worktree list"
 [[ -z ${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-} ]] ||
   fail "unset GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR first"
 [[ ! -L $tree ]] || fail "the worktree folder is a symbolic link"
@@ -20,7 +22,7 @@ readPath() {
   [[ -f $folder/$file && ! -L $folder/$file ]] || fail "expected a regular $file file"
   path=
   # A normal read reaches EOF, not a NUL or the size limit. The final LF is optional.
-  if IFS= read -r -d '' -n 32768 path < "$folder/$file"; then
+  if LC_ALL=C IFS= read -r -d '' -n 32768 path < "$folder/$file"; then
     fail "oversized or invalid $file"
   fi
   path=${path%$'\n'}

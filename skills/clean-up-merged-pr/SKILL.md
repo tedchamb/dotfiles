@@ -144,7 +144,8 @@ otherwise pick another remote, such as `upstream`.
      path in the worktree. It checks the `.git` file, this repository's admin folder
      and the link back to that worktree. Skip this script for a standalone clone.
      If it fails or can't run, run no git there, don't merge the pull request or
-     remove the worktree, and tell the user why and ask.
+     remove the worktree. Explain why and ask for the path or registration to be
+     corrected. Run the check again; only continue once it passes.
 
      ```bash
      bash 'SKILL/check-worktree.sh' 'WORKTREE'
