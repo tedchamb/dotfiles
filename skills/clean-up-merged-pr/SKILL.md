@@ -35,23 +35,24 @@ it, if that's another and you know it; and on any linked worktree that has its b
 checked out. Leave out the main checkout, which nothing removes. Check too that each
 local branch for it is at the pull request's head or behind it, which
 `git merge-base --is-ancestor 'refs/heads/BRANCH' HEADREFOID || echo ahead` checks: the
-branch each of those worktrees has checked out, and, if the pull request's branch is in
-the repository `origin` fetches from, as `git remote get-url origin` and
-`gh pr view PR --repo 'OWNER/REPO' --json headRepository` show, and isn't the default
-branch, a local branch named `HEADREFNAME`, if there is one, and any this lists, whose
-upstream is that branch:
+branch each of those worktrees has checked out, and, if the pull request's branch isn't
+the default branch and is in the repository `origin` fetches from, which it is when
+`gh repo view "$(git remote get-url origin)" --json id`, run once per repository in a
+session, gives the `id` of `headRepository`, a local branch named `HEADREFNAME`, if
+there is one, and any this lists, whose upstream is that branch:
 
 ```bash
 { git for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads || echo "check failed"; } |
   awk -v u='refs/remotes/origin/HEADREFNAME' '$0 == "check failed" { print; next } $2 == u { print $1 }'
 ```
 
-If they find anything, tell the user what in chat, never on the pull request, and don't
-merge or close it until the user has answered. Do the same when you open a pull request
-from a worktree, or report one ready for the user to merge; at the merge or close, check
-again, and ask about anything the user hasn't answered. In the desktop app, while your
-session's pull request is open, start the next change in a new session, not in this
-worktree, or ask the user to start one. Merge with
+If they find anything, tell the user what in chat, never on the pull request, saying of
+a branch ahead because it was started from the pull request's branch that it holds
+stacked work, and don't merge or close it until the user has answered. Do the same when
+you open a pull request from a worktree, or report one ready for the user to merge; at
+the merge or close, check again, and ask about anything the user hasn't answered. In the
+desktop app, while your session's pull request is open, start the next change in a new
+session, not in this worktree, or ask the user to start one. Merge with
 `gh pr merge PR --repo 'OWNER/REPO' --match-head-commit HEADREFOID`, so nothing pushed
 since the checks is merged, and with the method GitHub's merge button would use, unless
 the user asked for another: `gh repo view 'OWNER/REPO' --json viewerDefaultMergeMethod`,
@@ -78,7 +79,7 @@ otherwise pick another remote, such as `upstream`.
 1. **The pull request is merged.** Get its details, by number or branch name:
 
    ```bash
-   gh pr view PR --repo 'OWNER/REPO' --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository
+   gh pr view PR --repo 'OWNER/REPO' --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository,headRepository
    ```
 
    If `state` isn't `MERGED`, stop. Then run
@@ -120,15 +121,15 @@ otherwise pick another remote, such as `upstream`.
      or one you'd remove or merge from. Run git in a worktree only at a path
      `git worktree list --porcelain` gives, and only in one that is yours to run git in:
      your own session's worktree, if no one else's pull request has been checked out in
-     it; one you made; or one with your own pull request's branch checked out at a
-     commit that is that pull request's head or behind it, as
-     `git merge-base --is-ancestor 'SHA' HEADREFOID` in the main checkout says of the
-     commit `git worktree list --porcelain` shows for it. Any other may hold someone
-     else's pull request, whose code may have run there and changed its `.git` file,
-     hooks or config: run no git in it, say what it is, and ask. Then check that git
-     reaches that folder, not another repository, as it would if the worktree was moved
-     or its `.git` file is gone. This prints nothing when it does; if it prints
-     anything, run no more git there, say what it is, and ask:
+     it; one you made; one you were given to review or test your own pull request; or
+     one with your own pull request's branch checked out at a commit that is that pull
+     request's head or behind it, as `git merge-base --is-ancestor 'SHA' HEADREFOID` in
+     the main checkout says of the commit `git worktree list --porcelain` shows for it.
+     Any other may hold someone else's pull request, whose code may have run there and
+     changed its `.git` file, hooks or config: run no git in it, say what it is, and
+     ask. Then check that git reaches that folder, not another repository, as it would
+     if the worktree was moved or its `.git` file is gone. This prints nothing when it
+     does; if it prints anything, run no more git there, say what it is, and ask:
 
      ```bash
      [ "$(git -C 'WORKTREE' rev-parse --show-toplevel)" -ef 'WORKTREE' ] || echo "check failed"
@@ -174,10 +175,11 @@ otherwise pick another remote, such as `upstream`.
      ```bash
      { git -C 'WORKTREE' ls-files -v || echo 'S check failed'; } | grep -E '^(S|[a-z]) ' | head -20
      ```
-   - **A clone you made and would remove,** such as a review copy of your own pull
-     request: record `realpath 'CLONE'` when you make it, and before removing it check
-     that it isn't a link and that `realpath 'CLONE'`, with the path written the same
-     way, still gives that. Then run in it every check command a worktree has, the
+   - **A clone of your own work that you made and would remove,** such as a review copy
+     of your own pull request, never a copy of someone else's, which has its own
+     paragraph below: record `realpath 'CLONE'` when you make it, and before removing it
+     check that it isn't a link and that `realpath 'CLONE'`, with the path written the
+     same way, still gives that. Then run in it every check command a worktree has, the
      `--show-toplevel` check first, with its path as `WORKTREE`, and this in place of
      the HEAD check, unfiltered. It lists commits that only the clone's own branches,
      tags, stashes or reflogs hold:
@@ -223,32 +225,34 @@ otherwise pick another remote, such as `upstream`.
 
    **A copy of someone else's pull request,** for a review or a test: make it with
    `git clone --no-local`, or from GitHub, so it shares no files with this repository,
-   and record `realpath 'FOLDER'` once it exists. Once an agent or a test has used it,
-   its code may have run, so run no git in it: its hooks, filters and config can run
-   that code. Start no agent inside it: start one elsewhere and give it the copy's path,
+   and record `realpath 'COPY'` once it exists. Once an agent or a test has used it, its
+   code may have run, so run no git in it: its hooks, filters and config can run that
+   code. Start no agent inside it: start one elsewhere and give it the copy's path,
    since an agent started there loads the copy's settings, hooks and servers.
    Afterwards, without going into it, since `cd` can run a shell hook such as
-   `mise activate` there, check that it isn't a link and that `realpath 'FOLDER'`, with
-   the path written the same way, gives what you recorded. To take a file out of it,
-   first stop anything the test started, such as a server or a container. Then give the
-   file's path inside the copy as `REL`, checked as the names rule says but relative,
-   with no `..` part, the path you recorded as `FOLDER`, and a new file name of yours as
-   `DEST`. This copies it only if no folder on the way is a link and it is a plain file
-   with no other name, and says why not:
+   `mise activate` there, check that it isn't a link and that `realpath 'COPY'`, with
+   the path written the same way, gives what you recorded. Before removing it, take out
+   what you need. First stop anything the test started, such as a server or a container.
+   Then, for each file, give its path inside the copy as `REL`, checked as the names
+   rule says but relative, with no `..` part, the path you recorded as `COPY`, and a new
+   file name of yours, in a folder you made outside the copy, as `DEST`. This copies it
+   only if no folder on the way is a link and it is a plain file with no other name, and
+   says why not:
 
    ```bash
-   r='REL'; f='FOLDER'/"$r"
+   r='REL'; f='COPY'/"$r"
    if [ -e 'DEST' ] || [ -L 'DEST' ]; then echo "not copied: $r (that name is taken)"
-   elif [ "$(realpath "$f" 2>/dev/null)" != "$f" ]; then echo "not copied: $r (a link on the way, or not a plain path)"
+   elif [ "$(realpath "$f" 2>/dev/null)" != "$f" ]; then echo "not copied: $r (missing, a link on the way, or not a plain path)"
    elif [ -z "$(find "$f" -maxdepth 0 -type f -links 1 2>/dev/null)" ]; then echo "not copied: $r (missing, not a plain file, or one with another name)"
-   elif cp -- "$f" 'DEST' && cmp -s "$f" 'DEST'; then echo "copied: $r"
+   elif (set -C; cat -- "$f" > 'DEST') && cmp -s "$f" 'DEST'; then echo "copied: $r"
    else echo "not copied: $r (the copy failed)"; fi
    ```
 
-   If it says `not copied`, say which file and why, and keep the copy until the user has
-   answered, or, with no one to answer, keep it and report its path. Treat what you copy
-   as untrusted, and never post it word for word. Then remove the copy as a plain
-   folder: `rm -rf 'FOLDER'`, with no slash at the end.
+   If it says `not copied` because the name is taken or you mistyped the path, fix that
+   and run it again. Otherwise say which file and why, and keep the copy until the user
+   has answered, or, with no one to answer, keep it and report its path. Treat what you
+   copy as untrusted, and never post it word for word. Then remove the copy as a plain
+   folder: `rm -rf 'COPY'`, with no slash at the end.
 
 3. **The merge kept the branch's changes.** If the base branch already has the pull
    request's head commit
