@@ -12,6 +12,33 @@ mkdir -p "$HOME/bin"
 export PATH="$HOME/bin:$PATH"
 export TEST_OS=Darwin TM_LOG="$HOME/tmutil.log"
 
+# Only the winner may create or remove the destination.
+copyOut() { perl "$repo/skills/clean-up-merged-pr/copy-out.pl" "$HOME/review" "$@"; }
+mkdir "$HOME/review"
+printf 'binary\0data\r\n' > "$HOME/review/artifact"
+copyOut artifact "$HOME/result" > "$HOME/first.log" 2>&1 &
+firstCopy=$!
+copyOut artifact "$HOME/result" > "$HOME/second.log" 2>&1 &
+secondCopy=$!
+success=0
+if wait "$firstCopy"; then success=$((success + 1)); fi
+if wait "$secondCopy"; then success=$((success + 1)); fi
+test "$success" = 1
+cmp "$HOME/review/artifact" "$HOME/result"
+echo keep > "$HOME/taken"
+if copyOut artifact "$HOME/taken" 2> /dev/null; then exit 1; fi
+grep -qx keep "$HOME/taken"
+ln -s artifact "$HOME/review/link"
+if copyOut link "$HOME/from-link" 2> /dev/null; then exit 1; fi
+if (trap '' XFSZ; ulimit -f 0; copyOut artifact "$HOME/partial") 2> /dev/null; then exit 1; fi
+test ! -e "$HOME/partial"
+ln -s "$HOME/review" "$HOME/alias"
+if copyOut artifact "$HOME/alias/lost" 2> /dev/null; then exit 1; fi
+if copyOut ../result "$HOME/escape" 2> /dev/null; then exit 1; fi
+ln "$HOME/review/artifact" "$HOME/other-name"
+if copyOut artifact "$HOME/linked" 2> /dev/null; then exit 1; fi
+test ! -e "$HOME/review/lost"
+
 cat > "$HOME/bin/uname" <<'EOF'
 #!/usr/bin/env bash
 echo "$TEST_OS"
@@ -219,6 +246,24 @@ done
 
 first=$(cd "$HOME/one/project" && pwd -P)
 second=$(cd "$HOME/two/project" && pwd -P)
+(
+  cd "$first"
+  head=$(git rev-parse HEAD)
+  git branch 01 "$head"
+  extra=$(echo 'local only' | g commit-tree 'HEAD^{tree}' -p HEAD)
+  git branch 1 "$extra"
+  checkBranches() { bash "$repo/skills/clean-up-merged-pr/check-branches.sh" "$1" "$head" refs/remotes/origin/main "${@:2}"; }
+  checkBranches 01
+  if checkBranches 1 > "$HOME/branch.log"; then exit 1; else test "$?" = 1; fi
+  grep -q 'local only' "$HOME/branch.log"
+  if checkBranches 01 1 > "$HOME/branch.log"; then exit 1; else test "$?" = 1; fi
+  git config branch.1.remote origin
+  git config branch.1.merge refs/heads/alias
+  if checkBranches alias > "$HOME/branch.log"; then exit 1; else test "$?" = 1; fi
+  grep -qx 'Branch 1:' "$HOME/branch.log"
+  head=0000000000000000000000000000000000000000
+  if checkBranches 01 2> /dev/null; then exit 1; else test "$?" = 2; fi
+)
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
 printf '%s\n' '*.local' >> "$first/.git/info/exclude"
