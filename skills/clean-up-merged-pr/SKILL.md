@@ -145,7 +145,8 @@ otherwise pick another remote, such as `upstream`.
      and the link back to that worktree. Skip this script for a standalone clone.
      If the check fails or can't run, run no git there, don't merge the pull
      request or remove the worktree. Explain why. If the script is missing or
-     unreadable, verify `SKILL` and ask for the installed helper to be restored.
+     unreadable, first verify `SKILL`. If it's still unavailable, give the user
+     the full path to `check-worktree.sh` and ask for it to be restored.
      If the links don't match, ask for the path or registration to be corrected.
      Run the check again; only continue once it passes.
 

@@ -999,7 +999,6 @@ jobs:
           }
 
       - name: Check linked worktree paths and CRLF metadata through the installed Git Bash skills
-        if: matrix.shell == 'pwsh'
         shell: bash
         run: |
           tree="$(cygpath -m "$RUNNER_TEMP")/linked worktree"
