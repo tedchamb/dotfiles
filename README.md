@@ -822,6 +822,16 @@ is missing or stale, or a blocking finding remains unresolved. Advisory
 suggestions don't block a merge. These are instructions for the agents, not
 GitHub branch protection rules.
 
+While an agent is running, it [retries interrupted reviews](claude/CLAUDE.md#recovering-interrupted-reviews)
+after waits of 1, 3, 5 and 10 minutes. It keeps completed reviews for the
+same commit and stops for billing, quota or authentication problems.
+This doesn't schedule a job or restart a stopped agent.
+
+When findings pile up, the agent [decides whether to split the PR](claude/CLAUDE.md#when-reviews-keep-finding-problems)
+and follows through. It fixes related problems together or opens smaller
+PRs if that saves work. Each replacement needs its own tests and reviews.
+Neither recovery nor splitting grants permission to merge.
+
 Claude Code reads `~/.claude/CLAUDE.md` in every project. The installer keeps
 that a regular file on each machine, and adds this line at its top:
 
