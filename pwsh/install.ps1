@@ -123,30 +123,34 @@ function Get-SharedProfileHistory {
     }
 }
 
-# A, B and C
+# A, B and C, or past three, A, B and 2 more
 function Join-Words([string[]]$Words) {
+    if ($Words.Count -gt 3) { $Words = $Words[0], $Words[1], "$($Words.Count - 2) more" }
     if ($Words.Count -le 1) { return $Words -join '' }
     "$($Words[0..($Words.Count - 2)] -join ', ') and $($Words[-1])"
 }
 
-# Writes into the file, rather than replacing it as WriteAllText does, which Windows refuses
-# for a hidden or system file
 # A clone's pwsh folder holds install.sh next to the shared profile, as it has since the first
 # commit
 function Test-PwshFolder([string]$Folder) {
     Test-Path -LiteralPath (Join-Path $Folder 'install.sh') -PathType Leaf
 }
 
-function Write-Profile([string]$Path, [string]$Text) {
+# Writes into the file, rather than replacing it as WriteAllText and WriteAllBytes do, which
+# Windows refuses for a hidden or system file
+function Write-File([string]$Path, [byte[]]$Bytes) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
-    $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($Text)
     $stream = [System.IO.File]::Open($Path, 'OpenOrCreate', 'Write', 'Read')
     try {
         $stream.SetLength(0)
-        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Write($Bytes, 0, $Bytes.Length)
     } finally {
         $stream.Dispose()
     }
+}
+
+function Write-Profile([string]$Path, [string]$Text) {
+    Write-File $Path ((New-Object System.Text.UTF8Encoding $false).GetBytes($Text))
 }
 
 $pwsh = Find-Program pwsh.exe
@@ -179,29 +183,19 @@ $sharedText = [System.IO.File]::ReadAllText($sharedProfile)
 $sharedFunctions = @([regex]::Matches($sharedText, $functionPattern) | ForEach-Object { $_.Groups[1].Value })
 $profileFolder = Split-Path -Parent $profilePath
 $currentProfile = ''
-$hardLink = $false
-$linkedFolder = $false
-$repoFolder = $false
-$inClone = $false
+$linked = $false
 if (Test-Path -LiteralPath $profilePath -PathType Leaf) {
-    # A profile may be a file in a clone, such as the shared profile in this clone or another
-    # one, through a link on either side: when its folder is a clone's pwsh folder, as when it
-    # links to one or a clone's links to it, or it's a symbolic link to a file in one. A hard
-    # link's other names can't be seen, so one may be too. A link to anything else, such as a
-    # folder of this machine's own, is a plain profile.
-    $item = Get-Item -LiteralPath $profilePath -Force
-    $hardLink = $item.LinkType -eq 'HardLink'
-    $linkedFolder = (Get-Item -LiteralPath $profileFolder -Force).LinkType -in 'SymbolicLink', 'Junction'
-    $repoFolder = Test-PwshFolder $profileFolder
-    $inClone = $repoFolder -or $hardLink
-    if (-not $inClone -and $item.LinkType -eq 'SymbolicLink') {
-        $target = [string]@($item.Target)[0]
-        $inClone = -not $target -or (Test-PwshFolder (Split-Path -Parent ([System.IO.Path]::Combine($profileFolder, $target))))
-    }
-    # One with the shared profile's text, there or in this clone, needs nothing, as before.
-    # Adding the line would change the clone's file, and might make it run itself.
+    # A profile that is a link, or in a folder that is one, may be a file somewhere else, such as
+    # the shared profile in this clone or another one. So may one in a folder with the rest of a
+    # clone's pwsh folder, which the clone may link to. Such a profile stays as before: left
+    # alone with the shared profile's text, and otherwise given the line.
+    $linked = (Get-Item -LiteralPath $profilePath -Force).LinkType -in 'SymbolicLink', 'HardLink' -or
+        (Get-Item -LiteralPath $profileFolder -Force).LinkType -in 'SymbolicLink', 'Junction' -or
+        (Test-PwshFolder $profileFolder)
+    # One with the shared profile's text needs nothing, as before, when it may be the shared
+    # profile itself. Adding the line would change the clone's file, and might make it run itself.
     $sameBytes = (Get-FileHash -LiteralPath $profilePath).Hash -eq (Get-FileHash -LiteralPath $sharedProfile).Hash
-    if ($sameBytes -and ($inClone -or (Test-SameFile $profilePath $sharedProfile))) {
+    if ($sameBytes -and ($linked -or (Test-SameFile $profilePath $sharedProfile))) {
         return
     }
     # A profile saved in another encoding than UTF-8, such as the ANSI code page, would lose
@@ -217,7 +211,7 @@ if (Test-Path -LiteralPath $profilePath -PathType Leaf) {
 # A copy of the shared profile, whether copied by hand or kept below the line by an earlier
 # install.ps1, runs after the shared profile, so it overrides it, and goes stale as the repo
 # changes. So a profile that's only a copy of the shared profile, as it is now or as any commit
-# left it, gets the line in its place. Only a copy with the shared profile's functions can
+# left it, gets the line in its place, unless it may be a file somewhere else. Only a copy with the shared profile's functions can
 # override them, so a profile of this machine's own settings, without those, never starts git.
 $rest = ConvertTo-ComparableText $currentProfile
 $lines = @($rest -split "`n")
@@ -229,79 +223,69 @@ if ($start -lt $lines.Count -and $lines[$start] -eq $loadLine) {
 # now, so a profile that doesn't is no copy of it.
 $definesShared = @([regex]::Matches($rest, $functionPattern) | Where-Object { $sharedFunctions -contains $_.Groups[1].Value }).Count -gt 0
 $isCurrent = $rest -and $rest -ceq (ConvertTo-ComparableText $sharedText)
-# In a clone, a copy of the shared profile, older or newer, is that clone's tracked file, which
-# the line mustn't go into. One that loads this clone's shared profile already stays as it is,
-# with the warning below for the functions its copy defines again.
-if ($inClone -and ($definesShared -or $isCurrent)) {
-    if ($lines -notcontains $loadLine) {
-        if ($repoFolder -and -not $linkedFolder) {
-            Write-Warning "$profileFolder holds a copy of the repo's pwsh folder, maybe another clone's that links to it, so $profilePath wasn't changed. To load this clone's shared profile instead, move that folder back to its clone, then rerun install.ps1."
-        } elseif ($repoFolder) {
-            Write-Warning "$profileFolder is a link to a folder with a copy of the shared profile, maybe another clone's, so $profilePath wasn't changed. To load this clone's shared profile instead, remove the link, such as with cmd /c rmdir `"$profileFolder`", which keeps the folder it links to, then rerun install.ps1."
-        } else {
-            $yours = if ($hardLink) { " If the file it links to is this machine's own, not a clone's, delete the copy from it instead." } else { '' }
-            Write-Warning "$profilePath is a link to a copy of the shared profile, maybe another clone's, so it wasn't changed. To load this clone's shared profile instead, delete the link, which keeps the file it links to, then rerun install.ps1.$yours"
-        }
-        return
-    }
-} elseif ($isCurrent -or ($definesShared -and (Get-SharedProfileHistory) -ccontains $rest)) {
+if (-not $linked -and ($isCurrent -or ($definesShared -and (Get-SharedProfileHistory) -ccontains $rest))) {
     # Check the profile can be written, such as that it isn't read-only, before a backup that
     # each rerun would add to
     try {
         [System.IO.File]::Open($profilePath, 'Open', 'Write', 'ReadWrite').Dispose()
     } catch {
         $quoted = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($profilePath)
-        Write-Warning "$profilePath can't be written, maybe because it's read-only, so the copy of the shared profile in it wasn't replaced. To make it writable, run Set-ItemProperty -LiteralPath '$quoted' -Name IsReadOnly -Value `$false, then rerun install.ps1."
+        Write-Warning "$profilePath can't be written, maybe because it's read-only, so the copy of the shared profile in it wasn't replaced. To make it writable, run this, then rerun install.ps1:`n    Set-ItemProperty -LiteralPath '$quoted' -Name IsReadOnly -Value `$false"
         return
     }
     $backup = "$profilePath.bak"
     for ($n = 2; Test-Path -LiteralPath $backup; $n++) {
         $backup = "$profilePath.$n.bak"
     }
-    # A hidden profile's backup is shown, so it can be found
     try {
         [System.IO.File]::Copy($profilePath, $backup)
-        [System.IO.File]::SetAttributes($backup, [System.IO.File]::GetAttributes($backup) -band -bnot [System.IO.FileAttributes]'Hidden, System')
     } catch {
-        Write-Warning "$profilePath couldn't be backed up to $backup, so the copy of the shared profile in it wasn't replaced. $($_.Exception.Message) Fix that, then rerun install.ps1."
+        Write-Warning "Couldn't back up $profilePath to $backup, so its copy of the shared profile wasn't replaced: $($_.Exception.GetBaseException().Message) Fix that, then rerun install.ps1."
         return
     }
+    # A hidden profile's backup is shown, so it can be found
+    try {
+        [System.IO.File]::SetAttributes($backup, [System.IO.File]::GetAttributes($backup) -band -bnot [System.IO.FileAttributes]'Hidden, System')
+    } catch {
+    }
+    # Older versions of the shared profile set variables for one machine, such as Azure
+    # subscription IDs. The copy's lines for those that nothing shared sets now stay, below the
+    # line, as this machine's settings, so a profile that OneDrive syncs keeps them on each PC.
+    $setElsewhere = @([regex]::Matches($sharedText, '(?im)^[ \t]*\$env:(\w+)[ \t]*=') | ForEach-Object { $_.Groups[1].Value })
+    $envSh = Join-Path $dotfilesPath 'env\env.sh'
+    if (Test-Path -LiteralPath $envSh -PathType Leaf) {
+        $setElsewhere += @([regex]::Matches([System.IO.File]::ReadAllText($envSh), '(?m)^[ \t]*export[ \t]+(\w+)=\S') | ForEach-Object { $_.Groups[1].Value })
+    }
+    $kept = @([regex]::Matches($rest, '(?im)^\$env:(\w+)[ \t]*=.*$') | Where-Object { $setElsewhere -notcontains $_.Groups[1].Value })
     $written = "$header`n$loadLine`n"
+    if ($kept.Count -gt 0) {
+        $written += "`n" + (($kept | ForEach-Object { $_.Value }) -join "`n") + "`n"
+    }
     try {
         Write-Profile $profilePath $written
     } catch {
-        Write-Warning "$profilePath couldn't be written. $($_.Exception.Message) The copy of the shared profile that was in it is kept in $backup. Fix that, then rerun install.ps1."
+        Write-Warning "Couldn't write ${profilePath}: $($_.Exception.GetBaseException().Message) The copy of the shared profile that was in it is kept in $backup. Fix that, then rerun install.ps1."
         return
     }
     # On a file system that shares a file by its path, not by the file, as some network ones do,
     # Test-SameFile can't see a link, and the line went into the shared profile itself, which
     # would then run itself. It gets its text back.
     if ([System.IO.File]::ReadAllText($sharedProfile) -ceq $written) {
-        [System.IO.File]::WriteAllBytes($sharedProfile, [System.IO.File]::ReadAllBytes($backup))
+        Write-File $sharedProfile ([System.IO.File]::ReadAllBytes($backup))
         Remove-Item -LiteralPath $backup
         Write-Warning "$profilePath is the shared profile itself, through a link, so it was left as it was"
         return
     }
-    Write-Output "PowerShell 7 now loads the shared profile, through $profilePath, in place of the copy of it that was there, which would go stale. The copy is kept in $backup."
-    # Older versions of the shared profile set variables for one machine, such as Azure
-    # subscription IDs, which now go in env.local, as on the other machines (env/install.sh).
-    $envLocal = Join-Path $HOME '.config\dotfiles\env.local'
-    $setElsewhere = @([regex]::Matches($sharedText, '(?im)^[ \t]*\$env:(\w+)[ \t]*=') | ForEach-Object { $_.Groups[1].Value })
-    foreach ($envFile in (Join-Path $dotfilesPath 'env\env.sh'), $envLocal) {
-        if (Test-Path -LiteralPath $envFile -PathType Leaf) {
-            $setElsewhere += @([regex]::Matches([System.IO.File]::ReadAllText($envFile), '(?m)^[ \t]*export[ \t]+(\w+)=\S') | ForEach-Object { $_.Groups[1].Value })
-        }
-    }
-    $variables = @([regex]::Matches($rest, '(?im)^[ \t]*\$env:(\w+)[ \t]*=') | ForEach-Object { $_.Groups[1].Value } |
-        Where-Object { $setElsewhere -notcontains $_ } | Sort-Object -Unique)
-    if ($variables.Count -gt 0) {
-        $keep = if ($variables.Count -eq 1) {
-            "To keep it on this machine, add export $($variables[0])=<value> to $envLocal. Its value is in $backup."
+    $message = "PowerShell 7 now loads the shared profile, through $profilePath, in place of the copy of it that was there, which would go stale. The copy is kept in $backup."
+    if ($kept.Count -gt 0) {
+        $names = Join-Words @($kept | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        $message += if ($kept.Count -eq 1) {
+            " Its line for $names, which the shared profile no longer sets, stays below the line that loads it."
         } else {
-            "To keep them on this machine, add a line for each to $envLocal, such as export $($variables[0])=<value>. Their values are in $backup."
+            " Its lines for $names, which the shared profile no longer sets, stay below the line that loads it."
         }
-        Write-Warning "The replaced copy set $(Join-Words $variables), which the shared profile no longer sets. $keep This note isn't shown again."
     }
+    Write-Output $message
     return
 }
 
@@ -327,9 +311,9 @@ if ($redefined.Count -gt 0) {
         $named, $outcome = "$($names[0]) function", "the shared version doesn't run. If it's"
         $onPurpose = "To replace it on purpose, define it as function $($names[0]) { ... }"
     } else {
-        $listed = if ($names.Count -le 3) { $names } else { $names[0], $names[1], "$($names.Count - 2) more" }
-        $named, $outcome = "$(Join-Words $listed) functions", "the shared versions don't run. If they're"
+        $named, $outcome = "$(Join-Words $names) functions", "the shared versions don't run. If they're"
         $onPurpose = 'To replace one on purpose, define it as function name { ... }'
     }
-    Write-Warning "PowerShell 7's profile defines the shared profile's $named again after the line that loads it, so $outcome from an old copy of the shared profile, delete that copy and keep only this machine's settings. $onPurpose, without global:. Profile: $profilePath"
+    $where = if ($linked) { " It's a link, or in a linked folder or a clone's pwsh folder: if that copy is another clone's shared profile, remove the link instead." } else { '' }
+    Write-Warning "PowerShell 7's profile defines the shared profile's $named again after the line that loads it, so $outcome from an old copy of the shared profile, delete that copy and keep only this machine's settings. $onPurpose, without global:. Profile: $profilePath.$where"
 }
