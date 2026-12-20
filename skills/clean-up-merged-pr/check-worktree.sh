@@ -10,31 +10,38 @@ fail() {
 
 [[ $# == 1 ]] || fail "expected a linked worktree path"
 tree=$1
-[[ -z ${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-} ]] || fail "unset Git directory overrides first"
+[[ -z ${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_COMMON_DIR:-} ]] ||
+  fail "unset GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR first"
 [[ ! -L $tree ]] || fail "the worktree folder is a symbolic link"
-[[ -f $tree/.git && ! -L $tree/.git ]] || fail "expected a regular .git file"
 
-common=$(git rev-parse --git-common-dir) || fail "can't find the main repository"
-# Let Git parse both absolute and relative gitdir links without entering the worktree.
-admin=$(git rev-parse --resolve-git-dir "$tree/.git") || fail "can't resolve the .git file"
-[[ ! -L $common/worktrees && ${admin%/*} -ef $common/worktrees ]] ||
-  fail "the .git file doesn't point into this repository's worktrees"
-
-# The admin folder must point back to this worktree, not just any worktree of this repo.
-checkLink() {
-  local path
-  [[ -f $admin/$1 && ! -L $admin/$1 ]] || fail "missing or linked $1"
-  IFS= read -r -n 32768 path < "$admin/$1" || fail "can't read $1"
-  [[ -n $path && ${#path} -lt 32768 ]] || fail "empty or oversized $1"
+# Check the files before asking Git to resolve .git, which also reads commondir.
+readPath() {
+  local folder=$1 file=$2 prefix=${3:-}
+  [[ -f $folder/$file && ! -L $folder/$file ]] || fail "expected a regular $file file"
+  path=
+  # A normal read reaches EOF, not a NUL or the size limit. The final LF is optional.
+  if IFS= read -r -d '' -n 32768 path < "$folder/$file"; then
+    fail "oversized or invalid $file"
+  fi
+  path=${path%$'\n'}
+  path=${path%$'\r'}
+  [[ $path == "$prefix"?* && $path != *$'\n'* ]] || fail "invalid $file"
+  path=${path#"$prefix"}
   case $path in
     /* | [A-Za-z]:/*) ;;
-    *) path=$admin/$path ;;
+    *) path=$folder/$path ;;
   esac
-  if [[ $1 == gitdir ]]; then
-    [[ $path == */.git && ${path%/*} -ef $tree ]] || fail "the link back names a different worktree"
-  fi
-  [[ $path -ef $2 ]] || fail "the worktree's $1 doesn't match"
 }
 
-checkLink commondir "$common"
-checkLink gitdir "$tree/.git"
+common=$(git rev-parse --git-common-dir) || fail "can't find the main repository"
+readPath "$tree" .git 'gitdir: '
+admin=$path
+[[ ! -L $common/worktrees && ! -L $admin && ${admin%/*} -ef $common/worktrees ]] ||
+  fail "the .git file doesn't point into this repository's worktrees"
+readPath "$admin" commondir
+[[ $path -ef $common ]] || fail "the common directory doesn't match"
+readPath "$admin" gitdir
+[[ $path == */.git && ${path%/*} -ef $tree && $path -ef $tree/.git ]] ||
+  fail "the link back names a different worktree"
+resolved=$(git rev-parse --resolve-git-dir "$tree/.git") || fail "can't resolve the .git file"
+[[ $resolved -ef $admin ]] || fail "Git resolved a different worktree"

@@ -306,6 +306,11 @@ for link in commondir gitdir; do
   ln -s saved "$otherAdmin/$link"
   if checkLink "$relative" 2> /dev/null; then exit 1; fi
   rm "$otherAdmin/$link"
+  printf '%s' "$(cat "$otherAdmin/saved")" > "$otherAdmin/$link"
+  checkLink "$relative"
+  printf '%32768s' x > "$otherAdmin/$link"
+  if checkLink "$relative" 2> "$HOME/link.err"; then exit 1; fi
+  grep -Fq "oversized or invalid $link" "$HOME/link.err"
   mv "$otherAdmin/saved" "$otherAdmin/$link"
 done
 mv "$legacy/.git" "$HOME/original-link"

@@ -7,6 +7,10 @@ description: Cleans up after a pull request is merged. It checks that the merge 
 
 The commands are for bash: Git Bash on Windows.
 
+Start in the trusted main checkout. If you're in a linked worktree, run no git
+there until you've checked its ownership and links from the main checkout as
+step 2 says. If you can't find the main checkout safely, stop and ask.
+
 Delete nothing until the checks in steps 1 to 3 pass. A review or test copy of your own
 pull request needs only step 2's checks for a worktree or a clone, and a copy of someone
 else's only the checks its paragraph in step 2 gives. If one fails, stop and say what
