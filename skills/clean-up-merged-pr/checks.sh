@@ -57,6 +57,16 @@ branchCheck() {
   report "Branch $branch: local commits" "$out"
 }
 
+cloneCommits() {
+  local path=$1
+  shift
+  {
+    git -C "$path" reflog show --all --format=%H || exit 2
+    echo HEAD
+    git -C "$path" for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash
+  } | git -C "$path" rev-list "$@" --stdin
+}
+
 folderCheck() {
   local kind=$1 path=$2 admin f out name
   local exclude=(--not --remotes)
@@ -93,12 +103,14 @@ folderCheck() {
       branches+=("${name#refs/heads/}")
     elif [[ $? != 1 ]]; then fail "can't read worktree branch"; fi
   else
-    out=$({
-      git -C "$path" reflog show --all --format=%H || exit 2
-      echo HEAD
-      git -C "$path" for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash
-    } | git -C "$path" rev-list "${exclude[@]}" --stdin |
-      awk -v all="${SHOW_ALL_COMMITS:-0}" 'NR<=3 || all==1; END {if (NR>3 && all!=1) print NR-3 " more: rerun with SHOW_ALL_COMMITS=1"}')
+    out=$(cloneCommits "$path" "${exclude[@]}" |
+      awk 'NR<=3; END {if (NR>3) print NR-3 " more: rerun with SHOW_ALL_COMMITS=1"}')
+    if [[ ${SHOW_ALL_COMMITS:-0} == 1 && $out == *" more:"* ]]; then
+      echo "Local commits:"
+      cloneCommits "$path" "${exclude[@]}"
+      status=1
+      return
+    fi
   fi
   report "Local commits" "$out"
 }

@@ -45,7 +45,10 @@ matches=$({
   $1 == "explicit" { explicit["b" $2] = 1; next }
   $1 == "config" {
     key=$2
-    if (sub(/^remote\./, "", key)) { sub(/\.url$/, "", key); url[key]=$3 }
+    if (sub(/^remote\./, "", key)) {
+      sub(/\.url$/, "", key)
+      if (!(key in url)) url[key]=$3
+    }
     else {
       sub(/^branch\./, "", key)
       if (sub(/\.remote$/, "", key)) remote["b" key]=$3
@@ -55,13 +58,14 @@ matches=$({
   }
   $1 == "ref" {
     b="b" $2; r=remote[b]; src=repo(r in url ? url[r] : r)
-    pull=(pr != "" && merge[b] == "refs/pull/" pr "/head")
+    fromBase=(r == base || (src != "" && src == repo(url[base])))
+    pull=(pr != "" && fromBase && merge[b] == "refs/pull/" pr "/head")
     tracks=(merge[b] == "refs/heads/" name)
+    byName=(b == "b" name && b != "b" def)
     if (fork == "-") {
-      matchHead=(name "" != def "" && (b == "b" name || (tracks && (r == base || (src != "" && src == repo(url[base]))))))
+      matchHead=(byName || (b != "b" def && tracks && fromBase))
     } else {
-      matchHead=(b == "b" parts[2] "/" name || (tracks && src == tolower(fork)) ||
-                 (b == "b" name && b != "b" def && r == ""))
+      matchHead=(byName || b == "b" parts[2] "/" name || (b != "b" def && tracks && src == tolower(fork)))
     }
     if ((b in explicit) || pull || matchHead) {
       if (NF != 3) exit 2

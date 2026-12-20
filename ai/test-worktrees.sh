@@ -314,6 +314,7 @@ second=$(cd "$HOME/two/project" && pwd -P)
   head=$(git rev-parse HEAD)
   extra=$(echo 'fork fix' | g commit-tree 'HEAD^{tree}' -p HEAD)
   git remote add contributor https://github.com/user/project.git
+  git remote set-url --add contributor https://github.com/other/mirror.git
   git config remote.contributor.fetch '+refs/heads/other:refs/remotes/contributor/other'
   for b in alias by-url narrow user/main unrelated; do git branch "$b" "$extra"; done
   git config branch.alias.remote origin
@@ -324,12 +325,21 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git config branch.narrow.merge refs/heads/main
   git config branch.unrelated.remote origin
   git config branch.unrelated.merge refs/heads/main
+  git branch other-pr "$extra"
+  git config branch.other-pr.remote contributor
+  git config branch.other-pr.merge refs/pull/12/head
   forkCheck() {
     bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main --pr 12 origin github.com/user/project "$@"
   }
   if forkCheck > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
   test "$(grep -c '^Branch ' "$HOME/fork.log")" = 4
   for b in alias by-url narrow user/main; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
+  git branch topic "$extra"
+  git config branch.topic.remote origin
+  git config branch.topic.merge refs/heads/main
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 origin github.com/user/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch topic:' "$HOME/topic.log"
   git worktree add -q "$HOME/alias copy" alias
   if forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
