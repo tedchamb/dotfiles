@@ -384,6 +384,13 @@ checkLink "$legacy"
   grep -q 'Local branches' "$HOME/preflight"
   checks before ci > "$HOME/preflight"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
+  cp "$first/.env" "$legacy/.env"
+  checks before ci/legacy "$legacy" > "$HOME/preflight"
+  rm "$legacy/.env"
+  ln -s "$first/.env" "$legacy/.env"
+  if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '!! .env' "$HOME/preflight"
+  rm "$legacy/.env"
   echo edits >> "$legacy/file"
   echo note > "$legacy/.env"
   if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
@@ -488,6 +495,38 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   ' < /dev/null > "$HOME/ga.out"
   test "$(cat "$HOME/ga.out")" = "$linuxPath"
   test ! -e "$HOME/mise.log"
+)
+
+# A clean parent and a recorded gitlink don't preserve local submodule work.
+(
+  git clone -q "$HOME/origin.git" "$HOME/parent"
+  cd "$HOME/parent"
+  git -c protocol.file.allow=always submodule add -q "$HOME/seed" 'child module'
+  g commit -qm 'add submodule'
+  git worktree add -q --detach "$HOME/with modules"
+  copy="$HOME/with modules"
+  git -C "$copy" -c protocol.file.allow=always submodule update -q --init
+  git -C "$copy" config 'submodule.child module.ignore' all
+  checkModules() {
+    bash "$repo/skills/clean-up-merged-pr/checks.sh" worktree "$(git rev-parse HEAD)" refs/remotes/origin/main "$copy" > "$HOME/modules.out"
+  }
+  checkModules
+  echo local-value > "$copy/child module/.env"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq '.env' "$HOME/modules.out"
+  rm "$copy/child module/.env"
+  echo changed >> "$copy/child module/file"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq 'module/file' "$HOME/modules.out"
+  g -C "$copy/child module" commit -qam 'not on upstream'
+  git -C "$copy" add 'child module'
+  g -C "$copy" commit -qm 'record local gitlink'
+  git branch recorded "$(git -C "$copy" rev-parse HEAD)"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$(git -C "$copy/child module" rev-parse HEAD)" "$HOME/modules.out"
+  git -C "$copy" submodule deinit -q -- 'child module'
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -q 'Unchecked submodule storage' "$HOME/modules.out"
 )
 
 # Exercise the macOS plist tools and Time Machine only inside the throwaway home.
