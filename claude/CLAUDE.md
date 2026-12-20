@@ -157,18 +157,35 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   updating. If the list reaches the limit, get the complete list first.
   Record each PR's base repository and `baseRefName`, head repository,
   branch and SHA. In repos with a merge queue, check each match's
-  `isInMergeQueue` via GitHub GraphQL; it's not in the listing.
+  `isInMergeQueue` via GitHub GraphQL; it's not in the listing. Batch
+  checks by repository with one alias per PR number. Check every result:
+  an error, a missing PR or a null value isn't a negative answer.
   Stop if queued or unsure; don't dequeue a PR.
   Don't print the raw auto-merge request: it can include an email and
   commit message.
-- Leave PRs already off alone. Before disabling any, privately preserve
-  each enabled PR's repository, number, base, `enabledBy`, `mergeMethod`,
-  `commitHeadline`, `commitBody` and `authorEmail` from GitHub. Keep a
-  null field (use the default) distinct from an explicitly empty one. Keep
-  sensitive fields out of the checkout, chat, logs and comments. Use
-  private temporary storage and remove it after restoration or a safe
-  handoff. If you can't safely preserve and restore the settings or
-  identify the head repository, stop before changing anything and ask me.
+- **On resuming, check for unfinished pauses before treating an off PR
+  as originally off.** Reconcile the session's private records with live
+  GitHub state by host, repository and PR number. Include attempts that
+  never recorded a result. If records are missing after an interruption,
+  targets changed, the outcome is ambiguous or another session may own
+  the pause, stop, report what you can verify and ask me. If merged,
+  verify and clean up; if closed, re-enabled or queued, don't change it.
+  If still off after a confirmed pause, use the handoff and restoration
+  rules below, with fresh checks. A record isn't permission to merge.
+  Leave unrelated off PRs alone.
+- Before disabling any, save a recoverable, owner-only record outside
+  the checkout for each enabled PR, in persistent session storage that
+  survives a restart and worktree removal. Include the identities and revisions
+  above, `enabledBy`, `mergeMethod`, `commitHeadline`, `commitBody` and
+  `authorEmail`. Record the attempt before disabling and the verified
+  outcome afterwards. Keep sensitive fields out of chat, logs and
+  comments. Distinguish null (use the default) from explicitly empty:
+  `gh pr merge` can pass an empty body but omits an empty subject or
+  author email. If you can't safely record and restore the exact settings
+  or identify the head repository, stop before changing anything and ask me.
+  Remove the record only after verified restoration, confirmed closure or
+  merge, or a handoff where the designated owner confirms they can recover
+  the original settings privately. A PR comment alone isn't a handoff.
 - For each enabled PR run
   `gh pr merge PR --repo 'OWNER/REPO' --disable-auto`. Verify the batch
   with one more listing per repository and repeat the queue check: same
