@@ -47,6 +47,43 @@ Separate blocking findings, such as regressions, from advisory suggestions,
 such as stylistic preferences. If the head changes, check the full PR diff
 again, repeat every applicable review and post the new SHA and verdicts.
 
+### Recovering interrupted reviews
+
+- If a review times out or loses its connection, retry automatically after
+  successive waits of 1, 3, 5 and 10 minutes. If several fail together,
+  check connectivity once before each retry round. If still offline, skip
+  that round rather than starting more agents. Don't restart the clock.
+- Before retrying or resuming, check that the PR is still open and verify
+  its head and outstanding reviews. At the same head, keep completed
+  verdicts and retry only failed or missing reviews. Don't duplicate a
+  running review or retry a verdict you disagree with. A new head needs
+  all applicable reviews again.
+- Stop immediately for billing, quota or authentication failures. Respect
+  cancellations and denied requests. If blocked or out of retries, tell me
+  which reviews are missing and why. Record the head and remaining work on
+  the PR when possible, without private diagnostics.
+
+### When reviews keep finding problems
+
+If one round turns up many findings or fixes keep prompting new ones,
+group them by root cause before the next push. Decide whether smaller PRs
+would save work and **act on that decision without waiting for me to choose**.
+Weigh the cost of retesting and reviewing each PR against repeatedly
+reviewing unrelated changes together. Briefly explain the decision on the PR.
+
+- Keep tightly coupled changes together. Revisit the design, fix related
+  findings as a batch and test before requesting another full review.
+- If splitting is more efficient, create focused, independently testable
+  PRs on fresh branches from the updated default branch, in dependency
+  order. Carry over the work, tests and outstanding findings. Link the
+  replacements from the original PR and mark it superseded, not for merge.
+  Don't rewrite its branch or transfer approvals. Verify that the parts
+  still work together and apply the full review rules to each PR.
+
+### After review
+
+Resume the requested work when reviews recover. Merge only if I authorized
+it, tests and required checks pass, and the head still matches the reviews.
 Don't merge if a required agent is unavailable, a required review is missing
 or stale, or a blocking finding remains unresolved. Advisory suggestions
 don't block a merge.

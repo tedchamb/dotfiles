@@ -96,6 +96,28 @@ jobs:
           grep -xE "==> (Not pulling $PWD, since it's on a detached HEAD|Pulling $PWD)" "$RUNNER_TEMP/update.out"
           grep -x '==> Done. Open a new terminal to use the new setup.' "$RUNNER_TEMP/update.out"
 
+      - name: Run ./update.sh with arguments it doesn't take, in a clone of a local copy of the repo
+        run: |
+          set -x
+          # A copy of the repo on main stands in for GitHub, one commit ahead of this machine's
+          # clone of it, which has a space in its path
+          origin="$RUNNER_TEMP/update-origin" clone="$RUNNER_TEMP/update clone"
+          git clone -q . "$origin"
+          git -C "$origin" switch -q -C main
+          git clone -q "$origin" "$clone"
+          git -C "$origin" -c user.name=CI -c user.email=ci@example.com commit -q --allow-empty -m 'Something new on main'
+          # It names each argument in single quotes, with a single quote in one doubled, in one
+          # line on stderr, and an empty one as ''. Then it shows the help and exits 2, before
+          # the pull. /bin/bash is bash 3.2 on macOS.
+          code=0
+          /bin/bash "$clone/update.sh" --ful "it's" '' > "$RUNNER_TEMP/update-rejected.out" 2> "$RUNNER_TEMP/update-rejected.err" || code=$?
+          cat "$RUNNER_TEMP/update-rejected.err" "$RUNNER_TEMP/update-rejected.out"
+          test "$code" = 2
+          diff <(echo "error: update.sh doesn't take '--ful' 'it''s' '', so nothing was updated. To update, run it again with no options, --admin or --full.") "$RUNNER_TEMP/update-rejected.err"
+          grep 'pulls this repo' "$RUNNER_TEMP/update-rejected.out"
+          if grep '^==>' "$RUNNER_TEMP/update-rejected.out"; then exit 1; fi
+          test "$(git -C "$clone" rev-parse HEAD)" != "$(git -C "$origin" rev-parse HEAD)"
+
       - name: Run the doctor
         run: |
           # The doctor checks that zsh and PowerShell both get the variables in env.local.
@@ -115,9 +137,23 @@ jobs:
           # The full doctor just ran. Check dispatch and argument forwarding here.
           zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
           pwsh -NoLogo -Command 'dotfiles doctor --help; exit $LASTEXITCODE' | grep -F 'Checks this machine'
-          # `dotfiles update` runs update.sh, which explains itself when asked
-          zsh -i -c 'dotfiles update --help' | grep 'pulls this repo'
-          pwsh -NoLogo -Command 'dotfiles update --help' | grep 'pulls this repo'
+          # `dotfiles update` runs update.sh, which explains itself when asked, exits 0 and
+          # writes nothing on stderr. Given arguments it doesn't take, it says so in one line on
+          # stderr, then shows the help and exits 2, without any step. Each shell runs both.
+          checkUpdateOptions() {  # $1: the shell's exit code
+            cat "$RUNNER_TEMP/dotfiles-update.err" "$RUNNER_TEMP/dotfiles-update.out"
+            test "$1" = 2
+            grep -x 'help-exit=0' "$RUNNER_TEMP/dotfiles-update.out"
+            test "$(grep -c 'pulls this repo' "$RUNNER_TEMP/dotfiles-update.out")" = 2
+            diff <(echo "error: update.sh doesn't take '--admin' 'extra', so nothing was updated. To update, run it again with no options, --admin or --full.") "$RUNNER_TEMP/dotfiles-update.err"
+            if grep '^==>' "$RUNNER_TEMP/dotfiles-update.out"; then return 1; fi
+          }
+          code=0
+          zsh -i -c 'dotfiles update --help; echo "help-exit=$?"; dotfiles update --admin extra' > "$RUNNER_TEMP/dotfiles-update.out" 2> "$RUNNER_TEMP/dotfiles-update.err" || code=$?
+          checkUpdateOptions "$code"
+          code=0
+          pwsh -NoLogo -Command 'dotfiles update --help; "help-exit=$LASTEXITCODE"; dotfiles update --admin extra; exit $LASTEXITCODE' > "$RUNNER_TEMP/dotfiles-update.out" 2> "$RUNNER_TEMP/dotfiles-update.err" || code=$?
+          checkUpdateOptions "$code"
           # and `dotfiles` goes to this repo
           test "$(cd / && zsh -i -c 'dotfiles && pwd -P' 2> /dev/null | tail -1)" = "$(pwd -P)"
           test "$(cd / && pwsh -NoLogo -Command 'dotfiles; (Get-Location).Path')" = "$(pwd -P)"
@@ -1195,7 +1231,7 @@ jobs:
       - name: Check that PowerShell 7 loads the shared profile
         run: |
           # Not -NoProfile: a new PowerShell 7, as you'd open one
-          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update --help; dotfiles doctor' 2>&1 | Out-String
+          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update --help; dotfiles doctor; dotfiles --help' 2>&1 | Out-String
           $result
           if ($result -notmatch 'errors=0') { throw 'The profile had errors' }
           if ($result -notmatch [regex]::Escape("DOTFILESPATH=$((Get-Location).Path)")) { throw "The profile didn't find the repo" }
@@ -1203,6 +1239,20 @@ jobs:
           if ($result -notmatch 'pulls this repo') { throw 'Unexpected dotfiles update --help' }
           # dotfiles doctor runs a bash script elsewhere; on Windows it says what to run instead
           if ($result -notmatch "dotfiles doctor isn't on Windows yet") { throw 'Unexpected dotfiles doctor' }
+          # anything else after dotfiles gets a usage that lists only what Windows has
+          if ($result -notmatch 'usage: dotfiles \[update\]') { throw 'Unexpected usage on Windows' }
+
+          # update.ps1 takes no options on Windows. Given some, it says so in one line on stderr,
+          # then shows the help and exits 2. --help exits 0, with nothing on stderr.
+          $stderrFile = Join-Path $env:RUNNER_TEMP 'dotfiles.err'
+          $result = pwsh -NoLogo -NonInteractive -Command 'dotfiles update --help; "help-exit=$LASTEXITCODE"; dotfiles update --admin extra; exit $LASTEXITCODE' 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $result
+          if ($result -notmatch 'help-exit=0') { throw "dotfiles update --help didn't exit 0" }
+          if ($code -ne 2) { throw "dotfiles update --admin extra exited $code, not 2" }
+          $expected = "error: update.ps1 doesn't take '--admin' 'extra' on Windows, so nothing was updated. To update, run it again with no options."
+          if ($stderr -notmatch '^[^\r\n]*\r?\n$' -or $stderr.TrimEnd() -cne $expected) { throw 'Not just the one error on stderr' }
 
           # dotfiles update passes update.ps1 the arguments typed after it, and none when there
           # are none. A stand-in update.ps1 shows what it got.
@@ -1214,6 +1264,304 @@ jobs:
           $result
           if ($result -notmatch [regex]::Escape('update.ps1 got 0 []')) { throw 'dotfiles update passed update.ps1 an argument' }
           if ($result -notmatch [regex]::Escape('update.ps1 got 2 [--full|extra]')) { throw "dotfiles update didn't pass update.ps1 its arguments" }
+
+      - name: Check each kind of PowerShell 7 profile that install.ps1 may find, in ${{ matrix.shell }}
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # A clone whose shared profile changed in two commits after the checkout's, so a copy of the
+          # checkout's is an old copy, as on a machine where the repo changed after the copy was made.
+          # The first commit sets variables for one machine, as versions before env.local did, and the
+          # second drops them again and has a newer dotfiles function. A clone also has history, which
+          # the checkout doesn't.
+          $clone = Join-Path $env:RUNNER_TEMP 'profile clone'
+          git clone -q . $clone
+          $shared = Join-Path $clone 'pwsh\Microsoft.PowerShell_profile.ps1'
+          $old = [IO.File]::ReadAllText($shared)
+          $withVariables = "$old`$env:ExampleSubscriptionId = 'example'`n`$env:ExampleRegion = 'example'`n"
+          $newer = $old.Replace('function global:dotfiles {', "function global:dotfiles {`n    if (`$args[0] -eq 'version') { return 'newer' }")
+          Assert ($newer -cne $old) 'a newer dotfiles function'
+          $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '-am'
+          [IO.File]::WriteAllText($shared, $withVariables)
+          git -C $clone @commit 'Variables for one machine'
+          [IO.File]::WriteAllText($shared, $newer)
+          git -C $clone @commit 'A newer dotfiles function'
+
+          # PowerShell 7's profile in a throwaway home: it's in the Documents folder, which Windows
+          # finds through USERPROFILE, as PowerShell finds $HOME
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'profile home'
+          $profilePath = (pwsh -NoLogo -NoProfile -NonInteractive -Command '$PROFILE.CurrentUserCurrentHost').Trim()
+          Assert ($profilePath.StartsWith("$env:USERPROFILE\")) "the profile in the throwaway home, not $profilePath"
+          $profileFolder = Split-Path -Parent $profilePath
+          $setUp = "# Shared profile from the dotfiles repo. Add settings for this machine below.`n. '$shared'`n"
+
+          # Runs pwsh\install.ps1 in ${{ matrix.shell }}, as a profile might, in strict mode and with
+          # PowerShell 7 stopping on a native command's exit code. With -NoGit, git isn't on PATH. With
+          # -OddGit, git has settings and variables that change how it writes the history, or where it
+          # reads it from. Either way, install.ps1 must leave git's variables as they were for the shell
+          # that runs it, as dotfiles update does. Keeps the profile's bytes, to compare a backup with.
+          # Returns the output on one line: Windows PowerShell 5.1 wraps long warnings at the console's
+          # width, even in the middle of a word, so the lines are joined back up.
+          $oddGit = @{
+            GIT_DIFF_OPTS = '-u3'; GIT_DIR = (Join-Path $env:RUNNER_TEMP 'no repo'); GIT_CONFIG_COUNT = '2'
+            GIT_CONFIG_KEY_0 = 'diff.suppressBlankEmpty'; GIT_CONFIG_VALUE_0 = 'true'
+            GIT_CONFIG_KEY_1 = 'log.showSignature'; GIT_CONFIG_VALUE_1 = 'true'
+          }
+          function Invoke-ProfileInstall([string]$Repo = $clone, [switch]$NoGit, [switch]$OddGit) {
+            $script:before = if (Test-Path -LiteralPath $profilePath -PathType Leaf) { [IO.File]::ReadAllBytes($profilePath) }
+            $path = $env:Path
+            try {
+              if ($NoGit) {
+                $env:Path = @($env:Path -split ';' | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'git.exe')) }) -join ';'
+                Assert (-not (Get-Command git.exe -ErrorAction Ignore)) 'no git on PATH'
+              }
+              if ($OddGit) {
+                foreach ($name in $oddGit.Keys) { Set-Item -LiteralPath "Env:$name" -Value $oddGit[$name] }
+              }
+              $gitState = '((Get-ChildItem Env: | Where-Object Name -match ''^(GIT|GCM)_'' | Sort-Object Name | ForEach-Object { $_.Name + ''='' + $_.Value }) -join '';'')'
+              $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "Set-StrictMode -Version Latest; `$PSNativeCommandUseErrorActionPreference = `$true; `$before = $gitState; & '$Repo\pwsh\install.ps1'; if ($gitState -cne `$before) { throw 'install.ps1 changed git variables' }" 2>&1 | Out-String
+            } finally {
+              $env:Path = $path
+              foreach ($name in $oddGit.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction Ignore }
+            }
+            $output | Out-Host
+            if ($LASTEXITCODE) { throw "pwsh\install.ps1 failed: $LASTEXITCODE" }
+            $output -replace '\r?\n'
+          }
+          function Set-Profile([string]$Text) {
+            New-Item -ItemType Directory -Force -Path $profileFolder | Out-Null
+            [IO.File]::WriteAllText($profilePath, $Text)
+          }
+          function Get-Profile { [IO.File]::ReadAllText($profilePath) }
+          function Assert-Replaced([string]$Output, [string]$Backup = "$profilePath.bak", [string]$What, [string]$Expected = $setUp) {
+            Assert ((Get-Profile) -ceq $Expected) "the line instead of $What"
+            Assert ($Output -match [regex]::Escape("PowerShell 7 now loads the shared profile, through $profilePath, in place of the copy of it that was there, which would go stale. The copy is kept in $Backup.")) "the message for $What"
+            Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Backup)) -ceq [Convert]::ToBase64String($script:before)) "the backup of $What, byte for byte"
+            Remove-Item -Force -Path "$profilePath*.bak"
+          }
+          $replaced = "WARNING: PowerShell 7's profile defines the shared profile's dotfiles, \S+ and \d+ more functions again after the line that loads it, so the shared versions don't run\."
+
+          # with no profile, it writes one with the line that loads the shared profile, and then
+          # leaves it as it is
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'a new profile'
+          Assert ($output -match [regex]::Escape("PowerShell 7 now loads the shared profile, through $profilePath")) 'the new profile'
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'the profile left as it is'
+          Assert (-not $output.Trim()) 'nothing for a profile that has the line'
+
+          # this machine's settings stay, below the line, with no warning for a function of its own,
+          # and then they're left as they are
+          $settings = "Set-Alias g git`nfunction k { 'mine' }`n"
+          Set-Profile $settings
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$settings") "this machine's settings below the line"
+          Assert ($output -notmatch 'WARNING') "no warning for this machine's settings"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$settings") "this machine's settings left as they are"
+          Assert (-not $output.Trim()) "nothing for this machine's settings below the line"
+          # one of the shared profile's functions, defined again as it does, gets a warning
+          Set-Profile "$setUp`nfunction global:k { 'mine' }`n"
+          $output = Invoke-ProfileInstall
+          Assert ($output -match "WARNING: PowerShell 7's profile defines the shared profile's k function again after the line that loads it, so the shared version doesn't run\. If it's from an old copy .* To replace it on purpose, define it as function k \{ \.\.\. \}, without global:\.") 'the warning for one function'
+
+          # an old copy of the shared profile gives way to the line, and is kept in a backup, so the
+          # newer dotfiles function runs
+          Set-Profile $old
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'an old copy'
+          Assert ($output -notmatch 'WARNING') 'no warning for an old copy'
+          $version = pwsh -NoLogo -NonInteractive -Command 'dotfiles version' 2>&1 | Out-String
+          Assert ($version.Trim() -ceq 'newer') "the newer dotfiles function, not: $version"
+
+          # so does an old copy kept below the line, as an earlier install.ps1 left one, next to an
+          # earlier backup
+          Set-Content -LiteralPath "$profilePath.bak" -Value 'an earlier backup'
+          Set-Profile "$setUp`n$old"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Content -Raw -LiteralPath "$profilePath.bak") -match 'an earlier backup') 'the earlier backup kept'
+          Assert-Replaced $output "$profilePath.2.bak" 'an old copy below the line'
+
+          # an old copy that set variables for this machine: its lines for them stay, below the line, so
+          # a profile synced to another PC keeps them there too, unless env.sh sets them now. Its version
+          # is found even with git settings and variables that change how git writes the history, or
+          # where it reads it from.
+          $variableLines = "`$env:ExampleSubscriptionId = 'example'`n`$env:ExampleRegion = 'example'`n"
+          Set-Profile $withVariables
+          $output = Invoke-ProfileInstall -OddGit
+          Assert ($output -match [regex]::Escape(" Its lines for ExampleRegion and ExampleSubscriptionId, which the shared profile no longer sets, stay below the line that loads it.")) 'the message for variables'
+          Assert-Replaced $output -What 'an old copy that set variables' -Expected "$setUp`n$variableLines"
+          Set-Profile "$setUp`n$variableLines"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$variableLines") 'the lines for variables, left as they are'
+          Assert (-not $output.Trim()) 'nothing for the lines for variables'
+          $envSh = Join-Path $clone 'env\env.sh'
+          Add-Content -LiteralPath $envSh -Value "export ExampleSubscriptionId='shared'"
+          Set-Profile $withVariables
+          $output = Invoke-ProfileInstall
+          git -C $clone checkout -q -- env/env.sh
+          Assert ($output -match [regex]::Escape(" Its line for ExampleRegion, which the shared profile no longer sets, stays below the line that loads it.")) 'the message for a variable that env.sh does not set'
+          Assert-Replaced $output -What 'an old copy that set a variable env.sh sets' -Expected "$setUp`n`$env:ExampleRegion = 'example'`n"
+
+          # and a copy of the current one, byte for byte, or saved with CRLF line endings, a byte order
+          # mark and no spaces at the ends of lines, or as UTF-16, as Windows PowerShell 5.1's > saves
+          Copy-Item -LiteralPath $shared -Destination $profilePath
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'a copy of the current one'
+          $saved = $newer -replace '[ \t]+(?=\n)' -replace "`n", "`r`n"
+          [IO.File]::WriteAllText($profilePath, $saved, (New-Object Text.UTF8Encoding $true))
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'a copy saved by an editor'
+          [IO.File]::WriteAllText($profilePath, $newer, [Text.Encoding]::Unicode)
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'a copy saved as UTF-16'
+
+          # a copy that can't be written stays, with a warning, and without a backup that each rerun
+          # would add to
+          Set-Profile $old
+          Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $true
+          $output = Invoke-ProfileInstall
+          Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $false
+          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) can't be written, maybe because it's read-only, so the copy of the shared profile in it wasn't replaced\. To make it writable, run this, then rerun install\.ps1: +Set-ItemProperty") 'the warning for a read-only copy'
+          Assert ((Get-Profile) -ceq $old) 'a read-only copy, kept'
+          Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup of a read-only copy'
+          # a hidden one is replaced, as a plain one is, and its backup is shown
+          Set-Profile $old
+          [IO.File]::SetAttributes($profilePath, 'Hidden')
+          $output = Invoke-ProfileInstall
+          Assert (-not ([IO.File]::GetAttributes("$profilePath.bak") -band [IO.FileAttributes]::Hidden)) 'the backup of a hidden copy, shown'
+          Assert-Replaced $output -What 'a hidden copy'
+          [IO.File]::SetAttributes($profilePath, 'Normal')
+
+          # an old copy with this machine's settings stays, with a warning that names the functions
+          # it replaces, whether or not it had the line, and when git isn't there
+          Set-Profile "$setUp`n$old$settings"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$old$settings") 'an old copy with settings, kept'
+          Assert ($output -match $replaced) 'the warning for an old copy with settings'
+          Set-Profile "$old$settings"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$old$settings") 'the line above an old copy with settings'
+          Assert ($output -match $replaced) 'the warning for an old copy with settings, without the line'
+          Set-Profile $old
+          $output = Invoke-ProfileInstall -NoGit
+          Assert ((Get-Profile) -ceq "$setUp`n$old") 'an old copy kept without git'
+          Assert ($output -match $replaced) 'the warning for an old copy without git'
+
+          # a profile that isn't UTF-8 stays as it is, with a warning: # é in Windows-1252
+          [IO.File]::WriteAllBytes($profilePath, [byte[]](0x23, 0x20, 0xE9, 0x0A))
+          $output = Invoke-ProfileInstall
+          Assert (([IO.File]::ReadAllBytes($profilePath) -join ',') -ceq '35,32,233,10') 'a profile that is not UTF-8, kept'
+          Assert ($output -match "isn't saved as UTF-8, so the shared profile wasn't added to it") 'the warning for a profile that is not UTF-8'
+
+          # a link to the shared profile, or to its folder, is the shared profile, which stays as it is
+          foreach ($kind in 'SymbolicLink', 'HardLink', 'Junction') {
+            Remove-Item -Recurse -Force -LiteralPath $profileFolder
+            if ($kind -eq 'Junction') {
+              New-Item -ItemType Junction -Path $profileFolder -Target (Split-Path -Parent $shared) | Out-Null
+            } else {
+              New-Item -ItemType Directory -Path $profileFolder | Out-Null
+              New-Item -ItemType $kind -Path $profilePath -Target $shared | Out-Null
+            }
+            $output = Invoke-ProfileInstall
+            Assert (-not $output.Trim()) "nothing for a $kind"
+            Assert ([IO.File]::ReadAllText($shared) -ceq $newer) "the shared profile, through a $kind, kept"
+            if ($kind -eq 'Junction') { [IO.Directory]::Delete($profileFolder) } else { Remove-Item -LiteralPath $profilePath }
+          }
+          # so is the shared profile linked to the profile, from the repo's side: a hard link, or a
+          # symbolic link, which only the check for one file sees
+          foreach ($kind in 'SymbolicLink', 'HardLink') {
+            New-Item -ItemType Directory -Force -Path $profileFolder | Out-Null
+            Move-Item -LiteralPath $shared -Destination $profilePath
+            New-Item -ItemType $kind -Path $shared -Target $profilePath | Out-Null
+            $output = Invoke-ProfileInstall
+            Assert (-not $output.Trim()) "nothing for the shared profile as a $kind to the profile"
+            Assert ([IO.File]::ReadAllText($shared) -ceq $newer) "the shared profile, as a $kind to the profile, kept"
+            Remove-Item -LiteralPath $shared
+            Move-Item -LiteralPath $profilePath -Destination $shared
+          }
+          Remove-Item -LiteralPath $profileFolder
+          Assert (-not (git -C $clone status --porcelain)) 'the clone as it was, after linking from it'
+          # and so is a link into another clone at the same version, as before
+          $other = Join-Path $env:RUNNER_TEMP 'profile other clone'
+          git clone -q $clone $other
+          New-Item -ItemType Junction -Path $profileFolder -Target (Join-Path $other 'pwsh') | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert (-not $output.Trim()) 'nothing for a junction into another clone at the same version'
+          [IO.Directory]::Delete($profileFolder)
+          # and a profile that another clone links to: its pwsh folder a junction to the profile's, also
+          # from before pwsh\install.ps1
+          $otherFolder = Join-Path $other 'pwsh'
+          Remove-Item -LiteralPath (Join-Path $otherFolder 'install.ps1')
+          Move-Item -LiteralPath $otherFolder -Destination $profileFolder
+          New-Item -ItemType Junction -Path $otherFolder -Target $profileFolder | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert (-not $output.Trim()) 'nothing for a profile that another clone links to'
+          [IO.Directory]::Delete($otherFolder)
+          Move-Item -LiteralPath $profileFolder -Destination $otherFolder
+          git -C $other checkout -q -- pwsh/install.ps1
+          Assert (-not (git -C $other status --porcelain)) 'the other clone as it was, after linking to the profile'
+
+          # so is a profile that the repo links to: its pwsh folder a junction to the profile's folder
+          $repoFolder = Split-Path -Parent $shared
+          Move-Item -LiteralPath $repoFolder -Destination $profileFolder
+          New-Item -ItemType Junction -Path $repoFolder -Target $profileFolder | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert (-not $output.Trim()) 'nothing for a junction from the repo'
+          Assert ([IO.File]::ReadAllText($shared) -ceq $newer) 'the shared profile, through a junction from the repo, kept'
+          [IO.Directory]::Delete($repoFolder)
+          Move-Item -LiteralPath $profileFolder -Destination $repoFolder
+          Assert (-not (git -C $clone status --porcelain)) 'the clone as it was'
+
+          # a copy through a link to anything else, such as a file or folder of this machine's own, may be
+          # a clone's file, so it's never replaced: it gets the line, as before, and the warning for its
+          # functions says it's a link
+          $ownFolder = Join-Path $env:RUNNER_TEMP 'profile own folder'
+          $own = Join-Path $ownFolder 'profile.ps1'
+          New-Item -ItemType Directory -Force -Path $ownFolder, $profileFolder | Out-Null
+          foreach ($kind in 'SymbolicLink', 'HardLink') {
+            [IO.File]::WriteAllText($own, $old)
+            New-Item -ItemType $kind -Path $profilePath -Target $own | Out-Null
+            $output = Invoke-ProfileInstall
+            Assert ([IO.File]::ReadAllText($own) -ceq "$setUp`n$old") "the line above a copy through a $kind"
+            Assert ($output -match $replaced -and $output -match "It's a link, or in a linked folder") "the warning for a copy through a $kind"
+            Assert (-not (Test-Path -Path "$profilePath*.bak")) "no backup of a copy through a $kind"
+            Remove-Item -LiteralPath $profilePath
+          }
+          Remove-Item -LiteralPath $own, $profileFolder
+          New-Item -ItemType Junction -Path $profileFolder -Target $ownFolder | Out-Null
+          Set-Profile $old
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$old") 'the line above a copy in a linked folder'
+          Assert ($output -match $replaced -and $output -match "It's a link, or in a linked folder") 'the warning for a copy in a linked folder'
+          Remove-Item -LiteralPath $profilePath
+          [IO.Directory]::Delete($profileFolder)
+
+          # a copy of the current one in a Documents folder that's a junction elsewhere, as when it's
+          # moved, is still a copy
+          $documents = Split-Path -Parent $profileFolder
+          Remove-Item -Recurse -Force -LiteralPath $documents
+          New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'profile documents') | Out-Null
+          New-Item -ItemType Junction -Path $documents -Target (Join-Path $env:RUNNER_TEMP 'profile documents') | Out-Null
+          Set-Profile $newer
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'a copy of the current one in a junctioned Documents folder'
+          [IO.Directory]::Delete($documents)
+
+          # without the repo's history, as in a download of it, an old copy is kept, with the warning,
+          # and a copy of the current one still gives way to the line
+          $download = Join-Path $env:RUNNER_TEMP 'profile download'
+          Copy-Item -Recurse -Force -LiteralPath $clone -Destination $download
+          Remove-Item -Recurse -Force -LiteralPath "$download\.git"
+          git -C $download rev-parse --git-dir 2> $null
+          Assert ($LASTEXITCODE -ne 0) 'a download without git'
+          $downloadSetUp = $setUp.Replace($clone, $download)
+          Set-Profile $old
+          $output = Invoke-ProfileInstall $download
+          Assert ((Get-Profile) -ceq "$downloadSetUp`n$old") 'an old copy kept without the history'
+          Assert ($output -match $replaced) 'the warning for an old copy without the history'
+          Set-Profile $newer
+          $output = Invoke-ProfileInstall $download
+          Assert ((Get-Profile) -ceq $downloadSetUp) 'the line instead of a copy of the current one, without the history'
 
       - name: Run update.ps1 in ${{ matrix.shell }}, in a clone of a local copy of the repo
         run: |
@@ -1236,8 +1584,29 @@ jobs:
           $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'update copilot'
           $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '--allow-empty', '-m'
 
-          # it pulls main, lists what's new and reruns install.ps1
+          # given an option, which it doesn't take, it stops before the pull: one line on stderr
+          # that names the option, then the help, and exit code 2. --help exits 0.
           git -C $origin @commit 'Something new on main'
+          $stderrFile = Join-Path $env:RUNNER_TEMP 'update.err'
+          $help = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --full 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $help
+          $expected = "error: update.ps1 doesn't take '--full' on Windows, so nothing was updated. To update, run it again with no options."
+          Assert ($code -eq 2) "exit code 2 for an option, not $code"
+          Assert ($stderr -match '^[^\r\n]*\r?\n$' -and $stderr.TrimEnd() -ceq $expected) 'one line on stderr for an option'
+          Assert ($help -match 'pulls this repo') 'the help after the error'
+          Assert ($help -notmatch '==>') 'no steps after an option'
+          Assert ((git -C $clone rev-parse HEAD) -ne (git -C $origin rev-parse HEAD)) 'no pull after an option'
+          $help = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --help 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $help
+          Assert ($code -eq 0) "exit code 0 for --help, not $code"
+          Assert ($help -match 'pulls this repo') 'the help for --help'
+          Assert (-not $stderr) 'nothing on stderr for --help'
+
+          # it pulls main, lists what's new and reruns install.ps1
           $output = Invoke-Update
           Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull'
           Assert ($output -match '(?m)^  Something new on main\r?$') "what's new"
