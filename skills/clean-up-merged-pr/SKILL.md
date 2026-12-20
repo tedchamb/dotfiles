@@ -1,6 +1,6 @@
 ---
 name: clean-up-merged-pr
-description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the worktree (including its Xcode DerivedData on macOS), the local branch and the unchanged remote branch, and updates the base branch. Use when the user says a pull request was merged, or asks to clean up a merged branch or worktree.
+description: Cleans up after a pull request is merged. It checks that the merge kept the branch's changes and that no work is left only on this machine, then removes the worktree (including its Xcode DerivedData on macOS), the local branch and the unchanged remote branch, and updates the base branch. It can also clean up every merged pull request at once. Use when the user says a pull request was merged, after merging one, before starting a change, or when asked to clean up merged or stale branches or worktrees.
 ---
 
 # Clean up after a pull request is merged
@@ -87,3 +87,41 @@ you found.
    changes, run `git pull --ff-only`. Otherwise leave it, and say so.
 
 7. Report what you checked and removed, and where the base branch is now.
+
+## Every merged pull request at once
+
+Use this before starting a change, or when asked to clean up stale branches or
+worktrees. It finds what merged pull requests left on this machine and in the
+repository, then runs the steps above for each of them.
+
+1. Run `git fetch --prune origin`, then list the repository's pull requests once:
+
+   ```bash
+   gh pr list --state all --limit 1000 --json number,state,headRefName,headRefOid,isCrossRepository
+   ```
+
+2. Match each of these to its pull request:
+
+   - each worktree in `git worktree list --porcelain` but the main checkout, by its
+     branch, or by its commit when it's detached
+   - each local branch, by its name or its upstream's name
+   - each branch in `git ls-remote --heads origin`, by name, only to a pull request
+     from this repository whose `headRefOid` it still points to
+
+   When a name doesn't match, find the pull request by commit:
+   `gh pr list --state all --search SHA` lists the ones that contain it. Leave a commit
+   that no pull request contains: it was never pushed to one.
+
+3. Leave anything an open pull request uses, and any worktree that a running process or
+   an open agent session works in. On macOS and Linux, `lsof -a -d cwd` lists each
+   process's working folder. On Windows, check the command lines in
+   `Get-CimInstance Win32_Process`. If you can't tell, leave it and say so.
+
+4. Run steps 1 to 5 for each merged pull request, with what it matched. For a detached
+   worktree, check its commit where step 2 checks the branch. Delete nothing for a pull
+   request whose checks fail. Then run step 6 once.
+
+5. Leave the branches and worktrees of pull requests closed without merging. List them,
+   say whether the base branch already has their changes, and ask.
+
+6. Report what you removed, what you left and why.

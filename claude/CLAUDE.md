@@ -15,9 +15,6 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
-- When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
-  remote branch without asking if it's in the same repository and still
-  points to the PR's head commit. Never delete the base or default branch.
 - Whenever you mention a GitHub issue, use a clickable Markdown link to its
   full URL. Don't rely on the client to turn an issue number into a link.
 
@@ -53,6 +50,27 @@ again, repeat every applicable review and post the new SHA and verdicts.
 Don't merge if a required agent is unavailable, a required review is missing
 or stale, or a blocking finding remains unresolved. Advisory suggestions
 don't block a merge.
+
+## Cleaning up after a merge
+
+- When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
+  remote branch without asking if it's in the same repository and still
+  points to the PR's head commit. Never delete the base or default branch.
+- After you merge a PR, clean it up in the same task. If you're working in
+  its worktree, leave that worktree and its branch for the next clean-up.
+- Some PRs I merge myself, and an agent can't remove the worktree it works
+  in. So whenever you update a repository's default branch to start a change,
+  first clean up every merged PR that still has a worktree or local branch on
+  this machine, or a branch in the repository, as `clean-up-merged-pr` says.
+  Leave anything an open PR, a running process or an open agent session
+  still uses.
+- Remove worktrees, clones and build folders you made only to review or test
+  a change once the review is posted or the test has run. Don't leave them
+  for a later clean-up.
+- Leave the branches and worktrees of PRs closed without merging. List them,
+  say whether the default branch already has their changes, and ask.
+- When you create a repository, turn on GitHub's "Automatically delete head
+  branches", so merging a PR deletes its branch.
 
 ## Working folders on macOS
 
