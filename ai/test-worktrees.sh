@@ -211,6 +211,31 @@ echo .env > "$HOME/seed/.worktreeinclude"
 g -C "$HOME/seed" add file .gitignore .worktreeinclude
 g -C "$HOME/seed" commit -q -m one
 git clone -q --bare "$HOME/seed" "$HOME/origin.git"
+(
+  git clone -q "$HOME/origin.git" "$HOME/candidates"
+  cd "$HOME/candidates"
+  candidates() { bash "$repo/skills/clean-up-merged-pr/candidates.sh" refs/remotes/origin/main "$1"; }
+  git branch -q --track unpushed origin/main
+  candidates before > listing
+  test ! -s listing
+  tip=$(git rev-parse HEAD)
+  git update-ref refs/remotes/origin/topic "$tip"
+  git branch -q --track local origin/topic
+  touch -t 200101010000 .git/FETCH_HEAD
+  candidates before > listing
+  grep -qx "$(printf 'live\tlocal\t%s\ttopic' "$tip")" listing
+  touch .git/FETCH_HEAD
+  candidates before > listing
+  test ! -s listing
+  git update-ref -d refs/remotes/origin/topic "$tip"
+  candidates before > listing
+  grep -qx "$(printf 'gone\tlocal\t%s\ttopic' "$tip")" listing
+  git config branch.local.cleanUpChecked "$tip"
+  for pass in before after; do
+    candidates "$pass" > listing
+    test ! -s listing
+  done
+)
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
   git -C "$HOME/$parent/project" config wt.branchPrefix ci/

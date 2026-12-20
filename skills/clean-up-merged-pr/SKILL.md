@@ -35,7 +35,7 @@ report one ready for the user to merge:
 
 - Get its fields with step 1's `gh pr view`, without step 1's stop for a pull request
   that isn't merged, and find `DEFAULT` as step 1 says. If its head commit isn't here,
-  run `git fetch origin pull/PR/head`.
+  fetch and verify it from the base repository as step 1 says.
 - Run step 2's worktree checks on your own session's worktree, if it's a linked
   worktree and your session opened the pull request, whichever folder you opened it
   from; on the worktree of the session that opened it, if that's another and you know
@@ -105,14 +105,23 @@ otherwise pick another remote, such as `upstream`.
    gh pr view PR --repo 'OWNER/REPO' --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository
    ```
 
-   If `state` isn't `MERGED`, stop. Then run
-   `git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'`, unless you just
-   have: naming the refs keeps `--prune` to `origin`'s branches.
+   Use `BASE_REMOTE` for the remote whose fetch URL matches the pull request's
+   **base** host and repository. Check the remote name like a branch name, without
+   slashes. If `origin` is your fork this may be `upstream`. Stop if you can't
+   verify the match. For post-merge cleanup, stop unless `state` is `MERGED`.
+   If `git cat-file -e 'HEADREFOID^{commit}'` fails, run
+   `git fetch 'BASE_REMOTE' 'refs/pull/PR/head'`. Stop if the fetch fails or
+   `git rev-parse FETCH_HEAD` doesn't equal `HEADREFOID`.
+
+   For cleanup after a merge, fetch once after
+   the merge, unless you just did. For `origin`, use
+   `git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'` to prune
+   only its branches. For another base remote, fetch just the base:
+   `git fetch 'BASE_REMOTE' '+refs/heads/BASE:refs/remotes/BASE_REMOTE/BASE'`.
    `git symbolic-ref refs/remotes/origin/HEAD` gives the default branch as `DEFAULT`,
    such as `refs/remotes/origin/main` (run `git remote set-head origin --auto` if it
    fails or names a branch that isn't there); check it like a branch name, and stop
-   unless it starts with `refs/remotes/origin/`. If the head commit isn't here
-   (`git cat-file -e 'HEADREFOID^{commit}'` fails), run `git fetch origin pull/PR/head`.
+   unless it starts with `refs/remotes/origin/`.
    If the merge commit isn't here (`git cat-file -e 'MERGECOMMIT^{commit}'`), stop.
 
 2. **No work is only here.** Each check below passes when its command prints nothing.
@@ -322,7 +331,7 @@ otherwise pick another remote, such as `upstream`.
 
 3. **The merge kept the branch's changes.** If the base branch already has the pull
    request's head commit
-   (`git merge-base --is-ancestor HEADREFOID 'refs/remotes/origin/BASE'`), it kept
+   (`git merge-base --is-ancestor HEADREFOID 'refs/remotes/BASE_REMOTE/BASE'`), it kept
    everything. Otherwise a squash or rebase merge made new commits, so compare the lines
    the pull request changed with the lines the merge changed. This prints nothing when
    they match:
@@ -391,13 +400,17 @@ otherwise pick another remote, such as `upstream`.
    delete. If the branch moved, a check is inconclusive or the push fails,
    leave the branch alone and say why. Never retry without the lease.
 
-6. **Update the base branch.** If the main checkout is on the base branch with no
-   changes, run `git -C 'MAIN' pull --ff-only`. Otherwise leave it, and say so.
+6. **Update the base branch.** If the main checkout is clean, on `BASE` and
+   `git -C 'MAIN' rev-parse --symbolic-full-name '@{upstream}'` gives exactly
+   `refs/remotes/BASE_REMOTE/BASE`, reuse step 1's fetch:
+   `git -C 'MAIN' merge --ff-only 'refs/remotes/BASE_REMOTE/BASE'`.
+   Otherwise leave it and say why. Never merge a different remote's branch
+   into a fork just because the names match.
 
 7. Report the pull request's link, what you checked and removed, any worktree you left
    and whose it is to remove, and where the base branch is now. Give each branch you
    deleted with its last commit, and how to bring it back, also for a session that
-   checks it out again: `git fetch origin pull/PR/head:refs/heads/BRANCH` here, and on
+   checks it out again: `git fetch 'BASE_REMOTE' pull/PR/head:refs/heads/BRANCH` here, and on
    GitHub, after that, `git push origin 'HEADREFOID:refs/heads/HEADREFNAME'`, or Restore
    branch on the pull request's page. For a fork, use `git branch 'BRANCH' SHA` while
    the commit is still here.
@@ -419,36 +432,26 @@ On your own:
 When asked, also look at worktrees, at marked branches and at branches only on GitHub.
 List what you would remove that isn't yours to remove, and ask once.
 
-A. **Look here first.** Find `DEFAULT` as step 1 says, and run the listing below with
-   `PRE` as `1`, without fetching: it then also lists branches whose upstream on
-   `origin` is still here, which a fetch may find gone. If it lists nothing, stop: no
-   fetch or GitHub call was needed. If `git version` gives a version older than 2.40,
-   run it again with `PRE` as `0`, still without fetching. If that lists anything, say
-   once a session, in one line, which version this is, that the clean-up needs 2.40 or
-   later, and how many branches it listed, ten of each at most. Then stop either way: B
-   and C would mark branches they could delete. Otherwise run step 1's fetch, stopping
-   if it fails, and run it again with `PRE` as `0`. It lists, newest first and at most
-   ten of each, the local branches checked out nowhere and not marked at their last
-   commit: `merged` ones with no upstream whose last commit `DEFAULT` already has but
-   isn't `DEFAULT`'s own, and `gone` ones whose upstream on `origin` GitHub deleted. It
-   leaves out the default branch's name and names that fail the checks above:
+A. **Look here first.** Find `DEFAULT` as step 1 says. From the main checkout run:
 
    ```bash
-   { git config --get-regexp '^branch\..*\.cleanupchecked$' |
-       awk '{ k = $1; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); print "mark\t" k "\t" $2 }'
-     git for-each-ref --merged 'DEFAULT' --format='merged%09%(refname:lstrip=2)' refs/heads
-     git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)%09%(upstream:track)' refs/heads; } |
-     awk -F'\t' -v d="$(git rev-parse 'DEFAULT')" -v dn='DEFAULT' -v pre='PRE' '
-       BEGIN { sub(/^refs\/remotes\/origin\//, "", dn) }
-       $1 == "mark" { left[$2] = $3; next }
-       $1 == "merged" { merged[$2] = 1; next }
-       $2 == dn || $4 != "" || left[$2] == $3 || $2 !~ /^[A-Za-z0-9_.\/-]+$/ || $2 ~ /^-/ { next }
-       $5 == "" && merged[$2] && $3 != d { if (nb++ < 10) print "merged\t" $2 "\t" $3; next }
-       $6 == "origin" && ($8 == "[gone]" || pre == 1) && $7 ~ /^[A-Za-z0-9_.\/-]+$/ && $7 !~ /^-/ { if (ng++ < 10) print "gone\t" $2 "\t" $3 "\t" $7 }'
+   bash 'SKILL/candidates.sh' 'DEFAULT' before
    ```
 
-   Each line gives the kind, the branch and its last commit, and for `gone`, the
-   upstream's branch name. If the second run lists nothing, stop.
+   If empty, stop without fetching. `before` includes live upstreams that a
+   fetch may find gone, except the default branch and when `FETCH_HEAD` is
+   under five minutes old. This only delays discovery. Never delete from
+   this first list. If you just ran step 1's scoped `origin` fetch, skip
+   straight to `after`. Otherwise run that fetch once, unless Git is older
+   than 2.40. Stop on any command failure.
+
+   Run the same listing with `after` instead of `before`. It lists at most ten
+   of each kind, newest first, with branch and tip: `merged` branches with no
+   upstream whose tips `DEFAULT` already has (except its own tip), and `gone`
+   branches with their missing upstream's name. Both passes skip checked-out
+   branches and ones marked at their current tip. If empty, stop. With Git
+   older than 2.40, report the version and count once a session and stop:
+   B and C could mark branches they could delete.
 
 B. **Branches the default branch already has,** the `merged` lines, often ones an app's
    session started on. Run this once, with each line's branch and commit as a pair
