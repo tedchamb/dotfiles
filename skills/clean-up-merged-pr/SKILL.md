@@ -113,11 +113,15 @@ otherwise pick another remote, such as `upstream`.
    `git fetch 'BASE_REMOTE' 'refs/pull/PR/head'`. Stop if the fetch fails or
    `git rev-parse FETCH_HEAD` doesn't equal `HEADREFOID`.
 
-   For cleanup after a merge, fetch once after
-   the merge, unless you just did. For `origin`, use
-   `git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'` to prune
-   only its branches. For another base remote, fetch just the base:
+   After a merge always refresh `origin` once, **even when it's a fork**:
+   `git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'`. This
+   prunes only its branches and keeps a stale `DEFAULT` from hiding local
+   commits. For a fork, do this before the pre-merge checks too. A recent
+   `FETCH_HEAD` is not proof of this fetch. Reuse a successful scoped fetch
+   in the same operation. If `BASE_REMOTE` isn't `origin`, also fetch the
+   merged base from that remote after merging:
    `git fetch 'BASE_REMOTE' '+refs/heads/BASE:refs/remotes/BASE_REMOTE/BASE'`.
+   Stop if either fetch fails.
    `git symbolic-ref refs/remotes/origin/HEAD` gives the default branch as `DEFAULT`,
    such as `refs/remotes/origin/main` (run `git remote set-head origin --auto` if it
    fails or names a branch that isn't there); check it like a branch name, and stop
@@ -432,7 +436,10 @@ On your own:
 When asked, also look at worktrees, at marked branches and at branches only on GitHub.
 List what you would remove that isn't yours to remove, and ask once.
 
-A. **Look here first.** Find `DEFAULT` as step 1 says. From the main checkout run:
+A. **Look here first.** The early exits here end only unattended cleanup.
+   When asked, still inspect the other branches and worktrees in D; don't
+   remove anything on a failed check. Find `DEFAULT` as step 1 says.
+   From the main checkout run:
 
    ```bash
    bash 'SKILL/candidates.sh' 'DEFAULT' before

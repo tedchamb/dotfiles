@@ -20,16 +20,19 @@ fi
   { git config --get-regexp '^branch\..*\.cleanupchecked$' || [[ $? == 1 ]]; } |
     awk '{ k=$1; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); print "mark\t" k "\t" $2 }'
   git for-each-ref --merged "$default" --format='merged%09%(refname:lstrip=2)' refs/heads
-  git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)%09%(upstream:track)' refs/heads
+  # Compare ref names once instead of computing ahead/behind counts per branch.
+  git for-each-ref --format='remote%09%(refname)' refs/remotes/origin
+  git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)' refs/heads
 } | awk -F'\t' -v tip="$tip" -v name="${default#refs/remotes/origin/}" -v live="$live" '
   function safe(b) { return b ~ /^[A-Za-z0-9_.\/-]+$/ && b !~ /^-/ }
   $1 == "mark" { left["b" $2] = $3; next }
   $1 == "merged" { merged["b" $2] = 1; next }
-  $1 != "branch" || NF != 8 || !safe($2) || "b" $2 == "b" name || $4 != "" || left["b" $2] == $3 { next }
+  $1 == "remote" { present[$2] = 1; next }
+  $1 != "branch" || NF != 7 || !safe($2) || "b" $2 == "b" name || $4 != "" || left["b" $2] == $3 { next }
   $5 == "" && merged["b" $2] && $3 != tip {
     if (nb++ < 10) print "merged\t" $2 "\t" $3
     next
   }
-  $6 == "origin" && safe($7) && "b" $7 != "b" name && ($8 == "[gone]" || live) {
-    if (ng++ < 10) print ($8 == "[gone]" ? "gone" : "live") "\t" $2 "\t" $3 "\t" $7
+  $6 == "origin" && $5 == "refs/remotes/origin/" $7 && safe($7) && "b" $7 != "b" name && (!present[$5] || live) {
+    if (ng++ < 10) print (present[$5] ? "live" : "gone") "\t" $2 "\t" $3 "\t" $7
   }'
