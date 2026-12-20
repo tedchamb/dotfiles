@@ -227,15 +227,19 @@ otherwise pick another remote, such as `upstream`.
 
    **A copy of someone else's pull request.** Always ask the user before running
    code from it, even in a container or VM. If you can't verify the author is the
-   signed-in user on that GitHub host, treat it as someone else's. Until the user
-   explicitly approves the commands, environment and head commit in chat, review
-   only text on GitHub, without a checkout. Give any agents the same limits.
+   signed-in user on that GitHub host, treat it as someone else's. Offer a review
+   without running code. Until the user explicitly approves the commands,
+   environment and head commit in chat, review only text on GitHub, without a
+   checkout. Give any agents the same limits.
 
    For an approved local run, use `git clone --no-checkout --no-local` so the copy
-   shares no files with this repository. Check out only the approved commit by
-   SHA, not a moving branch. Record `realpath 'COPY'` once it exists, and from then
-   on write `COPY` as that. Once an agent or a test has used it, its code may have
-   run, so run no git in it: its hooks, filters and config can run that code. Start
+   shares no files with this repository. Record `realpath 'COPY'` once it exists,
+   and from then on write `COPY` as that. If the approved commit isn't there, as
+   with a fork, fetch `refs/pull/PR/head` from the base repository into the clone.
+   If you fetch, stop on failure and ask again if `git -C 'COPY' rev-parse FETCH_HEAD`
+   differs from the approved SHA. Check out only the approved SHA, detached.
+   Once an agent or a test has used it, its code may have run, so run no git
+   in it: its hooks, filters and config can run that code. Start
    no agent inside it: start one elsewhere and give it the copy's path, since an
    agent started there loads the copy's settings, hooks and servers. Afterwards,
    without going into it, since `cd` can run a shell hook such as `mise activate`

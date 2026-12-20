@@ -27,9 +27,10 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 Always ask me before running code from someone else's PR, even in a clone,
 container or VM. Treat it as someone else's unless you can verify the PR
 author is the signed-in user on that GitHub host. A same-repository branch
-isn't proof. Tell me which PR and head commit, what you'd run and where.
-Wait for my explicit approval in chat. Permission to review or merge isn't
-permission to run code. Run only what I approved at that exact commit;
+isn't proof. Tell me which PR and head commit, what you'd run and where,
+and offer a review without running code. Wait for my explicit approval
+in chat. Permission to review or merge isn't permission to run code.
+Run only what I approved at that exact commit;
 ask again for a new head or a different command or environment.
 
 Until then, review the diff, files and existing check results as text on
@@ -175,10 +176,10 @@ block a merge.
   (`git worktree add --detach`) or a clone in a new folder you create, with
   an absolute, printable ASCII path, and give its path to any agent you
   start to use it. For a PR someone else wrote, after
-  [approval](#running-code-from-other-authors-prs), clone with `--no-checkout`
-  and `--no-local` or from GitHub with `--no-checkout`. Check out only the
-  approved SHA, start no agent inside it, and once it's been used run no git
-  in it. Run git in a linked worktree only if it's yours
+  [approval](#running-code-from-other-authors-prs), use only
+  `git clone --no-checkout --no-local` and check out the approved SHA as
+  `clean-up-merged-pr` step 2 says. Start no agent inside it, and once
+  it's been used run no git in it. Run git in a linked worktree only if it's yours
   and, as far as you know, no one else's PR has been checked out there: your
   session's own, one you made, one you were given to review or test your own
   PR, one I name, or one with your own PR's branch at or behind its head.
