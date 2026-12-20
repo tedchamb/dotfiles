@@ -156,13 +156,15 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   in another fork. Check every matching PR, not just the one you're
   updating. If the list reaches the limit, get the complete list first.
   Record each PR's base repository and `baseRefName`, head repository,
-  branch and SHA. Check GitHub's `isInMergeQueue` for matches in repos
-  with a merge queue. Stop if queued or unsure; don't dequeue a PR.
+  branch and SHA. In repos with a merge queue, check each match's
+  `isInMergeQueue` via GitHub GraphQL; it's not in the listing.
+  Stop if queued or unsure; don't dequeue a PR.
   Don't print the raw auto-merge request: it can include an email and
   commit message.
 - Leave PRs already off alone. Before disabling any, privately preserve
   each enabled PR's repository, number, base, `enabledBy`, `mergeMethod`,
-  `commitHeadline`, `commitBody` and `authorEmail` from GitHub. Keep
+  `commitHeadline`, `commitBody` and `authorEmail` from GitHub. Keep a
+  null field (use the default) distinct from an explicitly empty one. Keep
   sensitive fields out of the checkout, chat, logs and comments. Use
   private temporary storage and remove it after restoration or a safe
   handoff. If you can't safely preserve and restore the settings or
@@ -171,19 +173,23 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   `gh pr merge PR --repo 'OWNER/REPO' --disable-auto`. Verify the batch
   with one more listing per repository and repeat the queue check: same
   PRs, bases, head repositories, branches and SHAs, none queued and
-  auto-merge off for all. Only then announce
-  in chat and on each affected PR why it's off and who will restore it.
-  If any check, disable or notification fails or anything changed, stop
-  without updating. Report partial changes, not success. If canceled or
-  no update is needed, still report the final state and who needs to act
-  in chat and on each affected PR.
+  auto-merge off for all. Only then announce in chat and on each affected
+  PR whether it's paused temporarily or waiting for me, why and who will
+  restore it. If any check, disable or notification fails or anything
+  changed, stop without updating.
+- **On every unsuccessful exit after attempting a disable**, including
+  partial failure, cancellation, a no-op, rejected push, retargeting or
+  failed restoration, recheck every affected PR. Report its actual state
+  (or that it's unknown), why you stopped and who needs to do what next
+  in chat and on each affected PR. If you can't post, say so in chat.
 - After the update, repeat reviews and checks for each new head. For each
   PR where you turned it off, restore auto-merge only if I enabled it
   or asked for the merge, you're authorized to merge, and **all** merge
   conditions above and worktree checks below pass. Otherwise leave it
   off and tell me in chat and on the PR what's waiting for me. Never
   override a later hold or change of settings.
-- Restoring can merge immediately. First repeat the lookup and compare
+- Restoring can merge immediately. Recheck that PR by number, including
+  its queue status, rather than listing the whole branch again. Compare
   the base repository and `baseRefName` to the original, and the head
   repository, branch and SHA to the reviewed revision. If anything
   differs, it's queued or enabled again, or you can't verify this,
