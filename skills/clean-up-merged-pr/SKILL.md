@@ -51,6 +51,7 @@ report one ready for the user to merge:
   ownership rules. Include your session's linked worktree if it opened this PR,
   whichever folder it opened it from; the opening session's worktree if known;
   and each linked worktree on the PR branch. Never include the main checkout.
+  Use the exact spelling Git lists, including drive letters in Git Bash.
   Run once with each approved `WORKTREE` as a separate argument, omitting
   that argument if none. An unchecked worktree holds the merge.
 
@@ -108,7 +109,9 @@ Never post local paths, filenames, subjects or private details on GitHub.
 
 If merging or closing may archive this session, tell the user what will
 remain **before** doing it. Record a pending private handoff outside the
-worktree in persistent session state first. Update it with the verified
+worktree in persistent session state first. If that's unavailable, report
+the limitation privately and agree on a reachable private destination
+before proceeding. Update it with the verified
 outcome and send that to the originating private conversation if available.
 On resume, reconcile pending work with GitHub and local state. Never
 claim cleanup succeeded in advance.

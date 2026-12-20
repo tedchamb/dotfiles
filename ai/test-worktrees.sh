@@ -356,6 +356,11 @@ EOF
     test "$?" = 2
   fi
   grep -Fq 'unborn branch' unborn.err
+  git config branch.unborn-topic.remote origin
+  git config branch.unborn-topic.merge refs/pull/42/head
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$tip" refs/remotes/origin/main other \
+      --pr 42 origin - > /dev/null 2> unborn.err; then exit 1; else test "$?" = 2; fi
+  grep -Fq 'unborn branch' unborn.err
   git update-ref refs/heads/local "$stale"
   bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
   grep -Fq '0 marked branches' inventory.out
@@ -384,6 +389,16 @@ EOF
   grep -Fxq '  - module' details
   git diff --ignore-submodules=none --no-renames --name-only -z "$gitlink^1" "$gitlink" -- | tr '\0' '\n' > full-paths
   grep -Fxq module full-paths
+  for i in {1..10}; do echo "$i" > "path-$i"; done
+  git add -- path-*
+  echo 'many files' | g commit-tree "$(git write-tree)" -p HEAD |
+    bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  grep -Fxq '  ... 3 more paths' details
+  for i in {1..129}; do
+    printf 'commit refs/heads/batch\ncommitter CI <ci@example.invalid> now\ndata <<END\nbatch %d\nEND\n\n' "$i"
+  done | git fast-import --quiet --date-format=now
+  git rev-list batch | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  test "$(grep -c '^  batch ' details)" = 129
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"

@@ -8,16 +8,20 @@ shift
 legacy=0
 if [[ $(git worktree list -h 2>&1) != *-z* ]]; then legacy=1; fi
 
-ambiguous() { echo "Ambiguous worktree listing; use Git 2.36 or later" >&2; exit 2; }
+ambiguous() {
+  echo "Ambiguous worktree listing; check registration paths and permissions. For unusual paths use Git 2.36 or later." >&2
+  exit 2
+}
 
 # Legacy porcelain has no escaping for embedded newlines. Check every linked
 # path against the independent registration before filtering approved paths.
 legacyPaths() {
   local common admin link
-  common=$(git rev-parse --git-common-dir)
+  common=$(git rev-parse --git-common-dir) || ambiguous
   [[ ! -L $common/worktrees ]] || ambiguous
   if [[ ! -e $common/worktrees ]]; then return; fi
-  [[ -r $common/worktrees && -x $common/worktrees ]] || ambiguous
+  [[ -r $common/worktrees && -x $common/worktrees ]] ||
+    { echo "Cannot read Git's worktree registrations; check directory permissions" >&2; exit 2; }
   shopt -s nullglob dotglob
   for admin in "$common"/worktrees/*; do
     [[ -d $admin && ! -L $admin && -f $admin/gitdir && ! -L $admin/gitdir ]] || ambiguous

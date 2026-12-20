@@ -105,11 +105,17 @@ matches=$({
       reason=(b in explicit) ? "checked worktree" : verified ? "head upstream" : (pull && fromBase) ? "PR ref" : "possible match, verify ownership"
       print $2 "\t" $3 "\t" reason "\t" paths[b]
       delete explicit[b]
-      delete paths[b]
     }
+    delete paths[b]
   }
   END {
-    if ("b" name in paths) exit 2
+    # An unborn checkout has a registration but no ref for for-each-ref.
+    for (b in paths) {
+      if (b=="b" name || (fork!="-" && b=="b" parts[2] "/" name)) exit 2
+      if (pr!="" && merge[b]=="refs/pull/" pr "/head") exit 2
+      if (merge[b]=="refs/heads/" name ||
+          (merge[b] ~ /^refs\/remotes\// && substr(merge[b],length(merge[b])-length(name))=="/" name)) exit 2
+    }
     for (b in explicit) exit 2
   }') || fail "can't determine all local branches; check for a worktree on an unborn branch"
 
