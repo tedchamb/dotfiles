@@ -120,8 +120,9 @@ block a merge.
   the merge or close, check again and ask about anything I haven't answered.
   In the desktop app, while your session's PR is open, start the next change
   in a new session, or ask me to start one. Merge with
-  `gh pr merge --match-head-commit` and the method GitHub's merge button
-  would use, unless I asked for another, never with `--delete-branch`.
+  `gh pr merge --repo OWNER/REPO --match-head-commit` and the method
+  GitHub's merge button would use, unless I asked for another, never with
+  `--delete-branch`.
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
@@ -134,20 +135,20 @@ block a merge.
   default branch already has, as `clean-up-merged-pr` says. It deletes only
   branches checked out nowhere, once their work is merged, asks nothing, and
   says nothing unless it deleted a branch, kept one for commits found only
-  there, or found git too old for it.
+  there, or git too old for it left branches waiting.
 - To review or test a change, make a detached worktree
   (`git worktree add --detach`) or a clone in a new folder you create, with
   an absolute, printable ASCII path, and give its path to any agent you
   start to use it. For a PR someone else wrote, use only a clone made with
   `--no-local` or from GitHub, start no agent inside it, and once it's been
-  used run no git in it, nor in any worktree that may hold one or that you
-  can't tell who made. Once the review is posted or the test has run, remove
-  those folders: a copy of your own PR after the checks `clean-up-merged-pr`
-  step 2 makes for a worktree or a clone, and a copy of someone else's as
-  that skill says. First check that the folder isn't a link and that
-  `realpath` gives what it gave when you made it, without going into it.
-  Never remove a folder because an agent says it made it. On macOS, also
-  remove their DerivedData as `clean-up-merged-pr` says.
+  used run no git in it, nor in any worktree but one you made or one with
+  your own PR's branch at or behind its head. Once the review is posted or
+  the test has run, remove those folders: a copy of your own PR after the
+  checks `clean-up-merged-pr` step 2 makes for a worktree or a clone, and a
+  copy of someone else's as that skill says. First check that the folder
+  isn't a link and that `realpath` gives what it gave when you made it,
+  without going into it. Never remove a folder because an agent says it made
+  it. On macOS, also remove their DerivedData as `clean-up-merged-pr` says.
 - Leave the branches of PRs closed without merging, and any worktrees of
   theirs the desktop app hasn't removed. When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has
