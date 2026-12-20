@@ -15,9 +15,11 @@ $PSNativeCommandUseErrorActionPreference = $false
 if ($args.Count -gt 0) {
     $wantsHelp = $args.Count -eq 1 -and ($args[0] -eq '-h' -or $args[0] -eq '--help')
     if (-not $wantsHelp) {
-        # Options such as --full are for update.sh. The host writes one line to stderr, in
-        # Windows PowerShell 5.1 too, where Write-Error would add its category and ID.
-        $Host.UI.WriteErrorLine("update.ps1 takes no options on Windows (got $($args -join ' ')). Run: dotfiles update")
+        # Options such as --full are for update.sh. This writes to stderr as update.sh's >&2
+        # does: one line, in Windows PowerShell 5.1 too, where Write-Error would add its
+        # category and ID, and in a runspace with no host, where $Host.UI would drop it.
+        $got = ($args | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ' '
+        [Console]::Error.WriteLine("error: update.ps1 doesn't take $got on Windows, so nothing was updated. To update, run it again with no options.")
     }
     Get-Content -LiteralPath $PSCommandPath -TotalCount 6 | Select-Object -Skip 2 | ForEach-Object { $_ -replace '^# ?', '' }
     if ($wantsHelp) {
