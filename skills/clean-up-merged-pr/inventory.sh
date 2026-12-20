@@ -54,8 +54,8 @@ fi
 } | awk -F'\t' '
   $1=="linked" { linked++; if ($2=="-") detached++; next }
   $1=="mark" { mark["b" $2]=$3; next }
-  $1=="tip" && mark["b" $2]==$3 { marked++ }
+  $1=="tip" && ("b" $2 in mark) && mark["b" $2]==$3 { marked++ }
   END {
     if (marked || linked)
-      printf "Kept: %d marked %s, %d linked %s (%d detached). Ask for cleanup to inspect them.\n", marked, (marked==1 ? "branch" : "branches"), linked, (linked==1 ? "worktree" : "worktrees"), detached
+      printf "Kept: %d marked %s, %d linked %s (%d detached). Ask for a read-only inventory before cleanup.\n", marked, (marked==1 ? "branch" : "branches"), linked, (linked==1 ? "worktree" : "worktrees"), detached
   }'

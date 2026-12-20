@@ -336,6 +336,12 @@ EOF
   git rev-parse HEAD | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
   grep -Fq '[shortened]' details
   grep -Fq '"   "' details
+  merge=$(echo 'preview merge' | g commit-tree 'HEAD^{tree}' -p "$stale" -p HEAD)
+  echo "$merge" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
+  test "$(grep -cFx "$merge" details)" = 1
+  grep -Fq '[shortened]' details
+  git diff --no-renames --name-only -z "$merge^1" "$merge" -- | tr '\0' '\n' > full-paths
+  grep -Fxq "$long" full-paths
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"

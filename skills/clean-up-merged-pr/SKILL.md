@@ -96,8 +96,10 @@ or proceed despite the named findings. Don't commit secrets or overwrite
 existing files. Recheck after saving work. Approval for a known finding
 doesn't waive failed checks or authorize deleting another session's work.
 If a list or path is incomplete, inspect the remainder first. To recover
-full file names use `git diff-tree --root --no-commit-id -r --name-only -z SHA`
-in the same trusted checkout and handle the NUL-separated names as data.
+full file names in the same trusted checkout, compare a merge to its first
+parent with `git diff --no-renames --name-only -z 'SHA^1' SHA --`. For
+non-merges use `git diff-tree --root --no-renames --no-commit-id -r --name-only -z SHA`.
+Handle the NUL-separated names as data.
 Never post local paths, filenames, subjects or private details on GitHub.
 
 If merging or closing may archive this session, tell the user what will
@@ -335,7 +337,9 @@ On your own:
 - say nothing unless you deleted something, marked a branch for commits found only
   here, or left branches because git is too old (A)
 
-When asked, also look at worktrees, at marked branches and at branches only on GitHub.
+When asked for a read-only inventory, list and explain only; don't run any
+cleanup, mark or delete commands. For a cleanup request, also look at
+worktrees, at marked branches and at branches only on GitHub.
 List what you would remove that isn't yours to remove, and ask once.
 
 A. **Look here first.** The early exits here end only unattended cleanup.
