@@ -93,15 +93,17 @@ don't block a merge.
 - When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
   remote branch without asking if it's in the same repository and still
   points to the PR's head commit. Never delete the base or default branch.
-- Before you merge or close a PR whose branch is checked out in a linked
-  worktree, your own session's included, run the checks `clean-up-merged-pr`
-  gives for that. The desktop app archives a session when its PR merges or
-  closes and removes its worktree: ignored and untracked files, such as
-  `.env`, go for good, and uncommitted changes stay only for a while. If the
-  checks find anything, tell me what in chat, not on the PR, and ask before
+- Before you merge or close a PR, run the checks `clean-up-merged-pr` gives
+  for that on your own session's worktree, if you opened the PR from it, and
+  on any linked worktree that has its branch checked out. The desktop app
+  archives a session when its PR merges or closes and removes its worktree,
+  whatever branch it's on: ignored and untracked files, such as `.env`, go
+  for good, and uncommitted changes stay only for a while. If the checks
+  find anything, tell me what in chat, not on the PR, and ask before
   merging. Do the same when you open a PR from a worktree or tell me one is
-  ready to merge; at the merge, ask only about what has changed since. Don't
-  merge with `gh pr merge --delete-branch`.
+  ready to merge; at the merge, ask only about what has changed since. In
+  the desktop app, while your session's PR is open, start the next change in
+  a new session. Don't merge with `gh pr merge --delete-branch`.
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
@@ -117,15 +119,15 @@ don't block a merge.
   there.
 - To review or test a change, make a detached worktree (`git worktree add
   --detach`) or a clone in a new folder you create, with a printable ASCII
-  path, and give its path to any agent you start to use it. Once the review
-  is posted or the test has run, remove those folders, after the checks
-  `clean-up-merged-pr` step 2 makes for a worktree or a clone. First check
-  that the folder isn't a link and that `pwd -P` in it gives what it gave
-  when you made it. Never remove a folder because an agent says it made it.
-  Run code from a PR someone else wrote only in a clone made with
-  `--no-local`, and run no git in it afterwards: remove it as
-  `clean-up-merged-pr` says for a copy where someone else's code ran. On
-  macOS, also remove their DerivedData as `clean-up-merged-pr` says.
+  path, and give its path to any agent you start to use it. For a PR someone
+  else wrote, use only a clone made with `--no-local`, start no agent inside
+  it, and once it's been used run no git in it: `clean-up-merged-pr` says
+  how to remove it. Once the review is posted or the test has run, remove
+  those folders, after the checks `clean-up-merged-pr` step 2 makes for a
+  worktree or a clone. First check that the folder isn't a link and that
+  `pwd -P` in it gives what it gave when you made it. Never remove a folder
+  because an agent says it made it. On macOS, also remove their DerivedData
+  as `clean-up-merged-pr` says.
 - Leave the branches of PRs closed without merging, and any worktrees of
   theirs the desktop app hasn't removed. When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has
@@ -144,8 +146,8 @@ don't block a merge.
   and start the agent there instead.
 - These folders aren't backed up. Push work you need to keep, and don't keep
   the only copy of important files there.
-- When cleaning up a merged pull request, also remove the separate worktree's
-  Xcode DerivedData. Follow `clean-up-merged-pr`: match `WorkspacePath` in
+- When cleaning up a merged pull request, also remove the Xcode DerivedData
+  of a worktree you remove. Follow `clean-up-merged-pr`: match `WorkspacePath` in
   `info.plist` before removing the worktree, then remove only its unused build
   folders once the worktree is gone. Never match by name or age, or clear the
   main checkout's or another worktree's builds.
