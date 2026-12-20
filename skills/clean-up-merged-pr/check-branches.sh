@@ -43,8 +43,9 @@ matches=$({
       if (index(url, prefix[i]) == 1 && length(prefix[i]) > length(prefix[best])) best=i
     if (best) url=replacement[best] substr(url, length(prefix[best])+1)
     if (sub(/^[a-zA-Z+]+:\/\//, "", url)) sub(/:[0-9]+\//, "/", url)
-    else sub(/:/, "/", url)
+    else sub(/:\/?/, "/", url)
     sub(/^[^\/]*@/, "", url)
+    gsub(/\/+/, "/", url)
     sub(/\/$/, "", url); sub(/\.git$/, "", url)
     url=tolower(url)
     sub(/^ssh\.github\.com\//, "github.com/", url)
@@ -79,14 +80,9 @@ matches=$({
     pull=(pr != "" && (fromBase || unknown) && merge[b] == "refs/pull/" pr "/head")
     tracks=(merge[b] == "refs/heads/" name)
     byName=(b == "b" name && b != "b" def)
-    # Keep the upstream Git actually resolved, including local remote ".".
+    # Never narrow a non-default origin match based on URL parsing.
     resolved=($5 == "refs/remotes/" base "/" name && fork == "-")
-    origin=($5 == "refs/remotes/origin/" name)
-    if (origin && fork != "-") {
-      originRepo=repo(url["origin"])
-      if (originRepo == tolower(fork)) resolved=1
-      else if (base == "origin" || index(originRepo,tolower(parts[1]) "/") == 1) origin=0
-    }
+    origin=($5 == "refs/remotes/origin/" name && ("b" name != "b" def || repo(url["origin"]) == tolower(fork)))
     verified=(resolved || (tracks && (fork == "-" ? fromBase : src == tolower(fork))))
     byOwner=(fork != "-" && b == "b" parts[2] "/" name)
     if ((b in explicit) || pull || byName || byOwner || origin || verified || (tracks && unknown)) {
@@ -104,7 +100,7 @@ while IFS=$'\t' read -r branch tip reason folder; do
   [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
   if [[ -n $pr && -n $folder && ! $folder -ef $main ]]; then
-    fail "inspect the linked worktree for $branch ($reason) before merging: $(printf '%q' "$folder")"
+    fail "$branch ($reason): verify ownership, then rerun with this worktree: $(printf '%q' "$folder")"
   fi
   # Adjacent aliases at the same tip share one history walk.
   if [[ $tip != "$previous" ]]; then

@@ -361,6 +361,13 @@ second=$(cd "$HOME/two/project" && pwd -P)
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
       --pr 13 origin - > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
   grep -Fxq 'Branch local-ref:' "$HOME/topic.log"
+  git branch leading-slash "$extra"
+  git config branch.leading-slash.remote git@github.com:/user/project.git
+  git config branch.leading-slash.merge refs/heads/topic
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 origin github.com/user/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch local-ref:' "$HOME/topic.log"
+  [[ $(grep -A1 '^Branch leading-slash:' "$HOME/topic.log") == *"head upstream"* ]]
   git branch numeric "$extra"
   git config branch.numeric.remote git@github.com:123/project.git
   git config branch.numeric.merge refs/heads/other

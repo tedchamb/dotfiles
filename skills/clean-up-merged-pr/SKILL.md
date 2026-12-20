@@ -55,7 +55,8 @@ report one ready for the user to merge:
   `headRepository.name`, checked like `OWNER/REPO`. Stop if uncertain.
   The last section checks the supplied worktrees' branches, exact PR refs,
   `OWNER/HEADREFNAME` checkouts and named or URL remotes tracking the head,
-  even with a narrow fetch refspec. Don't assume `origin` is the fork.
+  even with a narrow fetch refspec. Don't assume `origin` is the fork:
+  non-default `origin` matches still count as possible matches, not proof.
   If a matching branch is checked out elsewhere, verify ownership first
   and rerun with that worktree, or stop and ask. It shows up to ten
   shortened subjects and a count (up to `1000+`)
