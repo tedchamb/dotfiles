@@ -344,7 +344,7 @@ second=$(cd "$HOME/two/project" && pwd -P)
   forkCheck() {
     bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main --pr 12 origin github.com/user/project "$@"
   }
-  if forkCheck > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
+  if forkCheck > "$HOME/fork.log" 2>&1; then exit 1; else test "$?" = 1; fi
   test "$(grep -c '^Branch ' "$HOME/fork.log")" = 7
   for b in alias by-url narrow user/main rewritten alternate custom; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
   if grep -Eq 'github.com|personal-alias' "$HOME/fork.log"; then exit 1; fi
@@ -402,6 +402,11 @@ second=$(cd "$HOME/two/project" && pwd -P)
     test "$?" = 1
   fi
   grep -Fxq 'Branch main:' "$HOME/fork.log"
+  git config branch.local-ref.merge refs/remotes/upstream/topic
+  git worktree add -q "$HOME/"$'with\ttab' local-ref
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 upstream - > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
+  grep -Fq 'local-ref (head upstream)' "$HOME/fork.err"
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.

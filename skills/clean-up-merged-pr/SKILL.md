@@ -50,7 +50,8 @@ report one ready for the user to merge:
   bash 'SKILL/checks.sh' before 'HEADREFOID' 'DEFAULT' 'HEADREFNAME' --pr PR 'BASE_REMOTE' 'FORK' 'WORKTREE'
   ```
 
-  Use `-` for `FORK` on a same-repository PR. Otherwise give the head's
+  Use the numeric `number` from `gh pr view` for `PR`, even if you looked
+  it up by branch. Use `-` for `FORK` on a same-repository PR. Otherwise give the head's
   `HOST/OWNER/REPO` from the host, `headRepositoryOwner.login` and
   `headRepository.name`, checked like `OWNER/REPO`. Stop if uncertain.
   The last section checks the supplied worktrees' branches, exact PR refs,

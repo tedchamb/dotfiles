@@ -33,7 +33,8 @@ main=$(git rev-parse --show-toplevel)
 matches=$({
   for b in "$@"; do printf 'explicit\t%s\n' "$b"; done
   config || exit 2
-  git for-each-ref --sort=objectname --format='ref%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)' refs/heads
+  # Paths can contain tabs or newlines. Only include a yes/no flag in the listing.
+  git for-each-ref --sort=objectname --format='ref%09%(refname:lstrip=2)%09%(objectname)%09%(if)%(worktreepath)%(then)yes%(else)no%(end)%09%(upstream)' refs/heads
 } | awk -F'\t' -v pr="$pr" -v base="$base" -v fork="$fork" -v name="$name" -v def="${default#refs/remotes/origin/}" '
   function repo(url,    i, best, original) {
     if (url in cache) return cache[url]
@@ -74,6 +75,7 @@ matches=$({
     next
   }
   $1 == "ref" {
+    if (NF != 5) exit 2
     b="b" $2; r=remote[b]; src=repo(r in url ? url[r] : r)
     fromBase=(r == base || (src != "" && src == repo(url[base])))
     unknown=(r != "" && r != base && fork != "-" && index(src,tolower(parts[1]) "/") != 1)
@@ -86,9 +88,8 @@ matches=$({
     verified=(resolved || (tracks && (fork == "-" ? fromBase : src == tolower(fork))))
     byOwner=(fork != "-" && b == "b" parts[2] "/" name)
     if ((b in explicit) || pull || byName || byOwner || origin || verified || (tracks && unknown)) {
-      if (NF != 5) exit 2
       reason=(b in explicit) ? "checked worktree" : verified ? "head upstream" : (pull && fromBase) ? "PR ref" : "possible match, verify ownership"
-      print $2 "\t" $3 "\t" reason "\t" (explicit[b] ? "" : $4)
+      print $2 "\t" $3 "\t" reason "\t" (explicit[b] ? "no" : $4)
       delete explicit[b]
     }
   }
@@ -96,11 +97,13 @@ matches=$({
 
 status=0
 previous=''
-while IFS=$'\t' read -r branch tip reason folder; do
+while IFS=$'\t' read -r branch tip reason registered; do
   [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
-  if [[ -n $pr && -n $folder && ! $folder -ef $main ]]; then
-    fail "$branch ($reason): verify ownership, then rerun with this worktree: $(printf '%q' "$folder")"
+  if [[ -n $pr && $registered == yes ]]; then
+    folder=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$branch") || fail "can't locate $branch"
+    [[ $folder -ef $main ]] ||
+      fail "$branch ($reason): verify ownership, then rerun with this worktree: $(printf '%q' "$folder")"
   fi
   # Adjacent aliases at the same tip share one history walk.
   if [[ $tip != "$previous" ]]; then
