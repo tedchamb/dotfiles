@@ -28,6 +28,11 @@ files() {
       code=${entry:0:2}
       name=${entry:3}
       if [[ $code == '!!' ]]; then
+        if (( ignored >= 20 )); then
+          if (( ignored == 20 )); then echo "Additional ignored paths not checked in $path"; fi
+          ignored=21
+          continue
+        fi
         if [[ -z $prefix ]]; then
           case /$name in
             */node_modules/|*/target/|*/build/|*/dist/|*/bin/|*/obj/|*/.build/|*/.gradle/|*/.venv/|*/__pycache__/|*/.DS_Store) continue ;;
@@ -35,13 +40,13 @@ files() {
           if [[ -n $peer ]] && sameFile "$path" "$peer" "$name"; then continue; fi
         fi
         ignored=$((ignored + 1))
-        if (( ignored > 20 )); then continue; fi
       else
         if [[ $code == *[RC]* ]]; then
           IFS= read -r -d '' old || fail "incomplete rename"
           name="$old -> $name"
         fi
         n=$((n + 1))
+        if (( n == 21 )); then echo "Additional changes omitted in $path"; fi
         if (( n > 20 )); then continue; fi
       fi
       printf '%s %q\n' "$code" "$prefix$name"
@@ -49,12 +54,16 @@ files() {
 }
 
 inspect() {
-  local path=$1 admin=$2 peer=$3 prefix=$4 entries meta name sub dir top commits found
+  local path=$1 admin=$2 peer=$3 prefix=$4 entries meta name sub dir top commits found hidden=0
   entries=$(git -C "$path" -c core.quotePath=false ls-files -v --stage |
-    awk '$2 == "160000" || (/^(S|[a-z]) / && ++n<=20)')
+    awk '$2 == "160000" || (/^(S|[a-z]) / && ++n<=21)')
   while IFS=$'\t' read -r meta name; do
     [[ -n $meta ]] || continue
-    if [[ $meta == [Sa-z]* ]]; then printf 'Hidden changes possible: %s%q\n' "$prefix" "$name"; fi
+    if [[ $meta == [Sa-z]* ]]; then
+      hidden=$((hidden + 1))
+      if (( hidden <= 20 )); then printf 'Hidden changes possible: %s%q\n' "$prefix" "$name"
+      elif (( hidden == 21 )); then echo "Additional hidden paths omitted in $path"; fi
+    fi
     [[ $meta == ?' 160000 '* ]] || continue
     [[ -n $name && $name != \"* ]] || fail "cannot verify quoted submodule path"
     sub=$path/$name
@@ -74,7 +83,8 @@ inspect() {
     inspected+=("$dir")
     inspect "$top" "$dir" '' "$prefix$name/"
     # A gitlink in the parent doesn't publish an object to the submodule remote.
-    commits=$(git -C "$sub" rev-list -n 3 HEAD --all --reflog --not --remotes)
+    commits=$(git -C "$sub" rev-list -n 4 HEAD --all --reflog --not --remotes |
+      awk 'NR<=3; NR==4 {print "More local commits omitted; inspect before removal"}')
     if [[ -n $commits ]]; then printf 'Submodule %s%s: local commits\n%s\n' "$prefix" "$name" "$commits"; fi
   done <<< "$entries"
   files "$path" "$peer" "$prefix"
@@ -82,18 +92,21 @@ inspect() {
 
 [[ $# == 3 ]] || fail "expected checkout type, path and Git directory"
 peer=''
-if [[ $1 == worktree ]]; then peer=$(git rev-parse --show-toplevel); fi
+if [[ $1 == worktree ]]; then
+  peer=$(git rev-parse --show-toplevel)
+  [[ ! $peer -ef $2 ]] || fail "run from the main checkout, not the worktree being checked"
+fi
 inspected=("$3")
 inspect "$2" "$3" "$peer" ''
 
 # Deinitialized and removed modules can still have their only Git data here.
 [[ ! -L $3/modules ]] || fail "linked module storage"
 if [[ -d $3/modules ]]; then
-  find "$3/modules" -name objects -prune -print0 |
-    while IFS= read -r -d '' objects; do
-      for dir in "${inspected[@]}"; do
-        if [[ ${objects%/objects} -ef $dir ]]; then continue 2; fi
+  {
+    printf 'checked\t%q\n' "${inspected[@]}"
+    find "$3/modules" -name objects -prune -print0 |
+      while IFS= read -r -d '' objects; do
+        printf 'storage\t%q\n' "${objects%/objects}"
       done
-      printf 'Unchecked submodule storage: %q\n' "${objects%/objects}"
-    done
+  } | awk -F'\t' '$1 == "checked" { seen[$2]=1; next } !seen[$2] {print "Unchecked submodule storage: " $2}'
 fi

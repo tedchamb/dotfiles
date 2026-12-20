@@ -386,7 +386,19 @@ checkLink "$legacy"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
   cp "$first/.env" "$legacy/.env"
   checks before ci/legacy "$legacy" > "$HOME/preflight"
+  if (cd "$legacy" && checks worktree "$legacy") > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  printf 'local\0value\n' > "$legacy/.env"
+  if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '!! .env' "$HOME/preflight"
   rm "$legacy/.env"
+  mkdir "$legacy/private" "$HOME/shared"
+  ln -s "$HOME/shared" "$first/private"
+  echo copy > "$HOME/shared/input"
+  cp "$HOME/shared/input" "$legacy/private/input"
+  echo private/input >> "$first/.git/info/exclude"
+  if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -Fq '!! private/input' "$HOME/preflight"
+  rm "$first/private" "$legacy/private/input"
   ln -s "$first/.env" "$legacy/.env"
   if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
   grep -q '!! .env' "$HOME/preflight"
@@ -527,6 +539,22 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   git -C "$copy" submodule deinit -q -- 'child module'
   if checkModules; then exit 1; else test "$?" = 1; fi
   grep -q 'Unchecked submodule storage' "$HOME/modules.out"
+  # Standalone clones have no main-copy exemption. Check the nested reflog
+  # after switching away from a detached commit with no branch or tag.
+  echo local-value > .env
+  git -C 'child module' -c protocol.file.allow=always submodule add -q "$HOME/seed" nested
+  nested='child module/nested'
+  git -C "$nested" switch -q --detach
+  g -C "$nested" commit --allow-empty -qm 'nested temporary work'
+  saved=$(git -C "$nested" rev-parse HEAD)
+  git -C "$nested" switch -q --detach 'HEAD^'
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" clone - refs/remotes/origin/main "$HOME/parent" > "$HOME/modules.out"; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  grep -Fq '!! .env' "$HOME/modules.out"
+  grep -Fq "$saved" "$HOME/modules.out"
 )
 
 # Exercise the macOS plist tools and Time Machine only inside the throwaway home.
