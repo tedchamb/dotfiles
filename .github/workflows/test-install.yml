@@ -1009,6 +1009,9 @@ jobs:
           dest="$(cygpath -m "$RUNNER_TEMP")/copied artifact"
           printf 'binary\0data\r\n' > "$tree/artifact"
           perl "$HOME/.copilot/skills/clean-up-merged-pr/copy-out.pl" "$tree" artifact "$dest"
+          if perl "$HOME/.copilot/skills/clean-up-merged-pr/copy-out.pl" "$tree" artifact "$dest"; then exit 1; fi
+          if perl "$HOME/.copilot/skills/clean-up-merged-pr/copy-out.pl" "$tree" artifact "$tree/lost"; then exit 1; fi
+          test ! -e "$tree/lost"
           cmp "$tree/artifact" "$dest"
           rm "$tree/artifact" "$dest"
           git worktree remove "$tree"
