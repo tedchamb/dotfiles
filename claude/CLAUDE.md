@@ -157,23 +157,34 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   updating. If the list reaches the limit, get the complete list first.
   Don't print the raw auto-merge request: it can include an email and
   commit message.
-- For each enabled PR, remember its number, who enabled it and the merge
-  method. Don't change PRs whose auto-merge was already off. Run
+- Leave PRs already off alone. Before disabling any, privately preserve
+  each enabled PR's repository, number, base, `enabledBy`, `mergeMethod`,
+  `commitHeadline`, `commitBody` and `authorEmail` from GitHub. Keep
+  sensitive fields out of the checkout, chat, logs and comments. Use
+  private temporary storage and remove it after restoration or a safe
+  handoff. If you can't safely preserve and restore the settings or
+  identify the head repository, stop before changing anything and ask me.
+- For each enabled PR run
   `gh pr merge PR --repo 'OWNER/REPO' --disable-auto`. Tell me in chat
   and on each affected PR that auto-merge is off, why and who will restore
-  it. Repeat the lookup and verify it's off for all matches. If a check,
-  disable or notification fails, the target PR disappears or you can't
-  identify the branches, stop without updating and report what changed.
+  it. Verify the whole batch with one more listing per repository before
+  updating. If any check, disable or notification fails, a PR disappears
+  or changes target, or any match remains enabled, stop without updating.
+  Report partial changes. If canceled or no update is needed, still report
+  the final state and who needs to act, in chat and on each affected PR.
 - After the update, repeat reviews and checks for each new head. For each
   PR where you turned it off, restore auto-merge only if I enabled it
   or asked for the merge, you're authorized to merge, and **all** merge
-  conditions above and worktree checks below pass. This can merge
-  immediately. Use
+  conditions above and worktree checks below pass. Otherwise leave it
+  off and tell me in chat and on the PR what's waiting for me. Never
+  override a later hold or change of settings.
+- Restoring can merge immediately. Use
   `gh pr merge PR --repo 'OWNER/REPO' --auto --match-head-commit HEADREFOID`
-  with the original `--squash`, `--merge` or `--rebase`. Verify the
-  result and clean up if merged. Otherwise leave it off and tell me in
-  chat and on the PR what's waiting for me. Never restore it on an
-  unrelated PR or override a later hold.
+  with the original `--squash`, `--merge` or `--rebase` and preserve any
+  selected subject, body and author email. Pass them as data, never as
+  shell text. If the settings can't be restored exactly or the command
+  fails, don't retry with defaults. Verify and report the actual result
+  in chat and on the PR, and clean up if merged.
 
 ## Cleaning up after a merge
 
