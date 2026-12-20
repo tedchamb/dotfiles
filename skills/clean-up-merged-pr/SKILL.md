@@ -373,6 +373,7 @@ A. **Look here first.** The early exits here end only unattended cleanup.
    branches and ones marked at their current tip. If empty, stop. With Git
    older than 2.40, always stop: B and C could mark branches they could
    delete. Report the version and count once per machine and Git version.
+   Say "at least N" if either category reached its ten-branch limit.
    Record only the version in a private machine-local agent cache after
    reporting. If unavailable, say so and limit the reminder to once per session.
 

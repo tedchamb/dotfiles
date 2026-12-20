@@ -290,6 +290,12 @@ EOF
   git remote add upstream "$HOME/seed"
   stale=$(echo 'fork only' | g commit-tree 'HEAD^{tree}' -p HEAD)
   git update-ref refs/remotes/origin/main "$stale"
+  export GIT_CONFIG_GLOBAL="$HOME/fixture.gitconfig"
+  git config --global branch.local.cleanUpChecked "$stale"
+  candidates after > listing
+  test ! -s listing
+  bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  grep -Fq '1 marked branch,' inventory.out
   git fetch -q upstream '+refs/heads/main:refs/remotes/upstream/main'
   test "$(git rev-parse origin/main)" = "$stale"
   git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
@@ -372,11 +378,15 @@ EOF
   long=$(printf '%190s' x | tr ' ' x)
   echo a > "$long"
   echo b > '   '
-  git add -- "$long" '   '
+  echo c > ' leading'
+  echo d > 'trailing '
+  git add -- "$long" '   ' ' leading' 'trailing '
   g commit -qm 'path preview'
   git rev-parse HEAD | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
   grep -Fq '[shortened]' details
   grep -Fq '"   "' details
+  grep -Fxq '  - " leading"' details
+  grep -Fxq '  - "trailing "' details
   merge=$(echo 'preview merge' | g commit-tree 'HEAD^{tree}' -p "$stale" -p HEAD)
   echo "$merge" | bash "$repo/skills/clean-up-merged-pr/commit-details.sh" . > details
   test "$(grep -cFx "$merge" details)" = 1

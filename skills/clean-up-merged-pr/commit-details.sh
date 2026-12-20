@@ -41,7 +41,7 @@ git -C "$1" -c core.quotePath=true -c log.showSignature=false diff-tree --stdin 
     /^\t/ { finish(); print substr($0,2); next }
     length && ++files <= 8 {
       path=substr($0,1,180)
-      if ($0 ~ /^ +$/) path="\"" path "\""
+      if ($0 ~ /^ | $/) path="\"" path "\""
       print "  - " path (length($0)>180 ? " [shortened]" : "")
     }
     END { finish() }
