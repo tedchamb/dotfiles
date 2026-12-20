@@ -269,15 +269,22 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   and, as far as you know, no one else's PR has been checked out there: your
   session's own, one you made, one you were given to review or test your own
   PR, one I name, or one with your own PR's branch at or behind its head.
-  For any other, say what it is and ask. Once the review is posted or the
-  test has run, remove those folders: a copy of your own PR after the checks
-  `clean-up-merged-pr` step 2 makes for a worktree or a clone, and a copy of
-  someone else's as that skill says. First check that the folder isn't a
+  For any other, say what it is and ask.
+- Keep a detached review copy you made for your own open PR across review
+  rounds. Move it to each verified new head, preserving build caches but
+  repeating reviews and tests. Follow the review-copy procedure in
+  `clean-up-merged-pr` before reuse and when the PR merges or closes,
+  including when you discover that on resume. This exception is only for
+  review copies, never a working branch or another session's worktree.
+  Remove one-off test copies after testing, and other authors' copies as
+  soon as their review or test finishes, following step 2.
+  Before reuse or removal check that the folder isn't a
   link and that `realpath` gives what it gave when you made it, without
   going into it. Never remove a folder because an agent says it made it. On
   macOS, also remove their DerivedData as `clean-up-merged-pr` says.
-- Leave the branches of PRs closed without merging, and any worktrees of
-  theirs the desktop app hasn't removed. When I ask you to clean up stale
+- Leave the branches of PRs closed without merging, and their working
+  worktrees. This doesn't include your own detached review copies.
+  When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has
   their changes, and ask.
 - When you create a repository, turn on GitHub's "Automatically delete head

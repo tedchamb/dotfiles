@@ -2,6 +2,42 @@
 
 Follow the safety and names rules in [the skill](SKILL.md).
 
+## Review copies
+
+For your own open PR, prefer one detached worktree you create for review.
+Record the host, base repository, PR number, author, copy type, physical
+path, folder identity (device and inode or platform file ID), checked-out SHA
+and creating session in private session state outside the copy. Keep it
+between rounds, not the verdicts. For a separate review
+clone, also record its verified remote. Never share an active copy between
+writers or load another author's code into it.
+
+Before each reuse, after posting a review and on resume, check the PR state,
+author and exact head on its host. On merge or closure also check the
+session's record, even when there is no local PR branch. If the record,
+ownership or state is uncertain, leave the copy alone and say why.
+
+1. Wait for its agents, tests and builds to finish. Check that the folder
+   isn't a link and still has the recorded identity and path. Use the skill's step 2
+   `worktree` or `clone` check with the **previous** head before switching
+   or removing it. Require a detached HEAD at that SHA. Stop on findings,
+   failed checks or a changed folder; report its path privately and ask.
+   Never reset, clean or force a checkout to make a review pass.
+2. While open, if the new head is missing, fetch and verify it as in the skill's step 1,
+   in the main checkout for a worktree or from the clone's verified remote
+   for a clone. For a changed head run
+   `git -C 'COPY' checkout --detach --no-overwrite-ignore --no-recurse-submodules 'NEW_SHA'`.
+   Verify `git -C 'COPY' rev-parse HEAD` and the live PR head before recording
+   the new SHA and giving reviewers the path. If a checkout fails, keep it
+   and report the conflict. Rebuild as needed; never treat cached outputs
+   as proof that the new head passed.
+3. Once merged or closed, remove only a verified, idle review copy you
+   created. Follow [worktree removal](#removing-a-worktree) for linked
+   worktrees, including DerivedData. For a standalone clone also confirm
+   there are no linked worktrees, then remove only that recorded folder.
+   Clear the record only after confirming the folder is gone. Leave all
+   working branches and worktrees of unmerged PRs alone.
+
 ## Other authors
 
 **A copy of someone else's pull request.** Always ask the user before running
