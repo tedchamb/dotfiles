@@ -383,7 +383,7 @@ skill into both agents' personal skills folders, `~/.claude/skills` and
 | Skill | What it does |
 |---|---|
 | `pin-github-actions` | pins each action in a repository's workflows to the full commit SHA of its latest release, with the version in a comment |
-| [`clean-up-merged-pr`](skills/clean-up-merged-pr/SKILL.md) | checks that the merge kept the changes and no work is left only on this machine, then removes the worktree and local branch and updates the base branch. It deletes the remote branch without asking only if it's in the same repo, still points to the PR's head commit and isn't the base or default branch. On macOS it also removes Xcode DerivedData for that worktree only. Before a change, it cleans up every merged PR at once, leaving anything still in use, and asks about PRs closed without merging |
+| [`clean-up-merged-pr`](skills/clean-up-merged-pr/SKILL.md) | checks that the merge kept the changes and no work is left only on this machine, then removes the worktree and local branch and updates the base branch. It deletes the remote branch without asking only if it's in the same repo, still points to the PR's head commit and isn't the base or default branch. On macOS it also removes Xcode DerivedData for that worktree only. When a change starts, it also cleans up your other merged PRs in that repository, only your own, leaving anything still in use |
 
 - To add a skill, make a folder in `skills/` with a `SKILL.md`, then rerun
   `./install.sh`. Its frontmatter needs a `name`, the same as the folder's, and

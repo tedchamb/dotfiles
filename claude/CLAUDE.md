@@ -57,18 +57,20 @@ don't block a merge.
   remote branch without asking if it's in the same repository and still
   points to the PR's head commit. Never delete the base or default branch.
 - After you merge a PR, clean it up in the same task. If you're working in
-  its worktree, leave that worktree and its branch for the next clean-up.
+  its worktree, leave that worktree and its local branch, and clean up the
+  rest.
 - Some PRs I merge myself, and an agent can't remove the worktree it works
-  in. So whenever you update a repository's default branch to start a change,
-  first clean up every merged PR that still has a worktree or local branch on
-  this machine, or a branch in the repository, as `clean-up-merged-pr` says.
-  Leave anything an open PR, a running process or an open agent session
-  still uses.
+  in. So when you start a change in a repository, wherever you start it, also
+  clean up my other merged PRs there, as `clean-up-merged-pr` says for all of
+  them at once. It covers only my own PRs, leaves anything still in use, and
+  stops early when there's nothing to do.
 - Remove worktrees, clones and build folders you made only to review or test
-  a change once the review is posted or the test has run. Don't leave them
-  for a later clean-up.
-- Leave the branches and worktrees of PRs closed without merging. List them,
-  say whether the default branch already has their changes, and ask.
+  a change once the review is posted or the test has run, after checking they
+  hold nothing unpushed. On macOS, remove their DerivedData as
+  `clean-up-merged-pr` says.
+- Leave the branches and worktrees of PRs closed without merging. When I ask
+  you to clean up stale branches or worktrees, list them, say whether the
+  base branch already has their changes, and ask.
 - When you create a repository, turn on GitHub's "Automatically delete head
   branches", so merging a PR deletes its branch.
 
