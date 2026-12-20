@@ -6,7 +6,10 @@ Run `./install.sh` to install the dotfiles.
 
 If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
 profile; the other steps still run. Install PowerShell and rerun `./install.sh`
-to add it.
+to add it. The shared profile is the same on every machine, so put functions
+and settings for one machine in `~/.config/powershell/profile.ps1`, which
+PowerShell also loads. On Windows, they go below the line the installer adds to
+PowerShell 7's profile.
 
 ## Setting up a new machine
 
@@ -576,17 +579,23 @@ and pick MesloLGS NF.
   repo. The installer creates it with those names commented out, readable only
   by you on macOS and Linux.
 - Earlier versions set the Go proxy settings on every machine, in `env/env.sh`
-  or `~/.profile`. The installer adds them to `env.local` once: with this
-  machine's values when `dotfiles update` runs from a shell that still has them,
-  or else commented out, with a note. To turn them off, comment them out; if you
-  delete them, the installer adds them back.
+  or `~/.profile`. On a machine set up before, the installer adds them to
+  `env.local` once, so the machine keeps them. It takes the values from the
+  shell that runs `dotfiles update`, or else from the earlier `env/env.sh` in
+  this clone's history. Without either, as in a shallow clone, it adds the names
+  commented out, with a note; copy the values from another machine's
+  `env.local`. To turn them off, comment them out; if you delete them, the
+  installer adds them back.
+- Earlier installers' `AzureSubscriptionId` line in `~/.profile` moves to
+  `env.local` too.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can
   read them.
 - A new codespace's `env.local` sets nothing, so set those values as
   [Codespaces secrets](https://docs.github.com/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces)
-  instead, with access to the repositories that need them.
+  instead, with access to the repositories that need them. A codespace gets new
+  secrets when it restarts.
 
 ## Shell tools
 

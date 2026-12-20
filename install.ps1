@@ -3,8 +3,9 @@
 # Sets up Windows, without WSL. On macOS, Linux and WSL, run ./install.sh instead.
 #
 # For now it sets up Claude Code and PowerShell 7: the shared instructions, settings and
-# skills, the PowerShell profile, and ~/.config/dotfiles/env.local, which the profile reads. It installs the tools those need with winget when
-# they're missing: Git for Windows, PowerShell 7 and jq. It doesn't set up git yet.
+# skills, the PowerShell profile, and ~/.config/dotfiles/env.local, which the profile reads.
+# It installs the tools those need with winget when they're missing: Git for Windows,
+# PowerShell 7 and jq. It doesn't set up git yet.
 #
 # In PowerShell 7, run .\install.ps1. In Windows PowerShell 5.1, which doesn't run scripts by
 # default, run: powershell -ExecutionPolicy Bypass -File .\install.ps1

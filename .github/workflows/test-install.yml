@@ -242,7 +242,8 @@ jobs:
         run: bash ai/test-worktrees.sh
 
       - name: Check env.local and the move of older settings to it in a throwaway home
-        run: bash env/test-install.sh
+        # /bin/bash, which is bash 3.2 on macOS, as update.sh runs it there
+        run: /bin/bash env/test-install.sh
 
       - name: Check that apt refreshes once when reinstalling removed or partially installed packages
         if: runner.os == 'Linux'
@@ -1002,6 +1003,18 @@ jobs:
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
           if ($LASTEXITCODE) { throw "env\install.ps1 failed the second time: $LASTEXITCODE" }
           Assert ((Get-Content -Raw -LiteralPath $envLocal) -ceq $before) 'env.local unchanged the second time'
+          # A UTF-16 env.local with CRLF line endings, as Windows PowerShell 5.1 writes by
+          # default, keeps both
+          Remove-Item -LiteralPath $envLocal
+          [IO.File]::WriteAllText($envLocal, "export FOO=1`r`n", [Text.Encoding]::Unicode)
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
+          if ($LASTEXITCODE) { throw "env\install.ps1 failed with a UTF-16 env.local: $LASTEXITCODE" }
+          $bytes = [IO.File]::ReadAllBytes($envLocal)
+          Assert ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) 'the UTF-16 byte order mark'
+          $utf16 = [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+          $utf16
+          Assert ($utf16.StartsWith("export FOO=1`r`n") -and $utf16.Contains("`r`nexport GOPROXY='$env:GOPROXY'`r`n")) 'the saved values, in UTF-16 with CRLF'
+          Assert (-not ($utf16 -replace "`r`n" -match "[`r`n]")) 'only CRLF line endings'
 
       - name: Check Claude Code's instructions, settings and skills
         run: |

@@ -1,56 +1,85 @@
 #!/usr/bin/env bash
 
-# Tests env/install.sh in a throwaway home: env.local, the move of earlier versions' settings
-# out of ~/.profile, and keeping, once, the Go settings that env/env.sh used to set. The
-# values are made up, in the shape those versions wrote.
+# Tests env/install.sh, and env/install.ps1 where PowerShell 7 is installed, in throwaway homes:
+# env.local, the move of earlier versions' settings out of ~/.profile, and keeping, once, the
+# Go settings that env/env.sh used to set. The values are made up, in the shape those versions
+# wrote, and so is the history they come from.
 
 set -euo pipefail
 
-repo=$(cd "$(dirname "$0")/.." && pwd -P)
+checkout=$(cd "$(dirname "$0")/.." && pwd -P)
 tempDir=$(mktemp -d)
 tempDir=$(cd "$tempDir" && pwd -P)
 trap 'rm -rf "$tempDir"' EXIT
-unset GOPROXY GONOSUMDB CODESPACES XDG_CONFIG_HOME
+unset GOPROXY GONOSUMDB CODESPACES XDG_CONFIG_HOME DOTFILESPATH GIT_DIR GIT_WORK_TREE
 export OMARCHY_PATH="$tempDir/no-omarchy"
-loadEnv="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
 goProxy='https://goproxy.example.test/mod,https://proxy.golang.org/,direct'
 goNoSumDb='github.com/example/*'
 oldEnvLocal='# An env.local from before env/env.sh dropped the Go settings'
 
+# Repos with this repo's env and lib folders: "old" has an earlier env/env.sh that set the Go
+# settings in its history, as a clone of this repo does, and "plain" doesn't.
+commitAll() {
+  git -C "$1" add -A
+  git -C "$1" -c user.name=test -c user.email=test@example.test -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null commit -q -m "$2"
+}
+for name in plain old; do
+  mkdir -p "$tempDir/$name/env"
+  git -c init.defaultBranch=main init -q "$tempDir/$name"
+  if [[ "$name" == old ]]; then
+    printf '%s\n' "export GOPROXY='$goProxy'" 'export GOPRIVATE=' "export GONOSUMDB='$goNoSumDb'" > "$tempDir/$name/env/env.sh"
+    commitAll "$tempDir/$name" 'Set the Go settings'
+  fi
+  cp -R "$checkout/env" "$checkout/lib" "$tempDir/$name/"
+  commitAll "$tempDir/$name" 'Drop the Go settings'
+done
+# Makes one of them the dotfiles repo.
+useRepo() {
+  repo="$tempDir/$1"
+  loadEnv="if [ -r '$repo/env/env.sh' ]; then . '$repo/env/env.sh'; fi"
+}
+
 # Starts a new home with the given ~/.profile, and optionally an env.local.
 newHome() {
-  export HOME="$tempDir/$1"
+  export HOME="$tempDir/home-$1"
   mkdir -p "$HOME/.config/dotfiles"
   cat > "$HOME/.profile"
   envLocal="$HOME/.config/dotfiles/env.local"
   if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" > "$envLocal"; fi
 }
-# Runs env/install.sh as install.sh does.
+# Runs env/install.sh as install.sh does; with -x, traced as install.sh does.
 runInstall() {
-  (export DOTFILESPATH="$repo"; set -e; source "$repo/lib/system-packages.sh"; source "$repo/env/install.sh") > "$HOME/out" 2> "$HOME/err"
+  (export DOTFILESPATH="$repo"; set -e "$@"; source "$repo/lib/system-packages.sh"; source "$repo/env/install.sh") > "$HOME/out" 2> "$HOME/err"
 }
 # What a new login shell gets for a variable.
 loginValue() { env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c ". ~/.profile; printf '%s' \"\${$1-}\""; }
-# Runs env/install.sh again, and checks that it changes nothing and says nothing.
+# Runs the installer again, with runInstall or the given command, and checks that it changes
+# nothing and says nothing.
 checkRerun() {
+  if [[ $# -eq 0 ]]; then set -- runInstall; fi
   cp "$HOME/.profile" "$HOME/profile.before"
   cp "$envLocal" "$HOME/env.local.before"
-  runInstall
+  "$@"
   cmp "$HOME/.profile" "$HOME/profile.before"
   cmp "$envLocal" "$HOME/env.local.before"
   test ! -s "$HOME/out"
   test ! -s "$HOME/err"
 }
 isPrivate() { test -n "$(find "$envLocal" -perm 600)"; }
+headings() { grep -c '^# Go module proxy settings, which env/env.sh used to set' "$envLocal"; }
+fails() { if "$@"; then return 1; fi; }
 
-# A new machine: env.local lists the names, is readable only by you, and sets nothing, without
-# a note about earlier versions.
+useRepo plain
+
+# A new machine: env.local lists the names under the heading, is readable only by you, and
+# sets nothing, without a note.
 newHome new <<< '#!/usr/bin/env sh'
-rm -f "$envLocal"
 runInstall
 grep -qxF "$loadEnv" "$HOME/.profile"
 grep -qx '# export GOPROXY=' "$envLocal"
 grep -qx '# export GONOSUMDB=' "$envLocal"
+test "$(headings)" = 1
 isPrivate
 test ! -s "$HOME/err"
 test -z "$(loginValue GOPROXY)"
@@ -71,11 +100,13 @@ $loadEnv
 export GONOSUMDB=$goNoSumDb
 EOF
 runInstall
+grep -qxF "export AzureSubscriptionId='00000000-0000-0000-0000-000000000000'" "$envLocal"
 grep -qxF "export GOPROXY=$goProxy" "$envLocal"
 grep -qxF "export GONOSUMDB=$goNoSumDb" "$envLocal"
+test "$(headings)" = 1
 grep -qx "Moved GOPROXY from ~/.profile to $envLocal" "$HOME/out"
-grep -q 'note: AzureSubscriptionId is no longer set' "$HOME/err"
-if grep -q 'note: env/env.sh' "$HOME/err"; then exit 1; fi
+grep -qx "Moved AzureSubscriptionId from ~/.profile to $envLocal" "$HOME/out"
+test ! -s "$HOME/err"
 cat > "$HOME/expected" <<EOF
 export KEEP_ME=1
 export GOPROXY=https://own.example.test  # mine
@@ -85,6 +116,7 @@ export GONOSUMDB=$goNoSumDb
 EOF
 cmp "$HOME/.profile" "$HOME/expected"
 test "$(loginValue GOPROXY)" = "$goProxy"
+test "$(loginValue AzureSubscriptionId)" = 00000000-0000-0000-0000-000000000000
 checkRerun
 
 # If env.local sets a name already, even to nothing, its value still wins, and the old line
@@ -100,12 +132,14 @@ runInstall
 test "$(grep -c '^export GOPROXY=' "$envLocal")" = 1
 grep -qxF "# export GOPROXY=$goProxy" "$envLocal"
 grep -qxF "export GONOSUMDB=$goNoSumDb" "$envLocal"
+test "$(headings)" = 1
 isPrivate
-if grep -q '^export GO' "$HOME/.profile"; then exit 1; fi
+fails grep -q '^export GO' "$HOME/.profile"
 test -z "$(loginValue GOPROXY)"
 test "$(loginValue GONOSUMDB)" = "$goNoSumDb"
 
-# Removing an earlier version's line mustn't leave an if with nothing in it: ~/.profile stays.
+# Removing an earlier version's line mustn't leave an if with nothing in it: ~/.profile stays,
+# and a note says which lines to move.
 newHome block <<EOF
 if [ -n "\${WORK:-}" ]; then
 export GOPROXY=$goProxy
@@ -115,18 +149,21 @@ EOF
 cp "$HOME/.profile" "$HOME/profile.before"
 runInstall
 cmp "$HOME/.profile" "$HOME/profile.before"
-grep -q "note: ~/.profile has settings that earlier versions added" "$HOME/err"
-if grep -q '^export GOPROXY' "$envLocal"; then exit 1; fi
+grep -q '^note: lines 2 of ~/.profile are settings that earlier versions added' "$HOME/err"
+fails grep -q '^export GOPROXY' "$envLocal"
 
 # A machine that got the settings from env/env.sh keeps them, once, from the shell that runs
-# the installer. A line you comment out stays that way, even if the shell still has the value.
+# the installer, which install.sh's trace doesn't show. A line you comment out stays that way,
+# even if the shell still has the value.
 newHome migrated "$oldEnvLocal" <<< "$loadEnv"
 chmod 644 "$envLocal"
 export GOPROXY=$goProxy GONOSUMDB=$goNoSumDb
-runInstall
+runInstall -x
 grep -qxF "export GOPROXY='$goProxy'" "$envLocal"
 grep -qxF "export GONOSUMDB='$goNoSumDb'" "$envLocal"
-grep -qx "Saved GOPROXY from this shell to $envLocal, since env/env.sh no longer sets it. .*" "$HOME/out"
+grep -qx "Saved GOPROXY, which env/env.sh used to set, to $envLocal. .*" "$HOME/out"
+grep -q '^+' "$HOME/err"  # the trace is on before and after
+fails grep -qF -e goproxy.example.test -e github.com/example "$HOME/err"
 isPrivate
 unset GOPROXY GONOSUMDB
 test "$(loginValue GOPROXY)" = "$goProxy"
@@ -138,22 +175,108 @@ checkRerun
 unset GOPROXY GONOSUMDB
 test -z "$(loginValue GOPROXY)"
 
-# A machine whose shell doesn't have them, such as one that pulled this repo without running the
-# installer, gets the names commented out and a note, once. So do values of another shape, and
-# codespaces, which point to Codespaces secrets.
+# A machine set up before, whose shell doesn't have them, such as one that pulled this repo
+# without running the installer, gets them from the clone's history. A new machine doesn't,
+# and neither does a codespace, which gets a note about Codespaces secrets.
+useRepo old
+newHome history "$oldEnvLocal" <<< "$loadEnv"
+runInstall
+grep -qxF "export GOPROXY='$goProxy'" "$envLocal"
+grep -qxF "export GONOSUMDB='$goNoSumDb'" "$envLocal"
+grep -qx "Saved GONOSUMDB, which env/env.sh used to set, to $envLocal. .*" "$HOME/out"
+test ! -s "$HOME/err"
+test "$(loginValue GONOSUMDB)" = "$goNoSumDb"
+checkRerun
+newHome history-new <<< '#!/usr/bin/env sh'
+runInstall
+grep -qx '# export GOPROXY=' "$envLocal"
+test ! -s "$HOME/err"
+newHome codespace "$oldEnvLocal" <<< "$loadEnv"
+CODESPACES=true GOPROXY=$goProxy GONOSUMDB=$goNoSumDb runInstall
+grep -qx '# export GOPROXY=' "$envLocal"
+grep -qx '# export GONOSUMDB=' "$envLocal"
+grep -q 'set them as Codespaces secrets, then restart it$' "$HOME/err"
+
+# Without either, the names go in commented out, with a note, once. So do values of another
+# shape.
+useRepo plain
 newHome lost "$oldEnvLocal" <<< "$loadEnv"
 runInstall
 grep -qx '# export GOPROXY=' "$envLocal"
 grep -qx '# export GONOSUMDB=' "$envLocal"
-grep -qx "note: env/env.sh no longer sets GOPROXY GONOSUMDB, which earlier versions set on every machine. If this machine needs them, set them in $envLocal" "$HOME/err"
+grep -qx "note: env/env.sh no longer sets GOPROXY GONOSUMDB, which earlier versions set on every machine, and neither this shell nor this clone's history has them. .*" "$HOME/err"
 checkRerun
 newHome other "$oldEnvLocal" <<< "$loadEnv"
 GOPROXY=direct GONOSUMDB='*' runInstall
 grep -qx '# export GOPROXY=' "$envLocal"
-grep -q 'note: env/env.sh no longer sets' "$HOME/err"
-newHome codespace "$oldEnvLocal" <<< "$loadEnv"
-CODESPACES=true GOPROXY=$goProxy GONOSUMDB=$goNoSumDb runInstall
-grep -qx '# export GOPROXY=' "$envLocal"
-grep -q 'If this machine needs them, set them in Codespaces secrets$' "$HOME/err"
+grep -q '^note: env/env.sh no longer sets' "$HOME/err"
+
+# An env.local you can't change keeps what it has, with a note, and the install goes on.
+if [[ "$(id -u)" != 0 ]]; then
+  newHome readonly "$oldEnvLocal" <<< "$loadEnv"
+  chmod 400 "$envLocal"
+  cp "$envLocal" "$HOME/env.local.before"
+  GOPROXY=$goProxy GONOSUMDB=$goNoSumDb runInstall
+  cmp "$envLocal" "$HOME/env.local.before"
+  grep -q "^note: you can't change $envLocal" "$HOME/err"
+fi
+
+if command -v pwsh > /dev/null; then
+  # env/install.ps1, as install.ps1 runs it, in a session with the given variables.
+  runPs() {
+    env -u GOPROXY -u GONOSUMDB -u DOTFILESPATH "$@" pwsh -NoLogo -NoProfile -NonInteractive \
+      -File "$repo/env/install.ps1" -HomePath "$HOME" > "$HOME/out" 2>&1
+  }
+  newHome ps-new <<< ''
+  rm -f "$envLocal"
+  runPs
+  grep -qx '# export GOPROXY=' "$envLocal"
+  test "$(headings)" = 1
+  fails grep -q WARNING "$HOME/out"
+  checkRerun runPs
+
+  # From the session, once: a line you comment out stays that way.
+  newHome ps-session "$oldEnvLocal" <<< ''
+  runPs GOPROXY="$goProxy" GONOSUMDB="$goNoSumDb"
+  grep -qxF "export GOPROXY='$goProxy'" "$envLocal"
+  grep -qxF "export GONOSUMDB='$goNoSumDb'" "$envLocal"
+  sed -i.bak "s|^export GOPROXY=|# export GOPROXY=|" "$envLocal"
+  checkRerun runPs GOPROXY="$goProxy" GONOSUMDB="$goNoSumDb"
+
+  # From the clone's history, on a machine set up before: one with an env.local, or one whose
+  # session loaded the dotfiles profile, which sets DOTFILESPATH. Not on a new machine.
+  useRepo old
+  newHome ps-history "$oldEnvLocal" <<< ''
+  runPs
+  grep -qxF "export GOPROXY='$goProxy'" "$envLocal"
+  grep -qxF "export GONOSUMDB='$goNoSumDb'" "$envLocal"
+  newHome ps-history-profile <<< ''
+  rm -f "$envLocal"
+  runPs DOTFILESPATH="$repo"
+  grep -qxF "export GOPROXY='$goProxy'" "$envLocal"
+  newHome ps-history-new <<< ''
+  rm -f "$envLocal"
+  runPs
+  grep -qx '# export GOPROXY=' "$envLocal"
+  useRepo plain
+
+  # Without either, the names go in commented out, with a warning.
+  newHome ps-lost "$oldEnvLocal" <<< ''
+  runPs
+  grep -qx '# export GOPROXY=' "$envLocal"
+  grep -q "neither this session nor this clone's history has them" "$HOME/out"
+
+  # A UTF-16 env.local with CRLF line endings, as Windows PowerShell 5.1 writes, keeps both.
+  newHome ps-utf16 <<< ''
+  pwsh -NoLogo -NoProfile -NonInteractive -Command "[IO.File]::WriteAllText('$envLocal', \"export FOO=1\`r\`n\", [Text.Encoding]::Unicode)"
+  runPs GOPROXY="$goProxy" GONOSUMDB="$goNoSumDb"
+  test "$(head -c 2 "$envLocal" | od -An -tx1 | tr -d ' \n')" = fffe
+  iconv -f UTF-16 -t UTF-8 "$envLocal" > "$HOME/decoded"
+  test "$(grep -c $'\r$' "$HOME/decoded")" = "$(wc -l < "$HOME/decoded" | tr -d ' ')"
+  tr -d '\r' < "$HOME/decoded" > "$HOME/decoded-lf"
+  grep -qx 'export FOO=1' "$HOME/decoded-lf"
+  grep -qxF "export GOPROXY='$goProxy'" "$HOME/decoded-lf"
+  checkRerun runPs
+fi
 
 echo "env/install.sh: all checks passed"
