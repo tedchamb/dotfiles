@@ -18,8 +18,9 @@ session's record, even when there is no local PR branch. If the record,
 ownership or state is uncertain, leave the copy alone and say why.
 For an interrupted switch, first verify the folder and its registration
 from outside. Reconcile the actual detached HEAD with the recorded old
-and pending SHAs. Accept only one of those two and repeat all checks
-before continuing. An unexpected HEAD is a finding, not a reason to reset.
+and pending SHAs. Accept only one of those two. Use that verified actual
+HEAD as the previous SHA in step 1 below, then repeat all checks.
+An unexpected HEAD is a finding, not a reason to reset.
 
 1. Wait for its agents, tests and builds to finish. Check that the folder
    isn't a link and still has the recorded identity and path. Use the skill's step 2
@@ -29,8 +30,15 @@ before continuing. An unexpected HEAD is a finding, not a reason to reset.
    Never reset, clean or force a checkout to make a review pass.
 2. While open, ensure the verified SHA is in the main checkout and also
    in any standalone clone. Fetch missing commits as in the skill's step 1
-   using each repository's verified base remote. Record the pending SHA
-   before switching. For a changed head run
+   using each repository's verified base remote. Before switching, compare
+   the recorded and new revisions from the main checkout with
+   `git diff --raw --no-renames --ignore-submodules=none OLD_SHA NEW_SHA`.
+   Stop on failure. If either mode on any change is `160000`, don't reuse
+   this copy: a changed or removed submodule can leave stale files behind.
+   Preserve the old copy for checked cleanup and use a new detached copy
+   with its own record. Apply the same check to a pending transition on
+   resume, even if checkout already finished.
+   Otherwise record the pending SHA before switching. For a changed head run
    `git -C 'COPY' checkout --detach --no-overwrite-ignore --no-recurse-submodules 'NEW_SHA'`.
    Before handoff, including on resume, verify each trusted submodule with
    `git -C 'COPY' submodule status --recursive`. Stop on failure, an unknown
