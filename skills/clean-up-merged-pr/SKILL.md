@@ -515,7 +515,10 @@ C. **Branches whose upstream is gone,** the `gone` lines, one at a time. Find th
    branch removes the mark. If a command fails, such as `gh` with no network, mark
    nothing and stop.
 
-D. **When asked,** also take every worktree but the main checkout and yours, every other
+D. **When asked,** before listing or removing anything, run step 1's scoped
+   `origin` fetch unless it succeeded in this operation. This is required even
+   if A listed nothing or `FETCH_HEAD` is recent. Stop on failure. Resolve
+   `DEFAULT` again after fetching. Take every worktree but the main checkout and yours, every other
    local branch, marked ones included, and each branch in `refs/remotes/origin` but
    `DEFAULT`. Find each one's pull request as in C. A detached worktree whose commit
    `DEFAULT` already has, such as a review copy, has no pull request of its own. Run no

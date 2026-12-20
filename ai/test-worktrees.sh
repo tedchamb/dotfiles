@@ -247,6 +247,10 @@ git clone -q --bare "$HOME/seed" "$HOME/origin.git"
   test "$(git rev-parse origin/main)" = "$stale"
   git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
   test "$(git rev-list "$stale" --not origin/main upstream/main)" = "$stale"
+  git branch integrated "$tip"
+  git update-ref refs/remotes/origin/main "$stale"
+  candidates after > listing
+  grep -qx "$(printf 'merged\tintegrated\t%s' "$tip")" listing
 )
 for parent in one two; do
   git clone -q "$HOME/origin.git" "$HOME/$parent/project"
