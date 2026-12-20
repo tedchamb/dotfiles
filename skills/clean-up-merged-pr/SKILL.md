@@ -24,19 +24,19 @@ Code when a `--worktree` session ends.
 request merges or closes, and removes the session's worktree: files git ignores or
 doesn't track, such as `.env`, go for good, and uncommitted changes stay only for a
 while. So before you merge or close a pull request whose branch is checked out in a
-worktree, your own session's included, check that the branch is at the pull request's
-head (`git rev-parse 'refs/heads/BRANCH'` is `headRefOid`) and run step 2's worktree
-checks on it. If they find anything, tell the user what in chat, never on the pull
-request, and ask before merging. Do the same when you open a pull request from a
-worktree, or report one ready for the user to merge. Merge without `gh pr merge
+linked worktree, your own session's included, check that the branch is at the pull
+request's head or behind it (`git merge-base --is-ancestor 'refs/heads/BRANCH'
+HEADREFOID`) and run step 2's worktree checks on it. If they find anything, tell the
+user what in chat, never on the pull request, and ask before merging. Do the same when
+you open a pull request from a worktree, or report one ready for the user to merge; at
+the merge, ask only about what has changed since. Merge without `gh pr merge
 --delete-branch`, which deletes the local branch without these checks.
 
 Names come from whoever made them. Before you write a value into a command, check it as
 text: a branch name must match `^[A-Za-z0-9_./-]+$` and not start with `-`, a pull
 request number must be digits, a commit must be 40 hexadecimal characters, `OWNER/REPO`
 must match `^([A-Za-z0-9.-]+/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, and a path must be
-ASCII with no `'`.
-Put it in single quotes. Pass any other value, such as a file name, through a
+printable ASCII with no `'`. Put it in single quotes. Pass any other value, such as a file name, through a
 double-quoted shell variable or `$(...)`, never by writing it into the command. Where a
 command takes a ref, give a branch's full name, such as `'refs/heads/BRANCH'` or
 `'refs/remotes/origin/BASE'`: git reads a tag of the same name first.
@@ -63,23 +63,23 @@ otherwise pick another remote, such as `upstream`.
    'MERGECOMMIT^{commit}'`), stop.
 
 2. **No work is only here.** Each check below passes when its command prints nothing.
+   The commit checks list the commits no other ref here holds: pipe their output through
+   the filter at the end of this step.
 
    - **The local branch**, if there is one. Every commit its tip or its reflog holds is
      in the pull request's head or the default branch:
 
      ```bash
      { git reflog show --format=%H 'refs/heads/BRANCH'; echo 'refs/heads/BRANCH'; echo '^HEADREFOID'; echo '^DEFAULT'; } |
-       git rev-list --stdin --max-count=3 || echo "check failed"
+       { git rev-list --stdin || echo "check failed"; }
      ```
 
-     A commit it prints was never pushed to the pull request, or was reset or amended
-     away and is kept only by the reflog, which deleting the branch deletes. One
-     rebased or amended before the push, whose changes the pull request has anyway, is
-     printed too: say so when you ask. Note the branch's last commit, `git rev-parse
-     'refs/heads/BRANCH'`.
+     A commit the filter leaves was never pushed, or was reset or amended away and is
+     kept only by the reflog, which deleting the branch deletes. Note the branch's last
+     commit, `git rev-parse 'refs/heads/BRANCH'`.
    - **Where it's checked out:** `git worktree list --porcelain`. If it's the main
-     checkout, which step 4 switches, that has no changes: `git status --porcelain
-     --untracked-files=normal` prints nothing. A worktree has the checks below.
+     checkout, `MAIN`, which step 4 switches, that has no changes: `git -C 'MAIN' status
+     --porcelain --untracked-files=normal`. A linked worktree has the checks below.
    - **A worktree:** the one that has the branch, or one you'd remove or merge from. It
      has no changes: `git -C 'WORKTREE' status --porcelain --untracked-files=normal`.
      No merge, rebase, cherry-pick, revert or bisect is under way:
@@ -97,7 +97,7 @@ otherwise pick another remote, such as `upstream`.
 
      ```bash
      { git -C 'WORKTREE' reflog show --format=%H HEAD; echo HEAD; } |
-       git -C 'WORKTREE' rev-list --max-count=3 --not --branches --remotes --tags 'HEADREFOID' --stdin || echo "check failed"
+       { git -C 'WORKTREE' rev-list --not --branches --remotes --tags 'HEADREFOID' --stdin || echo "check failed"; }
      ```
 
      Nothing in it is kept only there. Removing it deletes the files git ignores. Build
@@ -119,13 +119,38 @@ otherwise pick another remote, such as `upstream`.
 
      ```bash
      { git -C 'CLONE' reflog show --all --format=%H; echo HEAD; git -C 'CLONE' for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash; } |
-       git -C 'CLONE' rev-list --max-count=3 --not --remotes 'HEADREFOID' --stdin || echo "check failed"
+       { git -C 'CLONE' rev-list --not --remotes 'HEADREFOID' --stdin || echo "check failed"; }
      ```
 
-   In a review or test copy, whose files and config a pull request's code may have
-   written, run each `git` with `-c core.fsmonitor=false`. If a worktree or clone check
-   finds anything, say what. For one you'd remove or merge from, ask; for one you'll
-   leave (step 4), the checks only tell you what to say.
+   - **The filter.** It drops a commit whose patch `git cherry` finds in the pull
+     request's head or `DEFAULT`, such as one rebased or amended before the push or one
+     from an earlier pull request, and one GitHub has (with `--hostname` for GitHub
+     Enterprise), and prints at most three of the rest. `FOLDER` is the repository,
+     worktree or clone the check ran in. Leave out `'HEADREFOID'` where no pull request
+     is checked out:
+
+     ```bash
+     while read -r c; do
+       case $c in *[!0-9a-f]*) echo "$c"; continue ;; esac
+       for x in 'HEADREFOID' 'DEFAULT'; do
+         git -C 'FOLDER' cherry "$x" "$c" "$c^" 2>/dev/null | grep -q '^-' && continue 2
+       done
+       gh api "repos/OWNER/REPO/commits/$c" --silent </dev/null 2>/dev/null && continue
+       echo "$c"
+     done | head -3
+     ```
+
+   Run the checks on a worktree you won't remove with `GIT_OPTIONAL_LOCKS=0`, so they
+   take no lock its session needs. If a worktree or clone check finds anything, say
+   what. For one you'd remove or merge from, ask; for one you'll leave (step 4), the
+   checks only tell you what to say.
+
+   **A copy where someone else's code ran,** such as a test of another author's pull
+   request: run no git in it, since its hooks, filters and config can run that code.
+   Make such a copy with `git clone --no-local`, or from GitHub, so it shares no files
+   with this repository. Afterwards, take out anything you need, check that it isn't a
+   link and that `pwd -P` in it gives what it gave when you made it, and remove it as a
+   plain folder: `rm -rf 'FOLDER'`, with no slash at the end.
 
 3. **The merge kept the branch's changes.** If the base branch already has the pull
    request's head commit (`git merge-base --is-ancestor HEADREFOID
@@ -172,9 +197,9 @@ otherwise pick another remote, such as `upstream`.
      Skip shared caches and folders still in use by Xcode, a build or a test. If in
      doubt, skip the folder and say why. Remove only verified folders by exact path.
 
-   Then, if there's a local branch, delete it with `git branch -D 'BRANCH'`. It needs
-   `-D`, because git doesn't count a squash-merged branch as merged; step 3 checked that
-   it is.
+   Then, unless you left it in a worktree, delete the local branch, if there is one,
+   with `git branch -D 'BRANCH'`. It needs `-D`, because git doesn't count a
+   squash-merged branch as merged; step 3 checked that it is.
 
 5. **Delete the remote branch without asking.** Skip this step for a fork
    (`isCrossRepository` is true). Check that `origin` fetches from and pushes only to
@@ -195,15 +220,16 @@ otherwise pick another remote, such as `upstream`.
    delete. If the branch moved, a check is inconclusive or the push fails,
    leave the branch alone and say why. Never retry without the lease.
 
-6. **Update the base branch.** In the main checkout, if it's on the base branch with no
-   changes, run `git pull --ff-only`. Otherwise leave it, and say so.
+6. **Update the base branch.** If the main checkout is on the base branch with no
+   changes, run `git -C 'MAIN' pull --ff-only`. Otherwise leave it, and say so.
 
 7. Report the pull request's link, what you checked and removed, any worktree you left
    and whose it is to remove, and where the base branch is now. Give each branch you
    deleted with its last commit, and how to bring it back, also for a session that
    checks it out again: `git fetch origin pull/PR/head:refs/heads/BRANCH` here, and on
    GitHub, after that, `git push origin 'HEADREFOID:refs/heads/HEADREFNAME'`, or Restore
-   branch on the pull request's page.
+   branch on the pull request's page. For a fork, use `git branch 'BRANCH' SHA` while
+   the commit is still here.
 
 ## Branches your other merged pull requests left
 
@@ -215,8 +241,9 @@ On your own:
 - delete only local branches checked out nowhere, never a worktree, a branch on
   GitHub or the main checkout's branch
 - ask nothing; if the user refuses a command, stop there
-- leave a branch silently when a check fails, and mark it (B, C)
-- say nothing unless you deleted something
+- leave a branch when a check fails, and mark it (B, C)
+- say nothing unless you deleted something, or marked a branch for commits found only
+  here
 
 When asked, also look at worktrees, at marked branches and at branches only on GitHub.
 List what you would remove that isn't yours to remove, and ask once.
@@ -249,15 +276,21 @@ A. **Look here first.** If every local branch is checked out somewhere, stop: `g
 B. **Branches the default branch already has,** the `merged` lines, often ones an app's
    session started on. Run this once, with each line's branch and commit as a pair
    after the first `printf` format. It deletes each branch still at that commit whose
-   reflog holds nothing `DEFAULT` lacks, and marks the rest, so later runs skip them
-   until they move:
+   tip and reflog hold nothing that step 2's filter keeps, and marks the rest, so later
+   runs skip them until they move:
 
    ```bash
    printf '%s\t%s\n' 'BRANCH' 'SHA' 'BRANCH' 'SHA' |
      while IFS="$(printf '\t')" read -r b s; do
        [ "$(git rev-parse --verify -q "refs/heads/$b")" = "$s" ] || continue
-       out=$({ git reflog show --format=%H "refs/heads/$b"; echo '^DEFAULT'; } | git rev-list --stdin --max-count=1) || continue
-       if [ -n "$out" ]; then git config "branch.$b.cleanUpChecked" "$s"
+       out=$(set -o pipefail
+         { git reflog show --format=%H "refs/heads/$b"; echo "$s"; echo '^DEFAULT'; } | git rev-list --stdin |
+           while read -r c; do
+             git cherry 'DEFAULT' "$c" "$c^" 2>/dev/null | grep -q '^-' && continue
+             gh api "repos/OWNER/REPO/commits/$c" --silent </dev/null 2>/dev/null && continue
+             echo "$c"
+           done) || continue
+       if [ -n "$out" ]; then git config "branch.$b.cleanUpChecked" "$s" && printf 'marked\t%s\t%s\n' "$b" "$s"
        else git branch -D "$b" >/dev/null && printf 'deleted\t%s\t%s\n' "$b" "$s"; fi
      done
    ```
@@ -297,8 +330,9 @@ D. **When asked,** also take every worktree but the main checkout and yours, eve
    any. Leave the branches and worktrees of pull requests closed without merging: list
    them, say whether the base branch already has their changes, and ask.
 
-E. **Report.** On your own, say nothing unless you deleted something. Then give a line
-   for each branch, with its pull request's link if it has one and its last commit, and
-   once, how to bring one back: `git fetch origin pull/PR/head:refs/heads/BRANCH`, or
-   `git branch 'BRANCH' SHA` for one with no pull request. When asked, also list what
-   you left and why.
+E. **Report.** On your own, say nothing unless you deleted something or marked a branch
+   for commits found only here. Then give a line for each such branch: whether you
+   deleted or marked it, its pull request's link if it has one, and its last commit.
+   Say once how to bring a deleted one back: `git fetch origin
+   pull/PR/head:refs/heads/BRANCH`, or `git branch 'BRANCH' SHA` for one with no pull
+   request. When asked, also list what you left and why.
