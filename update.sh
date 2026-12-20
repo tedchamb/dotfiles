@@ -25,9 +25,11 @@ main() {
     *)
       # As update.ps1 does on Windows: one line on stderr that names each argument in single
       # quotes, with any single quote in it doubled, so '' and 'a b' read unambiguously.
+      # The quote is in $q because bash 3.2, macOS's, would keep the backslashes of \' in a
+      # double-quoted ${arg//\'/\'\'}. printf, unlike echo, leaves an argument's backslashes be.
       local arg got=() q="'"
       for arg in "$@"; do got+=("$q${arg//$q/$q$q}$q"); done
-      echo "error: update.sh doesn't take ${got[*]}, so nothing was updated. To update, run it again with no options, --admin or --full." >&2
+      printf '%s\n' "error: update.sh doesn't take ${got[*]}, so nothing was updated. To update, run it again with no options, --admin or --full." >&2
       usage
       return 2
       ;;

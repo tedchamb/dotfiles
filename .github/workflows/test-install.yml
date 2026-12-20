@@ -107,13 +107,13 @@ jobs:
           git clone -q "$origin" "$clone"
           git -C "$origin" -c user.name=CI -c user.email=ci@example.com commit -q --allow-empty -m 'Something new on main'
           # It names each argument in single quotes, with a single quote in one doubled, in one
-          # line on stderr. Then it shows the help and exits 2, before the pull. /bin/bash is
-          # bash 3.2 on macOS.
+          # line on stderr, and an empty one as ''. Then it shows the help and exits 2, before
+          # the pull. /bin/bash is bash 3.2 on macOS.
           code=0
-          /bin/bash "$clone/update.sh" --ful "it's" > "$RUNNER_TEMP/update-rejected.out" 2> "$RUNNER_TEMP/update-rejected.err" || code=$?
+          /bin/bash "$clone/update.sh" --ful "it's" '' > "$RUNNER_TEMP/update-rejected.out" 2> "$RUNNER_TEMP/update-rejected.err" || code=$?
           cat "$RUNNER_TEMP/update-rejected.err" "$RUNNER_TEMP/update-rejected.out"
           test "$code" = 2
-          diff <(echo "error: update.sh doesn't take '--ful' 'it''s', so nothing was updated. To update, run it again with no options, --admin or --full.") "$RUNNER_TEMP/update-rejected.err"
+          diff <(echo "error: update.sh doesn't take '--ful' 'it''s' '', so nothing was updated. To update, run it again with no options, --admin or --full.") "$RUNNER_TEMP/update-rejected.err"
           grep 'pulls this repo' "$RUNNER_TEMP/update-rejected.out"
           if grep '^==>' "$RUNNER_TEMP/update-rejected.out"; then exit 1; fi
           test "$(git -C "$clone" rev-parse HEAD)" != "$(git -C "$origin" rev-parse HEAD)"
