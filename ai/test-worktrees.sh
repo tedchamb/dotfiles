@@ -494,6 +494,14 @@ checkLink "$legacy"
   cp "$first/.env" "$legacy/.env"
   checks before ci/legacy "$legacy" > "$HOME/preflight"
   if (cd "$legacy" && checks worktree "$legacy") > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  git worktree add -q --detach "$HOME/sibling"
+  if (cd "$HOME/sibling" && checks worktree "$legacy") > /dev/null 2> "$HOME/sibling.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq 'primary checkout' "$HOME/sibling.err"
+  git worktree remove "$HOME/sibling"
   printf 'local\0value\n' > "$legacy/.env"
   if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
   grep -q '!! .env' "$HOME/preflight"

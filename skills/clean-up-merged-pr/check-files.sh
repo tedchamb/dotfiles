@@ -23,7 +23,8 @@ sameFile() {
 
 files() {
   local path=$1 peer=$2 prefix=$3 entry name code old n=0 ignored=0
-  git -C "$path" status --porcelain -z --untracked-files=all --ignored=matching --ignore-submodules=none |
+  # Each nested checkout has its own scan; the parent still checks gitlink changes.
+  git -C "$path" status --porcelain -z --untracked-files=all --ignored=matching --ignore-submodules=dirty |
     while IFS= read -r -d '' entry; do
       code=${entry:0:2}
       name=${entry:3}
@@ -91,7 +92,7 @@ inspect() {
     inspect "$top" "$dir" '' "$prefix$name/"
     # A gitlink in the parent doesn't publish an object to the submodule remote.
     commits=$(git -C "$sub" rev-list -n 4 HEAD --all --reflog --not --remotes |
-      awk 'NR<=3; NR==4 {print "More local commits omitted; inspect before removal"}')
+      awk 'NR<=3; NR==4 {print "More local commits omitted; in this trusted submodule run: git rev-list HEAD --all --reflog --not --remotes"}')
     if [[ -n $commits ]]; then printf 'Submodule %s%s: local commits\n%s\n' "$prefix" "$name" "$commits"; fi
   done <<< "$entries"
   files "$path" "$peer" "$prefix"
@@ -101,6 +102,8 @@ inspect() {
 peer=''
 if [[ $1 == worktree ]]; then
   peer=$(git rev-parse --show-toplevel)
+  [[ $(git rev-parse --absolute-git-dir) -ef $(git rev-parse --git-common-dir) ]] ||
+    fail "run from the primary checkout, not a sibling"
   [[ ! $peer -ef $2 ]] || fail "run from the main checkout, not the worktree being checked"
 fi
 inspected=("$3")
