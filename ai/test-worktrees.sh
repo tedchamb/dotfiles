@@ -355,6 +355,18 @@ second=$(cd "$HOME/two/project" && pwd -P)
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
       --pr 13 origin github.com/user/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
   grep -Fxq 'Branch topic:' "$HOME/topic.log"
+  git branch local-ref "$extra"
+  git config branch.local-ref.remote .
+  git config branch.local-ref.merge refs/remotes/origin/topic
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 origin - > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch local-ref:' "$HOME/topic.log"
+  git branch numeric "$extra"
+  git config branch.numeric.remote git@github.com:123/project.git
+  git config branch.numeric.merge refs/heads/other
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main other \
+      --pr 14 origin github.com/123/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch numeric:' "$HOME/topic.log"
   git worktree add -q "$HOME/alias copy" alias
   if GIT_TRACE_SETUP="$HOME/omit.trace" forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   if grep -Fq "$HOME/alias copy" "$HOME/omit.trace"; then exit 1; fi
@@ -501,6 +513,10 @@ checkLink "$legacy"
   mkdir "$HOME/failing"
   cat > "$HOME/failing/git" <<'EOF'
 #!/usr/bin/env bash
+if [[ $1 == -C && $3 == worktree && ${FAIL_INVENTORY:-} == 1 ]]; then
+  echo "worktree $2"
+  exit 11
+fi
 if [[ $1 == rev-list || ( $1 == -C && $3 == rev-list ) ]]; then
   cat > /dev/null
   echo "$TEST_COMMIT"
@@ -511,6 +527,12 @@ exec git "$@"
 EOF
   chmod +x "$HOME/failing/git"
   export TEST_COMMIT="$commit"
+  if PATH="$HOME/failing:$PATH" FAIL_INVENTORY=1 checks clone "$HOME/own" > /dev/null 2> "$HOME/list.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -q 'Check failed' "$HOME/list.err"
   if PATH="$HOME/failing:$PATH" checks first history > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   if PATH="$HOME/failing:$PATH" SHOW_ALL_COMMITS=1 checks clone "$HOME/own" > /dev/null 2>&1; then
     exit 1

@@ -33,7 +33,7 @@ main=$(git rev-parse --show-toplevel)
 matches=$({
   for b in "$@"; do printf 'explicit\t%s\n' "$b"; done
   config || exit 2
-  git for-each-ref --sort=objectname --format='ref%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)' refs/heads
+  git for-each-ref --sort=objectname --format='ref%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)' refs/heads
 } | awk -F'\t' -v pr="$pr" -v base="$base" -v fork="$fork" -v name="$name" -v def="${default#refs/remotes/origin/}" '
   function repo(url,    i, best, original) {
     if (url in cache) return cache[url]
@@ -42,8 +42,9 @@ matches=$({
     for (i=1; i<=rules; i++)
       if (index(url, prefix[i]) == 1 && length(prefix[i]) > length(prefix[best])) best=i
     if (best) url=replacement[best] substr(url, length(prefix[best])+1)
-    sub(/^[a-zA-Z+]+:\/\//, "", url); sub(/^[^\/]*@/, "", url)
-    sub(/:([0-9]+)?\//, "/", url); sub(/:/, "/", url)
+    if (sub(/^[a-zA-Z+]+:\/\//, "", url)) sub(/:[0-9]+\//, "/", url)
+    else sub(/:/, "/", url)
+    sub(/^[^\/]*@/, "", url)
     sub(/\/$/, "", url); sub(/\.git$/, "", url)
     url=tolower(url)
     sub(/^ssh\.github\.com\//, "github.com/", url)
@@ -78,10 +79,18 @@ matches=$({
     pull=(pr != "" && (fromBase || unknown) && merge[b] == "refs/pull/" pr "/head")
     tracks=(merge[b] == "refs/heads/" name)
     byName=(b == "b" name && b != "b" def)
-    verified=(tracks && (fork == "-" ? fromBase : src == tolower(fork)))
+    # Keep the upstream Git actually resolved, including local remote ".".
+    resolved=($5 == "refs/remotes/" base "/" name && fork == "-")
+    origin=($5 == "refs/remotes/origin/" name)
+    if (origin && fork != "-") {
+      originRepo=repo(url["origin"])
+      if (originRepo == tolower(fork)) resolved=1
+      else if (base == "origin" || index(originRepo,tolower(parts[1]) "/") == 1) origin=0
+    }
+    verified=(resolved || (tracks && (fork == "-" ? fromBase : src == tolower(fork))))
     byOwner=(fork != "-" && b == "b" parts[2] "/" name)
-    if ((b in explicit) || pull || byName || byOwner || verified || (tracks && unknown)) {
-      if (NF != 4) exit 2
+    if ((b in explicit) || pull || byName || byOwner || origin || verified || (tracks && unknown)) {
+      if (NF != 5) exit 2
       reason=(b in explicit) ? "checked worktree" : verified ? "head upstream" : (pull && fromBase) ? "PR ref" : "possible match, verify ownership"
       print $2 "\t" $3 "\t" reason "\t" (explicit[b] ? "" : $4)
       delete explicit[b]
@@ -95,7 +104,7 @@ while IFS=$'\t' read -r branch tip reason folder; do
   [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
   if [[ -n $pr && -n $folder && ! $folder -ef $main ]]; then
-    fail "inspect the linked worktree for $branch before merging: $(printf '%q' "$folder")"
+    fail "inspect the linked worktree for $branch ($reason) before merging: $(printf '%q' "$folder")"
   fi
   # Adjacent aliases at the same tip share one history walk.
   if [[ $tip != "$previous" ]]; then
