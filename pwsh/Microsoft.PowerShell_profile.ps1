@@ -62,6 +62,9 @@ function global:dotfiles {
         & (Join-Path $env:DOTFILESPATH 'update.ps1') @rest
     } elseif ($args[0] -eq 'update') {
         & (Join-Path $env:DOTFILESPATH 'update.sh') @rest
+    } elseif ($IsWindows) {
+        # update.ps1 takes no options, and the doctor isn't on Windows yet.
+        Write-Error 'usage: dotfiles [update]'
     } else {
         Write-Error 'usage: dotfiles [doctor | update [--admin | --full]]'
     }

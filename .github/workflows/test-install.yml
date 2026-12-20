@@ -1195,7 +1195,7 @@ jobs:
       - name: Check that PowerShell 7 loads the shared profile
         run: |
           # Not -NoProfile: a new PowerShell 7, as you'd open one
-          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update --help; dotfiles doctor' 2>&1 | Out-String
+          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update --help; dotfiles doctor; dotfiles unknown' 2>&1 | Out-String
           $result
           if ($result -notmatch 'errors=0') { throw 'The profile had errors' }
           if ($result -notmatch [regex]::Escape("DOTFILESPATH=$((Get-Location).Path)")) { throw "The profile didn't find the repo" }
@@ -1203,6 +1203,9 @@ jobs:
           if ($result -notmatch 'pulls this repo') { throw 'Unexpected dotfiles update --help' }
           # dotfiles doctor runs a bash script elsewhere; on Windows it says what to run instead
           if ($result -notmatch "dotfiles doctor isn't on Windows yet") { throw 'Unexpected dotfiles doctor' }
+          # an unknown command gets the usage for Windows, without macOS's options
+          if ($result -notmatch [regex]::Escape('usage: dotfiles [update]')) { throw 'Unexpected usage on Windows' }
+          if ($result -match '--admin') { throw "The usage on Windows lists macOS's options" }
 
           # dotfiles update passes update.ps1 the arguments typed after it, and none when there
           # are none. A stand-in update.ps1 shows what it got.
@@ -1263,6 +1266,20 @@ jobs:
           $output = Invoke-Update
           Assert ($output -match [regex]::Escape("==> Not pulling $clone, since it's on a detached HEAD")) 'a detached HEAD'
           Assert ((git -C $clone rev-parse HEAD) -ne (git -C $origin rev-parse HEAD)) 'the clone was left as it was'
+
+          # an option, such as update.sh's --full, stops it before it pulls, with an error that
+          # names the option, then the help. --help shows the help and succeeds.
+          $err = Join-Path $env:RUNNER_TEMP 'update.err'
+          $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --full 2> $err | Out-String
+          $output
+          Assert ($LASTEXITCODE -eq 2) 'an option exits with 2'
+          Assert ((Get-Content -Raw -LiteralPath $err) -match [regex]::Escape('error: update.ps1 takes no options on Windows (got: --full), so nothing was updated. Run it again with no options.')) 'the error names the option'
+          Assert ($output -match 'pulls this repo') 'the help after the error'
+          Assert ($output -notmatch '==> ') 'no pull or install after an option'
+          $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --help 2> $err | Out-String
+          Assert ($LASTEXITCODE -eq 0) '--help exits with 0'
+          Assert ($output -match 'pulls this repo') 'the help'
+          Assert (-not (Get-Content -Raw -LiteralPath $err)) 'no error with --help'
 
           # a pull that fails stops it, before install.ps1
           git -C $clone switch -q main

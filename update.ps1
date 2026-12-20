@@ -13,8 +13,15 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
 if ($args.Count -gt 0) {
+    $help = $args.Count -eq 1 -and ($args[0] -eq '-h' -or $args[0] -eq '--help')
+    if (-not $help) {
+        # update.sh takes --full and --admin, so say which option stopped it here. This writes
+        # one plain line to stderr, where Write-Error would add a prefix or, in Windows
+        # PowerShell 5.1, lines about the error.
+        $Host.UI.WriteErrorLine("error: update.ps1 takes no options on Windows (got: $($args -join ' ')), so nothing was updated. Run it again with no options.")
+    }
     Get-Content -LiteralPath $PSCommandPath -TotalCount 6 | Select-Object -Skip 2 | ForEach-Object { $_ -replace '^# ?', '' }
-    if ($args.Count -eq 1 -and ($args[0] -eq '-h' -or $args[0] -eq '--help')) {
+    if ($help) {
         exit 0
     }
     exit 2
