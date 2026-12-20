@@ -29,6 +29,11 @@ holding it open, so no check can tell another session has finished with one. Its
 removes it: Claude's desktop app when it archives the session, `wt done`, or Claude
 Code when a `--worktree` session ends.
 
+**Review copies of your own pull requests:** keep them while open. Follow
+[the review-copy procedure](reference.md#review-copies) to reuse them on new
+heads and remove them after merge or closure. Include these copies when you
+check for cleanup on resume. Never reuse another author's copy.
+
 **Before merging from a worktree.** Claude's desktop app archives a session when its
 pull request merges or closes, and removes the session's worktree, whatever branch it's
 on: files git ignores or doesn't track, such as `.env`, go for good, and uncommitted

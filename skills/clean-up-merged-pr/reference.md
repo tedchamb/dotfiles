@@ -2,6 +2,72 @@
 
 Follow the safety and names rules in [the skill](SKILL.md).
 
+## Review copies
+
+For your own open PR, prefer one detached worktree you create for review.
+Record the host, base repository, PR number, author, copy type, physical
+path, folder identity (device and inode or platform file ID), checked-out SHA
+and creating session in private session state outside the copy. Keep it
+between rounds, not the verdicts. For a separate review
+clone, also record its verified remote. Never share an active copy between
+writers or load another author's code into it.
+
+Before each reuse, after posting a review and on resume, check the PR state,
+author and exact head on its host. On merge or closure also check the
+session's record, even when there is no local PR branch. If the record,
+ownership or state is uncertain, leave the copy alone and say why.
+For an interrupted switch, first verify the folder and its registration
+from outside. Reconcile the actual detached HEAD with the recorded old
+and pending SHAs. Accept only one of those two. Use that verified actual
+HEAD as the previous SHA in step 1 below, then repeat all checks.
+An unexpected HEAD is a finding, not a reason to reset.
+
+1. Wait for its agents, tests and builds to finish. Check that the folder
+   isn't a link and still has the recorded identity and path. Use the skill's step 2
+   `worktree` or `clone` check with the **previous** head before switching
+   or removing it. Require a detached HEAD at that SHA. Stop on findings,
+   failed checks or a changed folder; report its path privately and ask.
+   In a repository with submodules, require the recursive file and local
+   commit checks from step 2 even for a standalone clone. If those checks
+   aren't available, keep the copy and stop. Submodule status alone can't
+   tell you which ignored files or local commits would be lost.
+   Never reset, clean or force a checkout to make a review pass.
+2. While open, ensure the verified SHA is in the main checkout and also
+   in any standalone clone. Fetch missing commits as in the skill's step 1
+   using each repository's verified base remote. Before switching, compare
+   the recorded and new revisions from the main checkout with
+   `git diff --raw --no-renames --ignore-submodules=none OLD_SHA NEW_SHA`.
+   Stop on failure. If either mode on any change is `160000`, don't reuse
+   this copy: a changed or removed submodule can leave stale files behind.
+   Retire the superseded copy using step 3 as soon as it's idle and safe;
+   preserve it on any finding. Use a fresh detached copy with its own
+   record. Apply the same check to a pending transition on
+   resume, even if checkout already finished.
+   Otherwise record the pending SHA before switching. For a changed head run
+   `git -C 'COPY' checkout --detach --no-overwrite-ignore --no-recurse-submodules 'NEW_SHA'`.
+   Before handoff, including on resume, verify each trusted submodule with
+   `git -C 'COPY' submodule status --recursive`. Stop on failure, an unknown
+   submodule or any line not starting with a space: a missing, changed or
+   conflicted checkout isn't ready. Don't fetch or reset it automatically.
+   Ask the user to confirm the sources and initialize missing trusted
+   submodules, then repeat verification. Require a successful, empty
+   `git status --porcelain --untracked-files=all --ignore-submodules=none`
+   in the copy and each initialized submodule recursively before handoff,
+   including after a checkout. Never trust an `ignore=dirty` or `ignore=all`
+   setting to establish cleanliness.
+   Verify `git -C 'COPY' rev-parse HEAD` and the live PR head before replacing
+   the recorded SHA and clearing the pending one. On any mismatch, keep the
+   copy and report the conflict instead of handing it to reviewers.
+   Rebuild as needed; cached outputs don't prove the new head passed.
+3. Once merged, closed or superseded, remove only a verified, idle review copy you
+   created. Follow [worktree removal](#removing-a-worktree) for linked
+   worktrees, including DerivedData. Leave and report previously identified
+   caches whose workspace no longer exists after a switch. Never infer a
+   match from a project name. For a standalone clone also confirm
+   there are no linked worktrees, then remove only that recorded folder.
+   Clear the record only after confirming the folder is gone. Leave all
+   working branches and worktrees of unmerged PRs alone.
+
 ## Other authors
 
 **A copy of someone else's pull request.** Always ask the user before running
