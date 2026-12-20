@@ -241,6 +241,9 @@ jobs:
       - name: Check worktree setup and platform-specific locations in a throwaway home
         run: bash ai/test-worktrees.sh
 
+      - name: Check env.local and the move of older settings to it in a throwaway home
+        run: bash env/test-install.sh
+
       - name: Check that apt refreshes once when reinstalling removed or partially installed packages
         if: runner.os == 'Linux'
         run: |

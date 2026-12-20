@@ -34,39 +34,77 @@ fi
 
 if [[ ! -e "$envLocalPath" ]]; then
   mkdir -p "$(dirname "$envLocalPath")"
-  cat > "$envLocalPath" <<'EOF'
-# Environment variables for this machine only, kept out of the dotfiles repo, which
-# is public. zsh (through ~/.profile) and the PowerShell profile both read this file,
-# so use plain `export NAME=value` lines without $variables.
+  # Readable only by you, since it holds values that aren't public.
+  (umask 077 && cat > "$envLocalPath") <<'EOF'
+# Environment variables for this machine only, and values that shouldn't be public, kept
+# out of the dotfiles repo, which is public. zsh (through ~/.profile) and the PowerShell
+# profile both read this file, so use plain `export NAME=value` lines without $variables.
 #
 # export AzureSubscriptionId=
 # export GOPROXY=
 # export GONOSUMDB=
 EOF
-  echo "Created $envLocalPath for environment variables specific to this machine"
+  echo "Created $envLocalPath for this machine's environment variables, such as a private Go module proxy"
 fi
 
-# Earlier versions appended these settings to ~/.profile one by one. env/env.sh and
-# env.local replace them. The Go proxy settings move to env.local, which keeps them out
-# of this public repo, unless env.local sets them already; the empty ones just go.
-oldProfileLines="^export (AzureSubscriptionId='[0-9a-fA-F-]+'|GOPROXY=[^\$]*|GONOSUMDB=[^\$]*|GOPRIVATE=|GONOPROXY=)\$"
-if grep -qE "$oldProfileLines" ~/.profile; then
-  if grep -qE "^export AzureSubscriptionId=" ~/.profile && ! grep -qE "^export AzureSubscriptionId=." "$envLocalPath"; then
+# Earlier versions set the Go module proxy settings on every machine: in ~/.profile, then in
+# env/env.sh. They're internal, so this public repo no longer has them, and each machine keeps
+# them in env.local instead. These match the values those versions set, without naming them,
+# so settings you wrote yourself stay as they are.
+goProxyShape='https://[A-Za-z0-9.:_/-]+/mod,https://proxy\.golang\.org/,direct'
+goNoSumDbShape='github\.com/[A-Za-z0-9_.-]+/\*'
+envLocalSets() { grep -qE "^[[:space:]]*export[[:space:]]+$1=" "$envLocalPath"; }
+appendToEnvLocal() {
+  if [[ -s "$envLocalPath" && -n "$(tail -c 1 "$envLocalPath")" ]]; then
+    echo >> "$envLocalPath"  # the last line has no newline
+  fi
+  printf '%s\n' "$1" >> "$envLocalPath"
+}
+
+# Earlier versions also appended settings to ~/.profile one by one, above the line that
+# sources env/env.sh. env.local comes after them, so moving them there keeps their effect.
+# Only the lines above it go: a line below it overrides env.local, so it stays.
+oldProfileLines="^export (AzureSubscriptionId='[0-9a-fA-F-]+'|GOPROXY=$goProxyShape|GONOSUMDB=$goNoSumDbShape|GOPRIVATE=|GONOPROXY=)\$"
+oldLines=$(OLD_LINES="$oldProfileLines" LOAD_ENV="$loadEnvCommand" \
+  awk '$0 == ENVIRON["LOAD_ENV"] { exit } $0 ~ ENVIRON["OLD_LINES"]' ~/.profile)
+if [[ -n "$oldLines" ]]; then
+  if grep -q '^export AzureSubscriptionId=' <<< "$oldLines" && ! grep -qE "^export AzureSubscriptionId=." "$envLocalPath"; then
     echo "note: AzureSubscriptionId is no longer set in ~/.profile; set it in $envLocalPath" >&2
   fi
   for name in GOPROXY GONOSUMDB; do
-    oldLine=$(grep -E "^export $name=[^\$]*\$" ~/.profile | tail -n 1)
-    if [[ -n "$oldLine" ]] && ! grep -qE "^[[:space:]]*export[[:space:]]+$name=" "$envLocalPath"; then
-      if [[ -s "$envLocalPath" && -n "$(tail -c 1 "$envLocalPath")" ]]; then
-        echo >> "$envLocalPath"  # the last line has no newline
-      fi
-      printf '%s\n' "$oldLine" >> "$envLocalPath"
+    oldLine=$({ grep "^export $name=" <<< "$oldLines" || true; } | tail -n 1)
+    if [[ -z "$oldLine" ]]; then
+      continue
+    elif envLocalSets "$name"; then
+      # env.local's own value wins, as it did before; keep this one too, so it isn't lost.
+      appendToEnvLocal "# $oldLine"
+      echo "Copied $name from ~/.profile to $envLocalPath, commented out, since $envLocalPath sets it already"
+    else
+      appendToEnvLocal "$oldLine"
       echo "Moved $name from ~/.profile to $envLocalPath"
     fi
   done
   newProfile=$(mktemp)
-  grep -vE "$oldProfileLines" ~/.profile > "$newProfile" || true
+  OLD_LINES="$oldProfileLines" LOAD_ENV="$loadEnvCommand" \
+    awk 'loaded || $0 !~ ENVIRON["OLD_LINES"] { print } $0 == ENVIRON["LOAD_ENV"] { loaded = 1 }' ~/.profile > "$newProfile"
   cat "$newProfile" > ~/.profile
   rm "$newProfile"
-  echo "Removed settings from ~/.profile that env/env.sh and $envLocalPath now hold"
+  echo "Removed the settings earlier versions added to ~/.profile"
+fi
+
+# A machine that got the Go settings from env/env.sh keeps them: `dotfiles update` runs this
+# from a shell that loaded the earlier env/env.sh, so the shell still has them. A codespace
+# gets them from Codespaces secrets instead.
+if [[ "${CODESPACES:-}" != true ]]; then
+  for name in GOPROXY GONOSUMDB; do
+    case "$name" in
+      GOPROXY) shape=$goProxyShape ;;
+      GONOSUMDB) shape=$goNoSumDbShape ;;
+    esac
+    value=${!name:-}
+    if [[ "$value" =~ ^${shape}$ ]] && ! envLocalSets "$name"; then
+      appendToEnvLocal "export $name=$value"
+      echo "Moved $name from this shell's environment to $envLocalPath"
+    fi
+  done
 fi

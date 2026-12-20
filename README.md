@@ -542,16 +542,20 @@ and pick MesloLGS NF.
 - `~/.config/dotfiles/env.local` holds the ones for this machine only, and any
   that shouldn't be public, such as Azure subscription IDs or the settings for a
   private Go module proxy (`GOPROXY` and `GONOSUMDB`). It's outside this public
-  repo, and the installer creates it with those names commented out. If an older
-  setup left `GOPROXY` or `GONOSUMDB` lines in `~/.profile`, the installer moves
-  them to `env.local`.
+  repo. `./install.sh` creates it, readable only by you, with those names
+  commented out. On Windows, `install.ps1` doesn't, so create it yourself if you
+  need it.
+- Earlier versions set the Go proxy settings on every machine, in `env/env.sh`
+  or `~/.profile`. When you run `dotfiles update`, the installer moves the ones
+  your machine has to `env.local`, so it keeps them. To drop them, delete those
+  lines from `env.local`.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can
   read them.
-- New codespaces start without `env.local`, so set those values as
+- A new codespace's `env.local` sets nothing, so set those values as
   [Codespaces secrets](https://docs.github.com/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces)
-  instead.
+  instead, with access to the repositories that need them.
 
 ## Shell tools
 
