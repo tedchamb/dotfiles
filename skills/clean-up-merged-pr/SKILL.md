@@ -47,12 +47,20 @@ report one ready for the user to merge:
   that argument if none. An unchecked worktree holds the merge.
 
   ```bash
-  bash 'SKILL/checks.sh' before 'HEADREFOID' 'DEFAULT' 'HEADREFNAME' 'WORKTREE'
+  bash 'SKILL/checks.sh' before 'HEADREFOID' 'DEFAULT' 'HEADREFNAME' --pr PR 'BASE_REMOTE' 'FORK' 'WORKTREE'
   ```
 
-  The last section checks their branches and, unless the PR branch is the
-  default name, the local branch of that name and branches tracking it on
-  `origin`. It shows up to ten shortened subjects and a count (up to `1000+`)
+  Use the numeric `number` from `gh pr view` for `PR`, even if you looked
+  it up by branch. Use `-` for `FORK` on a same-repository PR. Otherwise give the head's
+  `HOST/OWNER/REPO` from the host, `headRepositoryOwner.login` and
+  `headRepository.name`, checked like `OWNER/REPO`. Stop if uncertain.
+  The last section checks the supplied worktrees' branches, exact PR refs,
+  `OWNER/HEADREFNAME` checkouts and named or URL remotes tracking the head,
+  even with a narrow fetch refspec. Don't assume `origin` is the fork:
+  non-default `origin` matches still count as possible matches, not proof.
+  If a matching branch is checked out elsewhere, verify ownership first
+  and rerun with that worktree, or stop and ask. It shows up to ten
+  shortened subjects and a count (up to `1000+`)
   for commits neither the PR nor `DEFAULT` has.
 
 - If a check finds anything or fails, as it does when the pull
@@ -95,7 +103,7 @@ otherwise pick another remote, such as `upstream`.
 1. **The pull request is merged.** Get its details, by number or branch name:
 
    ```bash
-   gh pr view PR --repo 'OWNER/REPO' --json state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository
+   gh pr view PR --repo 'OWNER/REPO' --json number,state,url,headRefName,headRefOid,baseRefName,mergeCommit,isCrossRepository,headRepositoryOwner,headRepository
    ```
 
    Use `BASE_REMOTE` for the remote whose fetch URL matches the pull request's
@@ -188,10 +196,12 @@ otherwise pick another remote, such as `upstream`.
      it isn't a link and that, as far as you know, no one else's pull request has been
      checked out in it; otherwise say what it is and ask. After checking the
      path, run the clone checks. They skip linked-worktree registration and
-     include all the clone's branches, tags, stashes and reflogs, unfiltered:
+     include the clone's branches, tags, stashes and reflogs, unfiltered.
+     Keep the clone if any other worktree depends on it. If the list of
+     commits is truncated, rerun with `SHOW_ALL_COMMITS=1` before deciding:
 
      ```bash
-     bash 'SKILL/checks.sh' clone 'HEADREFOID' 'DEFAULT' 'CLONE'
+     bash 'SKILL/checks.sh' clone 'HEADREFOID' - 'CLONE'
      ```
 
    - **The filter.** It drops a commit the pull request's head or `DEFAULT` already has
