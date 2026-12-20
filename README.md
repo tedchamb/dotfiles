@@ -10,7 +10,8 @@ to add it.
 
 ## Setting up a new machine
 
-On macOS, Linux or WSL, run:
+On macOS, Linux or WSL, run the command below. On Windows itself, without WSL, see
+[Windows](#windows).
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/tedchamb/dotfiles/main/bootstrap.sh)"
@@ -34,7 +35,8 @@ You can also run the command again. To clone somewhere else, set
 
 On Linux, the installer installs the packages it needs from the distribution,
 such as zsh and git-lfs: with apt on Debian, Ubuntu and WSL, or with pacman on
-Arch. Where pacman already installed a tool that the installer would download
+Arch. It refreshes apt's package lists only when a package needs installing,
+once per setup or update. Where pacman already installed a tool that the installer would download
 from GitHub, such as gh or mise, it uses that one, and on Arch it installs delta
 with pacman too.
 
@@ -80,6 +82,79 @@ and Claude Code, then get them too, from your next login.
 To do the same by hand: clone this repo, run `./install.sh`, sign in with
 `gh auth login` and `claude auth login`, and run `dotfiles doctor`.
 
+### Windows
+
+On Windows itself, without WSL, `install.ps1` sets up Claude Code and PowerShell 7
+so far. It installs the tools those need with winget when they're missing: Git
+for Windows, PowerShell 7 and jq. winget may ask you to accept its terms, and
+Windows may ask for an administrator's approval. It doesn't set up git yet.
+
+On a new machine, which has neither git nor PowerShell 7:
+
+1. Install Git for Windows, to clone this repo with:
+
+   ```powershell
+   winget install --exact --id Git.Git --source winget
+   ```
+
+   With no winget, install App Installer, which has it, from the Microsoft
+   Store. Without an administrator's approval, add `--scope user` to install Git
+   for you alone, unless you'll run Claude Code as administrator.
+
+2. Close and reopen the terminal, so it finds git.
+3. Clone this repo, and run the installer in Windows PowerShell 5.1, which runs
+   scripts only when you allow it. The installer installs PowerShell 7 too.
+   Windows PowerShell 5.1 writes the same settings, but with wider JSON
+   formatting.
+
+   ```powershell
+   git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
+   powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1
+   ```
+
+4. Close and reopen the terminal, and use PowerShell 7 from now on: run `pwsh`,
+   or open the PowerShell profile in Windows Terminal, which you can make its
+   default in its settings.
+
+Where git and PowerShell 7 are installed, run this in PowerShell 7 instead:
+
+```powershell
+git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
+& $HOME\.dotfiles\install.ps1
+```
+
+It sets up what `./install.sh` does for Claude Code, in Windows' own way:
+
+- **Instructions:** `~/.claude/CLAUDE.md` imports `claude/CLAUDE.md`, as on the
+  other machines. The import has forward slashes, which Claude Code needs on
+  Windows.
+- **Settings:** the shared status line and notification hook go in
+  `~/.claude/settings.json`. Claude Code runs them through Git Bash, which comes
+  with Git for Windows, and both read Claude Code's JSON with jq. After the
+  installer installs either, close and reopen the app Claude Code runs in, such
+  as Windows Terminal or VS Code, so Claude Code finds it. Without Git Bash, the
+  installer skips them. Notifications work in Windows Terminal.
+- **Skills:** each skill is a directory junction in `~/.claude/skills` and
+  `~/.copilot/skills`. Unlike symbolic links, junctions need no Developer Mode
+  or admin rights.
+- **PowerShell 7's profile** gets a line at the top that runs
+  `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
+  it. Windows PowerShell 5.1's own profile is left alone.
+
+`.gitattributes` checks text files out with LF line endings on every machine.
+Git for Windows would otherwise check them out with CRLF, and bash can't run
+the scripts then. A clone made before `.gitattributes` keeps its CRLF files
+until they're checked out again: with no changes in the clone, run
+`git rm -r --cached -q .` and then `git reset --hard`.
+
+To update Windows later, run `dotfiles update` in PowerShell 7, or `.\update.ps1`
+in this repo. It pulls this repo, if it's on `main` with no uncommitted changes,
+lists what's new on `main`, and reruns `install.ps1`. It takes no options, and
+`dotfiles doctor` isn't on Windows yet. CI runs `install.ps1` twice on a Windows
+runner, in both PowerShell versions, checks the result, checks that it installs
+Git for Windows, PowerShell 7 and jq with a stand-in for winget, and runs
+`update.ps1` against a local copy of the repo.
+
 ### macOS admin steps
 
 After setup, run this from the dotfiles repo **as yourself**, not with `sudo`:
@@ -109,6 +184,9 @@ with GitHub. It:
    an MCP server
 4. runs `dotfiles doctor`
 
+On Windows, it runs `update.ps1` instead, which reruns `install.ps1` and has no
+doctor yet. See [Windows](#windows).
+
 On macOS, choose when to run the [admin steps](#macos-admin-steps):
 
 | Command | What it does |
@@ -131,9 +209,12 @@ but not your files; `dotfiles update` does that.
 
 ## Checking the setup
 
-Run `dotfiles doctor`, in zsh, bash or PowerShell, to check this machine's setup. It
-changes nothing, and for each problem it finds it says how to fix it; most need
-only a rerun of `./install.sh`. It checks:
+On macOS, Linux or WSL, run `dotfiles doctor` in zsh, bash or PowerShell to check
+this machine's setup. On [Windows](#windows) outside WSL, `dotfiles doctor` isn't
+available yet.
+
+The doctor changes nothing, and for each problem it finds it says how to fix it;
+most need only a rerun of `./install.sh`. It checks:
 
 - this repo: its branch, and whether it's behind `origin/main`
 - git: `~/.gitconfig` includes the shared settings, the global ignore patterns
@@ -162,10 +243,15 @@ only a rerun of `./install.sh`. It checks:
 - macOS: zsh is your login shell and `~/.ai-worktrees` appears in the Time
   Machine and Spotlight exclusion lists in System Settings
 
-`dotfiles` on its own goes to this repo. CI runs the same checks, as
-`./doctor.sh`, after it runs the installer on Ubuntu, on macOS, and in the image
-a codespace uses when its repo has no dev container configuration
+`dotfiles` on its own goes to this repo. CI runs `./doctor.sh` after it runs the
+installer on Ubuntu, on macOS, in Ubuntu under WSL on a Windows runner, and in
+the image a codespace uses when its repo has no dev container configuration
 (`mcr.microsoft.com/devcontainers/universal`).
+
+The WSL job uses Git from the git-core PPA and Git's in-memory credential
+helper. It checks that the push guard blocks a sample value and that setup
+prints the sign-in instructions. Only in this job does the doctor report
+missing sign-ins as expected instead of warning about them.
 
 CI also runs every Monday on main, so that a new release of something the
 installer downloads, or a change to the runners or the Codespaces image, shows
@@ -297,7 +383,7 @@ skill into both agents' personal skills folders, `~/.claude/skills` and
 | Skill | What it does |
 |---|---|
 | `pin-github-actions` | pins each action in a repository's workflows to the full commit SHA of its latest release, with the version in a comment |
-| `clean-up-merged-pr` | after a pull request is merged, checks that the merge kept its changes and no work is left only on this machine, then removes its worktree and branch, and updates the base branch |
+| [`clean-up-merged-pr`](skills/clean-up-merged-pr/SKILL.md) | checks that the merge kept the changes and no work is left only on this machine, then removes the worktree and local branch and updates the base branch. It deletes the remote branch without asking only if it's in the same repo, still points to the PR's head commit and isn't the base or default branch. On macOS it also removes Xcode DerivedData for that worktree only |
 
 - To add a skill, make a folder in `skills/` with a `SKILL.md`, then rerun
   `./install.sh`. Its frontmatter needs a `name`, the same as the folder's, and
@@ -353,7 +439,8 @@ you haven't seen:
 - **`git ai-commit`:** drafts a commit message for the staged changes, in the
   style of the repo's recent commits, and opens your editor with it. Save to
   commit, or delete it all to cancel. It takes `git commit`'s options, such as
-  `-s`.
+  `-s`. For large changes, the draft uses a summary of up to 100 files and the
+  first 150,000 bytes of the staged patch. The commit includes all staged changes.
 
 Both use `claude -p` with no tools, so Claude can only answer, not run commands
 or read files. The commands use the quick Haiku model and commit messages use
@@ -430,6 +517,10 @@ other machines: see [Toolchains](#toolchains). It doesn't upgrade the ones alrea
 installed; run `brew upgrade` for that. Without Homebrew it skips this step;
 install it from [brew.sh](https://brew.sh) first, or let `bootstrap.sh` do it.
 
+Go Task and Taskwarrior both call their command `task`. When `task` points to
+Homebrew's Go Task, the zsh prompt skips the Taskwarrior count so it doesn't
+start the build tool in every new terminal.
+
 If a new terminal wouldn't find Homebrew, the installer adds the line that
 Homebrew's own installer asks you to add to `~/.zprofile`:
 `eval "$(/opt/homebrew/bin/brew shellenv)"`.
@@ -484,7 +575,9 @@ and pick MesloLGS NF.
   ripgrep, but the commands it runs, and Copilot CLI, use what's on `PATH`.
   Rerunning the installer updates them.
 - `lib/github-release.sh` has the download code that the delta, fzf, zoxide,
-  mise, logfmtpp and gh installers share.
+  mise, logfmtpp and gh installers share. When updating these tools, the
+  installer checks up to three release tags at a time, then installs each
+  tool in order. It doesn't reuse the tags on the next run.
 - On Debian and Ubuntu, it adds `skip_global_compinit=1` to `~/.zshenv`, so only
   Oh My Zsh sets up completion. Otherwise `/etc/zsh/zshrc` does it first, which
   slows every new shell, and stops to ask about completion folders that other
@@ -509,7 +602,9 @@ node --version     # the pinned version
 - Agents don't run your shell's hooks, so they use mise's shims instead:
   small commands, such as `node`, that run the version for the folder they're
   run in. A shell that loads `~/.zshrc` without being interactive, such as the
-  one Claude Code saves for its agents, gets only the shims, first on `PATH`.
+  one Claude Code saves for its agents, gets the shims first on `PATH`. The
+  shared zsh settings skip the prompt, plugins, key bindings and zoxide's
+  `z` and `zi` functions in that shell. Scripts can use `zoxide query` directly.
   The shared agent instructions ask agents to run `mise install` in a project
   that pins versions.
 - Where nothing is pinned, the default versions run: the newest Node.js,
@@ -534,6 +629,13 @@ in `mise/search-tools.toml`, which the installer links into
 `~/.config/mise/conf.d/`. Settings for one machine go in
 `~/.config/mise/config.toml`. Go isn't included: Homebrew installs it on macOS,
 and `go` itself downloads the newer version a project's `go.mod` asks for.
+Opening zsh or bash doesn't trigger that download. Both shells add the `bin`
+directory of the first `GOPATH` entry to `PATH`. If you set `GOPATH`, they
+use it without starting Go. Otherwise they ask the installed Go for it.
+
+On Debian and Ubuntu, including WSL and dev containers, the installer uses apt
+to install `libatomic1` if it's missing or only partially installed. Node.js's
+Linux builds need `libatomic.so.1`, which minimal installations can lack.
 
 Homebrew installed Node.js and Python on Macs set up before this. They stay
 installed, but mise's come first on `PATH`; to remove them, run
@@ -682,6 +784,36 @@ Machines set up before this used a symlink for `~/.gitconfig`. Rerunning
 `claude/CLAUDE.md` holds the instructions Claude Code and GitHub Copilot CLI
 follow in every project: how to handle pull requests, how to test, and what to
 keep out of public repos.
+
+Each [required PR review](claude/CLAUDE.md#independent-pr-reviews) needs its
+own independent expert agent. Use the full diff at the PR's current head to
+decide which reviews apply:
+
+| Review | When required |
+| --- | --- |
+| Security | Every PR, including documentation-only PRs |
+| Performance | Every PR unless it changes only documentation |
+| Correctness and engineering quality | Every PR unless it changes only documentation |
+| Product and UX | User-facing changes |
+| Compatibility and data integrity | Changes to storage, APIs, migrations or configuration |
+| Accessibility | Only when the repository's instructions opt in |
+
+Post the reviewed commit SHA and each verdict on the PR. For each new head,
+reassess the full diff, repeat the required reviews and post the new SHA and
+verdicts. Don't merge if a required agent is unavailable, a required review
+is missing or stale, or a blocking finding remains unresolved. Advisory
+suggestions don't block a merge. These are instructions for the agents, not
+GitHub branch protection rules.
+
+While an agent is running, it [retries interrupted reviews](claude/CLAUDE.md#recovering-interrupted-reviews)
+after waits of 1, 3, 5 and 10 minutes. It keeps completed reviews for the
+same commit and stops for billing, quota or authentication problems.
+This doesn't schedule a job or restart a stopped agent.
+
+When findings pile up, the agent [decides whether to split the PR](claude/CLAUDE.md#when-reviews-keep-finding-problems)
+and follows through. It fixes related problems together or opens smaller
+PRs if that saves work. Each replacement needs its own tests and reviews.
+Neither recovery nor splitting grants permission to merge.
 
 Claude Code reads `~/.claude/CLAUDE.md` in every project. The installer keeps
 that a regular file on each machine, and adds this line at its top:

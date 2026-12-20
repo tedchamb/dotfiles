@@ -7,6 +7,10 @@
 
 set -e
 
+installer=${BASH_SOURCE[0]}
+# shellcheck source=lib/github-release.sh
+source "$(dirname "$installer")/../lib/github-release.sh"
+
 codeCli=$(command -v code || true)
 if [[ -z "$codeCli" && -x "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" ]]; then
     # VS Code is installed but its shell command has not been added to PATH yet.
@@ -25,16 +29,32 @@ if ! "$codeCli" --version > /dev/null 2>&1; then
     echo "VS Code's code command doesn't work here ($codeCli); skipping VS Code extensions"
     exit 0
 fi
+if ! extensions=$("$codeCli" --list-extensions --show-versions); then
+    echo "warning: couldn't list VS Code extensions; skipping VS Code extensions" >&2
+    exit 0
+fi
+extensions=${extensions//$'\r'/}
 
-# installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name>
+# In WSL, code is usually Windows' VS Code, which won't open a file under \\wsl.localhost
+# (ERR_UNC_HOST_NOT_ALLOWED). For it, download each .vsix to Windows' temp folder instead, and
+# give VS Code its Windows path. In a VS Code WSL window's terminal, code is the WSL server's
+# own command, which takes Linux paths.
+windowsTempDir=
+if [[ -n "${WSL_DISTRO_NAME:-}" && "$codeCli" == /mnt/* ]]; then
+    if ! windowsTemp=$(cmd.exe /d /c 'echo %TEMP%' 2> /dev/null) || [[ -z "$windowsTemp" ]] ||
+        ! windowsTempDir=$(wslpath -u "${windowsTemp%$'\r'}" 2> /dev/null) || [[ ! -d "$windowsTempDir" ]]; then
+        echo "warning: couldn't find Windows' temp folder, so VS Code may refuse the extensions downloaded here" >&2
+        windowsTempDir=
+    fi
+fi
+
+# installExtensionFromGitHubRelease <owner/repo> <publisher.extension> <asset name> <latest tag>
 installExtensionFromGitHubRelease() {
     local repo=$1
     local extensionId=$2
     local assetName=$3
 
-    # The latest-release page redirects to /releases/tag/<tag>; the tag is the version with a "v" prefix.
-    local latestTag
-    latestTag=$(curl -fsSI --retry 5 -o /dev/null -w '%{redirect_url}' "https://github.com/$repo/releases/latest" | sed 's#.*/tag/##')
+    local latestTag=$4
     if [[ -z "$latestTag" ]]; then
         echo "warning: couldn't find the latest release of $repo, so $extensionId wasn't installed or updated" >&2
         return 0
@@ -42,31 +62,45 @@ installExtensionFromGitHubRelease() {
     local latestVersion=${latestTag#v}
 
     local installedVersion
-    installedVersion=$("$codeCli" --list-extensions --show-versions 2>/dev/null | awk -F@ -v id="$extensionId" '$1 == id { print $2 }')
+    installedVersion=$(awk -F@ -v id="$extensionId" '$1 == id { print $2 }' <<< "$extensions")
     if [[ "$installedVersion" == "$latestVersion" ]]; then
         echo "$extensionId $installedVersion is already installed"
         return 0
     fi
 
     echo "Installing $extensionId $latestVersion from https://github.com/$repo/releases/tag/$latestTag"
-    local tempDir
-    tempDir=$(mktemp -d)
-    if ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
-        ! "$codeCli" --install-extension "$tempDir/$assetName" --force; then
+    local tempDir vsixArgument tempArgs=(-d)
+    if [[ -n "$windowsTempDir" ]]; then tempArgs+=(-p "$windowsTempDir"); fi
+    if ! tempDir=$(mktemp "${tempArgs[@]}") || [[ ! -d "$tempDir" ]]; then
+        echo "warning: couldn't create a temporary folder for $extensionId; skipping it" >&2
+        return 0
+    fi
+    vsixArgument=$tempDir/$assetName
+    if [[ -n "$windowsTempDir" ]] && ! vsixArgument=$(wslpath -w "$vsixArgument"); then
+        echo "warning: couldn't get a Windows path for $extensionId; skipping it" >&2
+    elif ! curl -fsSL --retry 5 -o "$tempDir/$assetName" "https://github.com/$repo/releases/download/$latestTag/$assetName" ||
+        ! "$codeCli" --install-extension "$vsixArgument" --force; then
         echo "warning: couldn't install $extensionId $latestVersion" >&2
     fi
-    rm -rf "$tempDir"
+    if ! rm -f "$tempDir/$assetName" || ! rmdir "$tempDir"; then
+        echo "warning: couldn't clean up $tempDir after installing $extensionId" >&2
+    fi
 }
 
 # Claude Code. GitHub Copilot comes with VS Code: its Copilot Chat extension is built in, and
 # gives inline suggestions too. Installing it, or the older GitHub.copilot extension that
 # depends on it, from the Marketplace fails, because VS Code won't replace a built-in
 # extension with an older version. `code --list-extensions` doesn't list built-in ones.
-if "$codeCli" --list-extensions 2>/dev/null | grep -qixF anthropic.claude-code; then
+if grep -qiE '^anthropic\.claude-code(@|$)' <<< "$extensions"; then
     echo "anthropic.claude-code is already installed"
 elif ! "$codeCli" --install-extension anthropic.claude-code; then
     echo "warning: couldn't install the Claude Code extension, anthropic.claude-code" >&2
 fi
 
-installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix
-installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix
+# Look up both tags together, but never run two extension installs at once.
+{
+    courierTag=$(latestGitHubRelease tedchamb/vscode-courier) || courierTag=
+    IFS= read -r pinpointTag <&3 || pinpointTag=
+} 3< <(latestGitHubRelease tedchamb/vscode-pinpoint)
+installExtensionFromGitHubRelease tedchamb/vscode-pinpoint tedchamb.pinpoint pinpoint.vsix "$pinpointTag"
+installExtensionFromGitHubRelease tedchamb/vscode-courier tedchamb.courier courier.vsix "$courierTag"

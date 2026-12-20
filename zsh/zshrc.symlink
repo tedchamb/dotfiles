@@ -7,7 +7,7 @@ if [[ -r ~/.profile ]]; then
   source ~/.profile
 fi
 
-if [[ -r ~/.iterm2_shell_integration.zsh ]]; then
+if [[ -o interactive && -r ~/.iterm2_shell_integration.zsh ]]; then
   # iTerm2 Shell Integration
   # https://iterm2.com/documentation-shell-integration.html
   source ~/.iterm2_shell_integration.zsh
@@ -40,7 +40,7 @@ export POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true
 # zsh-syntax-highlighting loads at the end of this file, after every key binding.
 zshPluginsPath="${ZSH_CUSTOM:-$ZSH/custom}/plugins"
 
-if (( ${+functions[omz]} )); then
+if [[ -o interactive ]] && (( ${+functions[omz]} )); then
   # ~/.zshrc on this machine already loaded Oh My Zsh, as the Oh My Zsh and
   # Codespaces templates do. Switch to the powerlevel10k theme rather than
   # loading Oh My Zsh a second time.
@@ -53,7 +53,7 @@ if (( ${+functions[omz]} )); then
   if (( ! ${+functions[_zsh_autosuggest_start]} )) && [[ -r "$zshPluginsPath/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
     source "$zshPluginsPath/zsh-autosuggestions/zsh-autosuggestions.zsh"
   fi
-elif [[ -r "$ZSH/oh-my-zsh.sh" ]]; then
+elif [[ -o interactive && -r "$ZSH/oh-my-zsh.sh" ]]; then
   ZSH_THEME="powerlevel10k/powerlevel10k"
   if (( ! ${+plugins} )); then
     plugins=(git)
@@ -65,7 +65,7 @@ elif [[ -r "$ZSH/oh-my-zsh.sh" ]]; then
 fi
 
 # Prompt settings: ~/.p10k.zsh links to p10k/p10k.zsh.symlink.
-if [[ -r ~/.p10k.zsh ]]; then
+if [[ -o interactive && -r ~/.p10k.zsh ]]; then
   source ~/.p10k.zsh
 fi
 
@@ -75,14 +75,14 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   export PATH="$PATH:$HOME/.local/bin"
 fi
 
-# Add Go's bin directory to PATH.
-if (( ${+commands[go]} )); then
-  goBinPath="$(go env GOPATH)/bin"
-  if [[ ":$PATH:" != *":$goBinPath:"* ]]; then
-    export PATH="$PATH:$goBinPath"
+# Only the first GOPATH entry gets binaries. Don't download the project's Go just to find it.
+if (( ${+commands[go]} )) && _dotfiles_go_path=${GOPATH:-$(GOTOOLCHAIN=local go env GOPATH)}; then
+  _dotfiles_go_path=${_dotfiles_go_path%%:*}
+  if [[ -n "$_dotfiles_go_path" && ":$PATH:" != *":$_dotfiles_go_path/bin:"* ]]; then
+    export PATH="$PATH:$_dotfiles_go_path/bin"
   fi
-  unset goBinPath
 fi
+unset _dotfiles_go_path
 
 # mise (mise/install.sh): in a project that pins a Node.js, Python or Ruby version, in mise.toml,
 # .tool-versions, .nvmrc, .python-version and the like, that version comes first on PATH, and
@@ -101,14 +101,14 @@ fi
 # changes to a directory. Key bindings need a terminal; in a shell without one, such as
 # `zsh -i -c` from a script, fzf's setup only prints errors. Releases before 0.48 lack
 # `fzf --zsh`; skip those too.
-if [[ -n "$TTY" ]] && (( ${+commands[fzf]} )) && fzfZsh="$(fzf --zsh 2>/dev/null)"; then
+if [[ -o interactive && -n "$TTY" ]] && (( ${+commands[fzf]} )) && fzfZsh="$(fzf --zsh 2>/dev/null)"; then
   eval "$fzfZsh"
 fi
 unset fzfZsh
 
 # zoxide (zoxide/install.sh): `z dot` changes to the directory you've used most that matches
 # "dot", and `zi` picks one with fzf.
-if (( ${+commands[zoxide]} )); then
+if [[ -o interactive ]] && (( ${+commands[zoxide]} )); then
   eval "$(zoxide init zsh)"
 fi
 
@@ -130,7 +130,7 @@ function _wt {
   compadd -a branches
   if (( CURRENT == 2 )); then compadd done; fi
 }
-if (( ${+functions[compdef]} )); then
+if [[ -o interactive ]] && (( ${+functions[compdef]} )); then
   compdef _wt wt
 fi
 
@@ -153,13 +153,13 @@ function _dotfiles_ai_command {
     zle -M "$result"
   fi
 }
-if [[ -n "$TTY" && -n "$DOTFILESPATH" ]]; then
+if [[ -o interactive && -n "$TTY" && -n "$DOTFILESPATH" ]]; then
   zle -N _dotfiles_ai_command
   bindkey '^X^A' _dotfiles_ai_command
 fi
 
 # zsh-syntax-highlighting wraps the key bindings defined before it, so it loads last.
-if (( ! ${+functions[_zsh_highlight]} )) && [[ -r "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+if [[ -o interactive && -r "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]] && (( ! ${+functions[_zsh_highlight]} )); then
   source "$zshPluginsPath/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
 fi
 unset zshPluginsPath
@@ -217,5 +217,5 @@ function _dotfiles_update_check {
     GIT_TERMINAL_PROMPT=0 git -C "$repo" fetch --quiet --no-tags "$url" '+refs/heads/main:refs/remotes/origin/main'
   ) < /dev/null &> /dev/null &!
 }
-_dotfiles_update_check
+if [[ -o interactive ]]; then _dotfiles_update_check; fi
 unfunction _dotfiles_update_check _dotfiles_read_ref

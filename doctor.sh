@@ -44,14 +44,45 @@ plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %s
 # checks compare them.
 envShared="$repo/env/env.sh"
 envLocal="$HOME/.config/dotfiles/env.local"
-exportedNames() { sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$@" 2> /dev/null | sort -u; }
-envLocalNames=$(exportedNames "$envLocal")
-envNames=$(exportedNames "$envShared" "$envLocal")
-# The value a variable gets, without quotes, as the PowerShell profile reads it. Both shells
-# read env.local after env/env.sh, so its value wins.
-envValue() {
-  sed -nE "s/^[[:space:]]*export[[:space:]]+$1=(.*)\$/\\1/p" "$envShared" "$envLocal" 2> /dev/null | tail -n 1 |
-    sed -E "s/[[:space:]]+\$//; s/^'(.*)'\$/\\1/; s/^\"(.*)\"\$/\\1/"
+# env.local's own names, for the count in the Environment variables section.
+envLocalNames=''
+if [[ -r "$envLocal" ]]; then
+  envLocalNames=$(sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
+fi
+envFiles=("$envShared")
+if [[ -r "$envLocal" ]]; then envFiles+=("$envLocal"); fi
+# Keep the last export per name, without the enclosing quotes, as the PowerShell profile does.
+# Both shells read env.local after env/env.sh, so its value wins.
+envValues=$(awk '
+  /^[[:space:]]*export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=/ {
+    sub(/^[[:space:]]*export[[:space:]]+/, "")
+    name = substr($0, 1, index($0, "=") - 1)
+    value = substr($0, length(name) + 2)
+    sub(/[[:space:]]+$/, "", value)
+    if (value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
+    if (value ~ /^".*"$/) value = substr(value, 2, length(value) - 2)
+    values[name] = value
+  }
+  END { for (name in values) print name "=" values[name] }
+' "${envFiles[@]}") || {
+  problem "Couldn't read exports from env/env.sh and env.local" "check $envShared and $envLocal"
+  exit 1
+}
+if ! envValues=$(printf '%s\n' "$envValues" | sort -t '=' -k1,1) ||
+  ! envNames=$(printf '%s\n' "$envValues" | cut -d '=' -f1); then
+  problem "Couldn't list exports from env/env.sh and env.local" "check the sort and cut commands"
+  exit 1
+fi
+# Compare complete records as strings (including any extra equals signs), reporting names only.
+missingEnvNames() {
+  [[ -n "$envNames" ]] || return 0
+  printf '%s\n' "$1" | awk -F= '
+    FILENAME == "-" {
+      if ($1 ~ /^env\./) actual[substr($1, 5)] = substr($0, 5)
+      next
+    }
+    actual[$1] != $0 { printf " %s", $1 }
+  ' - <(printf '%s\n' "$envValues")
 }
 
 # The shell new terminals start: zsh, or bash on Omarchy, which keeps its own bash setup.
@@ -427,15 +458,24 @@ fi
 # the file, and has installed its tools. mise runs in the no-repo folder, so that no project's
 # versions apply.
 checkMiseTools() {
-  local file=$1 link="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/$2" what=$3 tool installed='' missing=''
+  local file=$1 link="${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/$2" what=$3 tool installed='' missing='' name versions
   shift 3
   if [[ ! "$link" -ef "$repo/mise/$file" ]]; then
     warn "mise doesn't use $what in mise/$file" "$reinstall"
     return
   fi
   for tool in "$@"; do
-    if (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
-      installed="$installed, $tool $(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)"
+    versions=
+    if [[ -n "$miseReport" ]]; then
+      while IFS=$'\t' read -r name versions; do
+        if [[ "$name" == "$tool" ]]; then break; fi
+        versions=
+      done <<< "$miseReport"
+    elif (cd "$tempDir/no-repo" && "$misePath" where "$tool" < /dev/null > /dev/null 2>&1); then
+      versions=$(cd "$tempDir/no-repo" && "$misePath" current "$tool" < /dev/null 2> /dev/null)
+    fi
+    if [[ -n "$versions" ]]; then
+      installed="$installed, $tool $versions"
     else
       missing="$missing $tool"
     fi
@@ -451,6 +491,17 @@ checkMiseTools() {
 # (mise/tools.omarchy.toml)
 misePath=$([[ -n "$shellProbe" ]] && shellValue tool.mise)
 if [[ -n "$misePath" ]]; then
+  # Older mise versions and machines without jq can still use where/current.
+  miseReport=
+  if command -v jq > /dev/null 2>&1; then
+    if ! miseJson=$(cd "$tempDir/no-repo" && "$misePath" ls --current --json < /dev/null 2> /dev/null) ||
+      ! miseReport=$(jq -r 'to_entries[] | select(.value[0].installed == true)
+        | [.key, (.value | map(.version) | join(" "))] | @tsv' <<< "$miseJson"); then
+      echo "  Could not read the mise tool list; checking each tool separately." >&2
+      miseReport=
+    fi
+    unset miseJson
+  fi
   checkMiseTools search-tools.toml dotfiles-search-tools.toml "the search tools" ripgrep fd yq
   if [[ "${CODESPACES:-}" != true && "${REMOTE_CONTAINERS:-}" != true ]]; then
     if isOmarchy; then
@@ -468,6 +519,14 @@ if [[ -n "$misePath" ]]; then
 fi
 
 section "AI tools"
+# WSL CI checks the sign-in instructions on a machine deliberately left signed out.
+signedOut() {
+  if [[ "${DOTFILES_CI_SIGNED_OUT:-}" == 1 ]]; then
+    printf '  - %s (expected in CI)\n' "$1"
+  else
+    warn "$@"
+  fi
+}
 # ai/install.sh installs both agents. findTool prefers the path a new shell finds.
 findTool() {
   local found
@@ -487,9 +546,24 @@ else
     claudeAuth=$(printf '%s\n' "$claudeStatus" | sed -nE 's/.*"authMethod" *: *"([^"]+)".*/\1/p' | head -n 1)
     ok "Claude Code $claudeVersion, signed in${claudeAuth:+ with $claudeAuth}"
   else
-    warn "Claude Code $claudeVersion isn't signed in" "run: claude auth login"
+    signedOut "Claude Code $claudeVersion isn't signed in" "run: claude auth login"
   fi
 fi
+# Copilot and the GitHub MCP server can use the same gh sign-in. Check it only
+# when needed, once for this doctor run, never across a login or a new shell.
+ghStatus=
+ghSignedIn() {
+  local path
+  if [[ -z "$ghStatus" ]]; then
+    path=$(findTool gh)
+    if [[ -n "$path" ]] && "$path" auth status -h github.com > /dev/null 2>&1; then
+      ghStatus=yes
+    else
+      ghStatus=no
+    fi
+  fi
+  [[ "$ghStatus" == yes ]]
+}
 copilotPath=$(findTool copilot)
 if [[ -z "$copilotPath" ]]; then
   problem "GitHub Copilot CLI (copilot) isn't installed" "$reinstall"
@@ -501,13 +575,12 @@ else
   for name in COPILOT_GITHUB_TOKEN GH_TOKEN GITHUB_TOKEN; do
     if [[ -z "$tokenVariable" && -n "${!name:-}" ]]; then tokenVariable=$name; fi
   done
-  ghPath=$(findTool gh)
   if [[ -n "$tokenVariable" ]]; then
     ok "GitHub Copilot CLI $copilotVersion, using the token in \$$tokenVariable"
-  elif [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; then
+  elif ghSignedIn; then
     ok "GitHub Copilot CLI $copilotVersion, which can use gh's sign-in"
   else
-    warn "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
+    signedOut "GitHub Copilot CLI $copilotVersion may not be signed in: gh isn't, and no token variable is set" "run: gh auth login, or copilot login"
   fi
 fi
 # claude/install.sh adds the shared status line and notification hook to Claude Code's settings.
@@ -536,26 +609,24 @@ else
   fi
 fi
 # mcp/install.sh adds the shared MCP servers in mcp/servers.json to both agents.
-# mcpCheck <agent> <config file> <the servers it should have, as JSON>: reports the ones that
-# are as shared, set differently on this machine, or missing.
+# shellcheck source=lib/mcp.sh
+source "$repo/lib/mcp.sh"
+usesGitHubHelper=no
 mcpCheck() {
-  local agent=$1 config=$2 wanted=$3
-  if [[ -s "$config" ]] && ! jq -e 'type == "object"' "$config" > /dev/null 2>&1; then
+  local agent=$1 config=$2 mode=$3 report helper
+  if ! report=$(mcpServerReport "$repo" "$config" "$mode"); then
     warn "$agent's MCP servers can't be checked: $config isn't valid JSON" "fix it, then $reinstall"
     return
   fi
   local mcpShared=() mcpOwn=() mcpMissing=() name state
-  while IFS=$'\t' read -r name state; do
+  while IFS=$'\t' read -r name state helper _; do
+    if [[ "$config" == "${claudeConfig:-}" && "$helper" == gh ]]; then usesGitHubHelper=yes; fi
     case "$state" in
       shared) mcpShared+=("$name") ;;
       own) mcpOwn+=("$name") ;;
       *) mcpMissing+=("$name") ;;
     esac
-  done < <( (cat "$config" 2> /dev/null || true) | jq -rs --argjson wanted "$wanted" '
-    (.[0].mcpServers // {}) as $have
-    | $wanted | to_entries[]
-    | [.key, ($have[.key] as $h | if $h == null then "missing" elif $h == .value then "shared" else "own" end)]
-    | @tsv')
+  done <<< "$report"
   if (( ${#mcpShared[@]} )); then ok "$agent has the shared MCP servers: ${mcpShared[*]}"; fi
   if (( ${#mcpOwn[@]} )); then ok "$agent has its own ${mcpOwn[*]} MCP server, set in $config"; fi
   if (( ${#mcpMissing[@]} )); then warn "$agent doesn't have the shared MCP servers: ${mcpMissing[*]}" "$reinstall"; fi
@@ -564,16 +635,12 @@ if ! command -v jq > /dev/null 2>&1; then
   warn "jq isn't installed, so the shared MCP servers can't be added or checked" "install jq, then $reinstall"
 else
   if [[ -n "$claudePath" ]]; then
-    # As mcp/install.sh adds them: a headersHelper path made absolute, quoted if need be.
-    claudeServers=$(jq -c --arg root "$repo" 'with_entries(
-      if .value.headersHelper then .value.headersHelper |= ($root + "/" + .
-        | if test("^[A-Za-z0-9_./-]+$") then . else @sh end) else . end)' "$repo/mcp/servers.json")
     claudeConfig="${claudeConfigDir:-$HOME}/.claude.json"
-    mcpCheck "Claude Code" "$claudeConfig" "$claudeServers"
+    mcpCheck "Claude Code" "$claudeConfig" claude
     # Each Claude account added in Omarchy has a config home of its own. Omarchy links its
     # settings, instructions and skills to ~/.claude's, and mcp/install.sh adds the servers.
     while IFS= read -r accountHome; do
-      mcpCheck "Claude Code's account in $accountHome" "$accountHome/.claude.json" "$claudeServers"
+      mcpCheck "Claude Code's account in $accountHome" "$accountHome/.claude.json" claude
       for shared in settings.json CLAUDE.md skills; do
         if [[ ! "$accountHome/$shared" -ef "$claudeHome/$shared" ]]; then
           warn "Claude Code's account in $accountHome has its own $shared, so it doesn't get the shared one in ~/.claude" "move $accountHome/$shared aside, then run: omarchy-agent-account-state link claude '$accountHome'"
@@ -581,16 +648,14 @@ else
       done
     done < <(omarchyClaudeHomes)
     # GitHub's server signs in with gh's token, through mcp/github-headers.sh.
-    if jq -e '.mcpServers.github.headersHelper // "" | endswith("/mcp/github-headers.sh")' "$claudeConfig" > /dev/null 2>&1 &&
+    if [[ "$usesGitHubHelper" == yes ]] &&
       [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] &&
-      ! { ghPath=$(findTool gh) && [[ -n "$ghPath" ]] && "$ghPath" auth status -h github.com > /dev/null 2>&1; }; then
-      warn "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
+      ! ghSignedIn; then
+      signedOut "Claude Code can't sign in to GitHub's MCP server: it uses gh's sign-in, and gh isn't signed in" "run: gh auth login"
     fi
   fi
   if [[ -n "$copilotPath" ]]; then
-    # Copilot CLI has GitHub's server built in, and stores each server with all its tools.
-    mcpCheck "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/mcp-config.json" "$(jq -c 'with_entries(
-      select(.value.headersHelper == null) | .value += {tools: ["*"]})' "$repo/mcp/servers.json")"
+    mcpCheck "Copilot CLI" "${COPILOT_HOME:-$HOME/.copilot}/mcp-config.json" copilot
   fi
 fi
 # claude/install.sh makes the profile's CLAUDE.md import the shared instructions.
@@ -752,11 +817,9 @@ else
   ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
 fi
 if [[ -n "$shellProbe" ]]; then
-  missing=''
-  for name in $envNames; do
-    if [[ "$(shellValue "env.$name")" != "$(envValue "$name")" ]]; then missing="$missing $name"; fi
-  done
-  if [[ -n "$missing" ]]; then
+  if ! missing=$(missingEnvNames "$shellProbe"); then
+    problem "Couldn't compare $shellName's variables with env/env.sh and env.local" "check $envLocal"
+  elif [[ -n "$missing" ]]; then
     problem "$shellName doesn't get these variables from env/env.sh and env.local:$missing" "use plain export NAME=value lines in env.local"
   elif [[ -n "$envNames" ]]; then
     ok "$shellName gets the variables in env/env.sh and env.local"
@@ -790,11 +853,9 @@ EOF
   else
     problem "the profile reported $(plural "${pwshErrors:-unknown}" error) as it loaded" "to see them, run in pwsh: \$Error"
   fi
-  missing=''
-  for name in $envNames; do
-    if [[ "$(pwshValue "env.$name")" != "$(envValue "$name")" ]]; then missing="$missing $name"; fi
-  done
-  if [[ -n "$missing" ]]; then
+  if ! missing=$(missingEnvNames "$pwshProbe"); then
+    problem "Couldn't compare PowerShell's variables with env/env.sh and env.local" "check $envLocal"
+  elif [[ -n "$missing" ]]; then
     problem "it doesn't get these variables from env/env.sh and env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
   elif [[ -n "$envNames" ]]; then
     ok "it gets the variables in env/env.sh and env.local"

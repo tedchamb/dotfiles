@@ -5,7 +5,8 @@
 & {
     param([string]$profilePath)
 
-    # This profile is a symlink into the dotfiles repo; find the repo through it.
+    # This profile is a symlink into the dotfiles repo, or on Windows, PowerShell's own
+    # profile runs it from there (pwsh/install.ps1); find the repo through it.
     $profileTarget = (Get-Item -LiteralPath $profilePath).LinkTarget
     if (-not $profileTarget) {
         $profileTarget = $profilePath
@@ -42,14 +43,28 @@
 }
 
 # dotfiles: go to the dotfiles repo. dotfiles doctor: check this machine's setup (doctor.sh).
-# dotfiles update: pull the repo, rerun ./install.sh, and run the doctor (update.sh).
+# dotfiles update: pull the repo, rerun ./install.sh, and run the doctor (update.sh). On
+# Windows: pull the repo and rerun install.ps1 (update.ps1).
 function global:dotfiles {
+    # Splatted, @rest passes each of the other arguments on its own, and none if there are
+    # none. Written as @(...), they'd reach a PowerShell script such as update.ps1 as one
+    # argument, an array, even an empty one.
+    $rest = @($args | Select-Object -Skip 1)
     if ($args.Count -eq 0) {
         Set-Location -LiteralPath $env:DOTFILESPATH
+    } elseif ($IsWindows -and $args[0] -eq 'doctor') {
+        # The bash scripts set up macOS, Linux and WSL, and Windows would open them in another
+        # app. install.ps1 sets up Windows; it has no doctor yet.
+        Write-Error "dotfiles doctor isn't on Windows yet. To set up anything that's missing, run: dotfiles update"
     } elseif ($args[0] -eq 'doctor') {
-        & (Join-Path $env:DOTFILESPATH 'doctor.sh') @($args | Select-Object -Skip 1)
+        & (Join-Path $env:DOTFILESPATH 'doctor.sh') @rest
+    } elseif ($IsWindows -and $args[0] -eq 'update') {
+        & (Join-Path $env:DOTFILESPATH 'update.ps1') @rest
     } elseif ($args[0] -eq 'update') {
-        & (Join-Path $env:DOTFILESPATH 'update.sh') @($args | Select-Object -Skip 1)
+        & (Join-Path $env:DOTFILESPATH 'update.sh') @rest
+    } elseif ($IsWindows) {
+        # update.ps1 takes no options, and Windows has no doctor yet.
+        Write-Error 'usage: dotfiles [update]'
     } else {
         Write-Error 'usage: dotfiles [doctor | update [--admin | --full]]'
     }
@@ -57,7 +72,8 @@ function global:dotfiles {
 
 # Ctrl+X Ctrl+A: replace what you typed with a command that does it, written by Claude Code
 # (ai/ai-command), as in zsh. Check it, then press Enter to run it; this doesn't run it.
-if ($env:DOTFILESPATH -and (Get-Command Set-PSReadLineKeyHandler -ErrorAction Ignore)) {
+# ai/ai-command is a bash script, which PowerShell can't run on Windows, so not there yet.
+if ($env:DOTFILESPATH -and -not $IsWindows -and (Get-Command Set-PSReadLineKeyHandler -ErrorAction Ignore)) {
     Set-PSReadLineKeyHandler -Chord 'Ctrl+x,Ctrl+a' -BriefDescription AiCommand -Description 'Replace what you typed with a command written by Claude Code' -ScriptBlock {
         $line = $null
         $cursor = $null

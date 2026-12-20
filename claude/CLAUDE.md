@@ -15,6 +15,81 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   do, merge after tests pass and required reviews and checks are satisfied.
 - Once a branch has a pull request, don't rebase, amend or force-push it. To
   bring in changes from the base branch, merge it.
+- When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
+  remote branch without asking if it's in the same repository and still
+  points to the PR's head commit. Never delete the base or default branch.
+- Whenever you mention a GitHub issue, use a clickable Markdown link to its
+  full URL. Don't rely on the client to turn an issue number into a link.
+
+## Independent PR reviews
+
+Before merge, assign each applicable review to a separate independent expert
+agent, even for PRs you leave for me to merge. Have each agent review the full
+diff at the PR's current head. Self-review, general code review and automated
+checks don't count.
+
+- **Security:** every PR, including documentation-only PRs. Use a security
+  specialist such as `security-review`.
+- **Performance:** every PR unless it changes only documentation. Check for
+  regressions in latency, CPU use, memory use and scalability.
+- **Correctness and engineering quality:** every PR unless it changes only
+  documentation. Look for bugs, regressions, missed edge cases, test gaps and
+  unnecessary complexity that makes the code harder to maintain.
+- **Product and UX:** user-facing changes. Have the agent act as a senior
+  product manager and UX designer. Check that the workflow solves the user's
+  problem, is easy to find and use, fits the product and has sensible defaults.
+  Check empty, loading and error states and how users recover. Use the running
+  app or screenshots when practical.
+- **Compatibility and data integrity:** changes to storage, APIs, migrations
+  or configuration. Check backward compatibility, risks of data loss and
+  whether upgrades and rollbacks preserve existing data and settings.
+- **Accessibility:** only when the repository's instructions opt in.
+
+Post the reviewed head commit SHA and each agent's verdict on the PR.
+Separate blocking findings, such as regressions, from advisory suggestions,
+such as stylistic preferences. If the head changes, check the full PR diff
+again, repeat every applicable review and post the new SHA and verdicts.
+
+### Recovering interrupted reviews
+
+- If a review times out or loses its connection, retry automatically after
+  successive waits of 1, 3, 5 and 10 minutes. If several fail together,
+  check connectivity once before each retry round. If still offline, skip
+  that round rather than starting more agents. Don't restart the clock.
+- Before retrying or resuming, check that the PR is still open and verify
+  its head and outstanding reviews. At the same head, keep completed
+  verdicts and retry only failed or missing reviews. Don't duplicate a
+  running review or retry a verdict you disagree with. A new head needs
+  all applicable reviews again.
+- Stop immediately for billing, quota or authentication failures. Respect
+  cancellations and denied requests. If blocked or out of retries, tell me
+  which reviews are missing and why. Record the head and remaining work on
+  the PR when possible, without private diagnostics.
+
+### When reviews keep finding problems
+
+If one round turns up many findings or fixes keep prompting new ones,
+group them by root cause before the next push. Decide whether smaller PRs
+would save work and **act on that decision without waiting for me to choose**.
+Weigh the cost of retesting and reviewing each PR against repeatedly
+reviewing unrelated changes together. Briefly explain the decision on the PR.
+
+- Keep tightly coupled changes together. Revisit the design, fix related
+  findings as a batch and test before requesting another full review.
+- If splitting is more efficient, create focused, independently testable
+  PRs on fresh branches from the updated default branch, in dependency
+  order. Carry over the work, tests and outstanding findings. Link the
+  replacements from the original PR and mark it superseded, not for merge.
+  Don't rewrite its branch or transfer approvals. Verify that the parts
+  still work together and apply the full review rules to each PR.
+
+### After review
+
+Resume the requested work when reviews recover. Merge only if I authorized
+it, tests and required checks pass, and the head still matches the reviews.
+Don't merge if a required agent is unavailable, a required review is missing
+or stale, or a blocking finding remains unresolved. Advisory suggestions
+don't block a merge.
 
 ## Working folders on macOS
 
@@ -27,6 +102,11 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   and start the agent there instead.
 - These folders aren't backed up. Push work you need to keep, and don't keep
   the only copy of important files there.
+- When cleaning up a merged pull request, also remove the separate worktree's
+  Xcode DerivedData. Follow `clean-up-merged-pr`: match `WorkspacePath` in
+  `info.plist` before removing the worktree, then remove only its unused build
+  folders once the worktree is gone. Never match by name or age, or clear the
+  main checkout's or another worktree's builds.
 
 ## Testing
 
@@ -45,9 +125,10 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
   internal values: work email addresses, cloud subscription or tenant IDs,
   internal hostnames, internal repository names, or secrets. Values for one
   machine go in a file outside the repository.
-- If git's push guard stops a push, take the values it names out of the
-  commits that aren't pushed yet. Don't push with `--no-verify` or turn the
-  guard off unless I ask.
+- If git's push guard stops a push, it reports locations, not the values.
+  Use the reported commit, location and line number in the private list to
+  find the values and remove them from the commits that aren't pushed yet.
+  Don't push with `--no-verify` or turn the guard off unless I ask.
 
 ## GitHub Actions
 

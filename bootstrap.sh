@@ -58,6 +58,7 @@ case "$(uname -s)" in
       step "Installing git"
       if command -v apt-get > /dev/null; then
         sudo apt-get update
+        export DOTFILES_APT_UPDATED=1
         sudo apt-get install -y git
       elif command -v pacman > /dev/null; then
         sudo pacman -S --needed --noconfirm git
@@ -91,7 +92,7 @@ else
 fi
 
 step "Running ./install.sh"
-DOTFILES_DEFER_ADMIN_CHECK=1 "$dotfilesDir/install.sh"
+DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$dotfilesDir/install.sh"
 
 # ai/install.sh installs Claude Code there.
 export PATH="$HOME/.local/bin:$PATH"

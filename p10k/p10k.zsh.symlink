@@ -102,6 +102,12 @@
     # example               # example user-defined segment (see prompt_example function below)
   )
 
+  # Go Task and Taskwarrior both install `task`. Resolve Homebrew's link without
+  # starting the build tool to ask for a task count in every new shell.
+  if [[ ${commands[task]:A} == */Cellar/go-task/* ]]; then
+    POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS[(r)taskwarrior]=()
+  fi
+
   # Defines character set used by powerlevel10k. It's best to let `p10k configure` set it for you.
   #
   # `powerline` needs no special font. Besides ordinary Unicode symbols it only uses the Powerline

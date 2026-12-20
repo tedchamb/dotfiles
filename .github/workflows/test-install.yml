@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# Only revisions of the same pull request supersede one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   shellcheck:
     runs-on: ubuntu-latest
@@ -91,10 +96,37 @@ jobs:
           grep -xE "==> (Not pulling $PWD, since it's on a detached HEAD|Pulling $PWD)" "$RUNNER_TEMP/update.out"
           grep -x '==> Done. Open a new terminal to use the new setup.' "$RUNNER_TEMP/update.out"
 
+      - name: Run ./update.sh with arguments it doesn't take, in a clone of a local copy of the repo
+        run: |
+          set -x
+          # A copy of the repo on main stands in for GitHub, one commit ahead of this machine's
+          # clone of it, which has a space in its path
+          origin="$RUNNER_TEMP/update-origin" clone="$RUNNER_TEMP/update clone"
+          git clone -q . "$origin"
+          git -C "$origin" switch -q -C main
+          git clone -q "$origin" "$clone"
+          git -C "$origin" -c user.name=CI -c user.email=ci@example.com commit -q --allow-empty -m 'Something new on main'
+          # It names each argument in single quotes, with a single quote in one doubled, in one
+          # line on stderr, and an empty one as ''. Then it shows the help and exits 2, before
+          # the pull. /bin/bash is bash 3.2 on macOS.
+          code=0
+          /bin/bash "$clone/update.sh" --ful "it's" '' > "$RUNNER_TEMP/update-rejected.out" 2> "$RUNNER_TEMP/update-rejected.err" || code=$?
+          cat "$RUNNER_TEMP/update-rejected.err" "$RUNNER_TEMP/update-rejected.out"
+          test "$code" = 2
+          diff <(echo "error: update.sh doesn't take '--ful' 'it''s' '', so nothing was updated. To update, run it again with no options, --admin or --full.") "$RUNNER_TEMP/update-rejected.err"
+          grep 'pulls this repo' "$RUNNER_TEMP/update-rejected.out"
+          if grep '^==>' "$RUNNER_TEMP/update-rejected.out"; then exit 1; fi
+          test "$(git -C "$clone" rev-parse HEAD)" != "$(git -C "$origin" rev-parse HEAD)"
+
       - name: Run the doctor
         run: |
           # The doctor checks that zsh and PowerShell both get the variables in env.local.
-          echo "export DOTFILES_CI_CHECK='from env.local'" >> ~/.config/dotfiles/env.local
+          cat >> ~/.config/dotfiles/env.local <<'EOF'
+          export DOTFILES_CI_CHECK=old
+          export DOTFILES_CI_CHECK='from env.local=last'
+          export DOTFILES_CI_QUOTED="two words"
+          export DOTFILES_CI_EMPTY=
+          EOF
           ./doctor.sh
 
       - name: Check the dotfiles command
@@ -102,12 +134,26 @@ jobs:
           POWERLEVEL9K_DISABLE_GITSTATUS: "true"
         run: |
           set -x
-          # `dotfiles doctor` runs the doctor in zsh and PowerShell
-          zsh -i -c 'dotfiles doctor' > /dev/null
-          pwsh -NoLogo -Command 'dotfiles doctor > $null; exit $LASTEXITCODE'
-          # `dotfiles update` runs update.sh, which explains itself when asked
-          zsh -i -c 'dotfiles update --help' | grep 'pulls this repo'
-          pwsh -NoLogo -Command 'dotfiles update --help' | grep 'pulls this repo'
+          # The full doctor just ran. Check dispatch and argument forwarding here.
+          zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
+          pwsh -NoLogo -Command 'dotfiles doctor --help; exit $LASTEXITCODE' | grep -F 'Checks this machine'
+          # `dotfiles update` runs update.sh, which explains itself when asked, exits 0 and
+          # writes nothing on stderr. Given arguments it doesn't take, it says so in one line on
+          # stderr, then shows the help and exits 2, without any step. Each shell runs both.
+          checkUpdateOptions() {  # $1: the shell's exit code
+            cat "$RUNNER_TEMP/dotfiles-update.err" "$RUNNER_TEMP/dotfiles-update.out"
+            test "$1" = 2
+            grep -x 'help-exit=0' "$RUNNER_TEMP/dotfiles-update.out"
+            test "$(grep -c 'pulls this repo' "$RUNNER_TEMP/dotfiles-update.out")" = 2
+            diff <(echo "error: update.sh doesn't take '--admin' 'extra', so nothing was updated. To update, run it again with no options, --admin or --full.") "$RUNNER_TEMP/dotfiles-update.err"
+            if grep '^==>' "$RUNNER_TEMP/dotfiles-update.out"; then return 1; fi
+          }
+          code=0
+          zsh -i -c 'dotfiles update --help; echo "help-exit=$?"; dotfiles update --admin extra' > "$RUNNER_TEMP/dotfiles-update.out" 2> "$RUNNER_TEMP/dotfiles-update.err" || code=$?
+          checkUpdateOptions "$code"
+          code=0
+          pwsh -NoLogo -Command 'dotfiles update --help; "help-exit=$LASTEXITCODE"; dotfiles update --admin extra; exit $LASTEXITCODE' > "$RUNNER_TEMP/dotfiles-update.out" 2> "$RUNNER_TEMP/dotfiles-update.err" || code=$?
+          checkUpdateOptions "$code"
           # and `dotfiles` goes to this repo
           test "$(cd / && zsh -i -c 'dotfiles && pwd -P' 2> /dev/null | tail -1)" = "$(pwd -P)"
           test "$(cd / && pwsh -NoLogo -Command 'dotfiles; (Get-Location).Path')" = "$(pwd -P)"
@@ -195,18 +241,40 @@ jobs:
       - name: Check worktree setup and platform-specific locations in a throwaway home
         run: bash ai/test-worktrees.sh
 
-      - name: Check that apt reinstalls a removed package with leftover configuration
+      - name: Check that apt refreshes once when reinstalling removed or partially installed packages
         if: runner.os == 'Linux'
         run: |
-          set -x
+          set -xo pipefail
+          export HOME="$RUNNER_TEMP/mise-test"
+          mkdir -p "$HOME/bin" "$RUNNER_TEMP/dpkg"
+          printf '#!/bin/sh\n:\n' > "$HOME/bin/mise"
+          printf '#!/bin/sh\necho "$*"\n' > "$HOME/bin/sudo"
+          chmod +x "$HOME/bin/mise" "$HOME/bin/sudo"
+          export PATH="$HOME/bin:$PATH"
           source lib/system-packages.sh
-          sudo() { echo "$*"; }
           test -z "$(installSystemPackage zsh zsh)"
-          mkdir "$RUNNER_TEMP/dpkg"
-          dpkg -s zsh | sed 's/^Status:.*/Status: deinstall ok config-files/' > "$RUNNER_TEMP/dpkg/status"
+          {
+            dpkg -s zsh | sed 's/^Status:.*/Status: deinstall ok config-files/'
+            echo
+            dpkg -s libatomic1 | sed 's/^Status:.*/Status: install reinstreq half-installed/'
+          } > "$RUNNER_TEMP/dpkg/status"
           export DPKG_ADMINDIR="$RUNNER_TEMP/dpkg"
           dpkg -s zsh | grep -x 'Status: deinstall ok config-files'
-          test "$(installSystemPackage zsh zsh)" = 'apt-get install -y zsh'
+          # A failed refresh must not mark the index current or try an install.
+          ( sudo() { echo "$*"; return 1; }
+            if installSystemPackage zsh zsh; then exit 1; fi
+            test -z "${DOTFILES_APT_UPDATED:-}"
+          ) > "$HOME/failed"
+          test "$(cat "$HOME/failed")" = 'apt-get update'
+          installSystemPackage zsh zsh > "$HOME/first"
+          test "$(cat "$HOME/first")" = "$(printf 'apt-get update\napt-get install -y zsh')"
+          # Even a dev container needs the library for projects that pin Node.js.
+          dpkg -s libatomic1 | grep -x 'Status: install reinstreq half-installed'
+          REMOTE_CONTAINERS=true ./mise/install.sh > "$HOME/child"
+          grep -x 'apt-get install -y libatomic1' "$HOME/child"
+          if grep -x 'apt-get update' "$HOME/child"; then exit 1; fi
+          unset DOTFILES_APT_UPDATED
+          REMOTE_CONTAINERS=true ./mise/install.sh | grep -x 'apt-get update'
 
       - name: Check delta as git's pager
         run: |
@@ -220,6 +288,18 @@ jobs:
           PATH=/usr/bin:/bin sh -c "$(git config core.pager)" < ab.diff | grep -q '^+three'
           # git add -p gets the same lines back from delta --color-only
           test "$(PATH="$HOME/.local/bin:$PATH" sh -c "$(git config interactive.diffFilter)" < ab.diff | wc -l)" = "$(wc -l < ab.diff)"
+
+      - name: Check the zsh prompt doesn't mistake Go Task for Taskwarrior
+        if: runner.os == 'macOS'
+        run: |
+          set -x
+          # The Brewfile installs Go Task. Another task earlier on PATH could be Taskwarrior.
+          PATH="$(brew --prefix)/bin:$PATH" zsh -f -c '
+            source ~/.p10k.zsh && (( ! ${POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS[(Ie)taskwarrior]} ))'
+          mkdir "$RUNNER_TEMP/taskwarrior"
+          ln -s /usr/bin/true "$RUNNER_TEMP/taskwarrior/task"
+          PATH="$RUNNER_TEMP/taskwarrior:$PATH" zsh -f -c '
+            source ~/.p10k.zsh && (( ${POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS[(Ie)taskwarrior]} ))'
 
       - name: Check fzf's key bindings in a terminal
         env:
@@ -275,6 +355,10 @@ jobs:
           fi
           test "$(cd work && zsh -i -c 'wt feature > /dev/null && pwd -P' 2> /dev/null | tail -n 1)" = "$worktree"
           test "$(git -C "$worktree" symbolic-ref --short HEAD)" = ci/feature
+          # Revisiting an existing branch should need only one registry lookup.
+          trace="$RUNNER_TEMP/wt-trace"
+          test "$(cd work && GIT_TRACE2_EVENT="$trace" "$GITHUB_WORKSPACE/git/wt" feature)" = "$worktree"
+          test "$(jq -s '[.[] | select(.event == "start" and .argv[-3:] == ["worktree","list","--porcelain"])] | length' "$trace")" = 1
           # and the worktree isn't a change in the repo
           test -z "$(git -C work status --porcelain)"
           # It has copies of the ignored files that .worktreeinclude lists, and no others
@@ -305,6 +389,54 @@ jobs:
           test ! -e "$worktree"
           test -z "$(git -C work branch --list ci/feature)"
           test "$(git -C work rev-parse main)" = "$squash"
+
+      - name: Check that agent shells skip interactive zsh setup
+        run: |
+          home="$RUNNER_TEMP/agent-shell"
+          plugin="$home/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
+          mkdir -p "$plugin" "$home/bin"
+          printf '#!/bin/sh\n: > "$HOME/zoxide-called"\n' > "$home/bin/zoxide"
+          chmod +x "$home/bin/zoxide"
+          touch "$home/.oh-my-zsh/oh-my-zsh.sh" "$home/.p10k.zsh" "$home/.iterm2_shell_integration.zsh" \
+            "$plugin/zsh-syntax-highlighting.zsh"
+          env -i HOME="$home" PATH="$home/bin" DOTFILESPATH="$PWD" "$(command -v zsh)" -f -o sourcetrace -c '
+            source "$DOTFILESPATH/zsh/zshrc.symlink"
+            (( ${+functions[wt]} && ${+functions[dotfiles]} && ${path[(Ie)$HOME/.local/bin]} ))
+          ' 2> "$home/trace"
+          grep -q zshrc.symlink "$home/trace"
+          test ! -e "$home/zoxide-called"
+          if grep -E 'oh-my-zsh|p10k|iterm2' "$home/trace"; then exit 1; fi
+
+      - name: Check Go's bin directory without fetching a toolchain at shell startup
+        run: |
+          home="$RUNNER_TEMP/go-startup"
+          mkdir -p "$home/bin"
+          cat > "$home/bin/go" <<'EOF'
+          #!/bin/sh
+          echo "$GOTOOLCHAIN $*" >> "$HOME/calls"
+          echo "$HOME/go"
+          EOF
+          chmod +x "$home/bin/go"
+          for shell in bash zsh; do
+            if [[ "$shell" == bash ]]; then
+              args=(--noprofile --norc)
+              rc=bash/dotfiles.bash
+            else
+              args=(-f)
+              rc=zsh/zshrc.symlink
+            fi
+            env -i HOME="$home" PATH="$home/bin:$home/.local/bin" DOTFILESPATH="$PWD" GOTOOLCHAIN=auto \
+              "$(command -v "$shell")" "${args[@]}" -ic '
+                before=$PATH
+                source "$1"
+                [[ "$PATH" == "$before:$HOME/go/bin" && "$GOTOOLCHAIN" == auto ]] || exit 1
+                export GOPATH="$HOME/custom path:$HOME/other"
+                source "$1"
+                source "$1"
+                [[ "$PATH" == "$before:$HOME/go/bin:$HOME/custom path/bin" ]]
+              ' check "$PWD/$rc" < /dev/null
+          done
+          test "$(cat "$home/calls")" = "$(printf 'local env GOPATH\nlocal env GOPATH\n')"
 
       - name: Check the daily update check in a terminal
         env:
@@ -433,6 +565,73 @@ jobs:
             rm ~/.config/ghostty/local.ghostty
           fi
 
+      - name: Check release queries are read-only and reused only for this install
+        run: |
+          export HOME="$RUNNER_TEMP/release-test"
+          mkdir -p "$HOME/bin" "$HOME/tags"
+          source lib/github-release.sh
+          curl() {
+            echo "$1" >> "$HOME/calls"
+            test "$1" = -fsSI || return 1
+            echo https://example.invalid/releases/tag/v1
+          }
+          cp /bin/echo "$HOME/bin/example-tool"
+          echo v1 > "$HOME/bin/version"
+          installExample() { installGitHubRelease sample/example example-tool sample.tar.gz "$HOME/bin"; }
+          DOTFILES_RELEASE_QUERY=1 installExample > "$HOME/tags/example-tool"
+          test ! -e "$HOME/.local/bin/example-tool"
+          DOTFILES_RELEASE_TAGS="$HOME/tags" installExample
+          test -L "$HOME/.local/bin/example-tool"
+          test "$(cat "$HOME/calls")" = -fsSI
+          installExample
+          test "$(grep -cxF -- -fsSI "$HOME/calls")" = 2
+
+      - name: Check Windows VS Code extension paths and cleanup in WSL
+        if: runner.os == 'Linux'
+        run: |
+          export HOME="$RUNNER_TEMP/wsl-test" WSL_DISTRO_NAME=Ubuntu
+          # A standalone installer must use its own checkout, not a previous install.
+          export DOTFILESPATH="$HOME/other-checkout"
+          winTemp="$HOME/Windows Temp"
+          mkdir -p "$winTemp"
+          # Stand in for the Windows launcher without needing a mounted drive.
+          hash -p /mnt/c/code code
+          function /mnt/c/code {
+            case "$1" in
+              --list-extensions)
+                echo "$2" >> "$HOME/listed"
+                printf 'Anthropic.claude-code@2\r\n'
+                if [[ "${current:-}" == yes ]]; then printf 'tedchamb.pinpoint@1\r\ntedchamb.courier@1\r\n'; fi
+                ;;
+              --install-extension) echo "$2" >> "$HOME/installed" ;;
+            esac
+          }
+          cmd.exe() { printf 'C:\\Windows Temp\r\n'; }
+          wslpath() {
+            if [[ "$1" == -u ]]; then echo "$winTemp"
+            elif [[ "$2" == "$winTemp/"*/courier.vsix ]]; then echo 'C:\Windows Temp\courier.vsix'
+            else return 1
+            fi
+          }
+          curl() {
+            if [[ "$1" == -fsSI ]]; then echo https://example.invalid/releases/tag/v1
+            else touch "$5"
+            fi
+          }
+          # Conversion fails for the first extension. The second still installs and both clean up.
+          (source vscode/install.sh) 2> "$HOME/path.err"
+          grep -q '^warning: .*tedchamb.pinpoint' "$HOME/path.err"
+          test "$(cat "$HOME/installed")" = 'C:\Windows Temp\courier.vsix'
+          test -z "$(ls -A "$winTemp")"
+          # A Windows temp folder can exist but not be writable.
+          (mktemp() { return 1; }; source vscode/install.sh) 2> "$HOME/temp.err"
+          grep -q '^warning: .*tedchamb.courier' "$HOME/temp.err"
+          rm "$HOME/listed" "$HOME/installed"
+          (current=yes; source vscode/install.sh) 2> "$HOME/current.err"
+          test "$(cat "$HOME/listed")" = --show-versions
+          test ! -e "$HOME/installed"
+          test ! -s "$HOME/current.err"
+
       - name: Check Claude Code's instructions
         run: |
           set -x
@@ -474,6 +673,15 @@ jobs:
           test "$(jq -r .mcpServers.context7.url "$config")" = https://example.invalid/mcp
           ./doctor.sh > "$RUNNER_TEMP/doctor-profile"
           grep -F "Claude Code has its own context7 MCP server, set in $config" "$RUNNER_TEMP/doctor-profile"
+          # A warm install reads each agent's profile only once, including overrides.
+          jq() { echo call >> "$RUNNER_TEMP/mcp-jq"; command jq "$@"; }
+          export -f jq
+          ./mcp/install.sh
+          test "$(wc -l < "$RUNNER_TEMP/mcp-jq")" -eq 2
+          echo '[' > "$config"
+          ./mcp/install.sh 2> "$RUNNER_TEMP/mcp-invalid"
+          grep -F "isn't valid JSON" "$RUNNER_TEMP/mcp-invalid"
+          test "$(cat "$config")" = '['
 
       - name: Check the shared skills
         run: |
@@ -511,6 +719,9 @@ jobs:
           notification='{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "/x/dotfiles"}'
           test "$(echo "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: dotfiles;Claude needs your permission\a'
           test "$(echo "$notification" | TERM_PROGRAM=other claude/notify.sh | jq -r .terminalSequence)" = $'\a'
+          test -z "$(echo '{"notification_type":"auth_success"}' | claude/notify.sh)"
+          notification='{"cwd":"C:\\work\\demo","message":"a\u001fb\nc\u0007"}'
+          test "$(printf '%s\n' "$notification" | TERM_PROGRAM=ghostty claude/notify.sh | jq -r .terminalSequence)" = $'\e]777;notify;Claude Code: demo;abc\a'
 
       - name: Check the AI shortcuts
         run: |
@@ -524,7 +735,10 @@ jobs:
           cat > "$RUNNER_TEMP/stand-in/claude" <<'EOF'
           #!/bin/bash
           case "$*" in
-            *"commit message"*) echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}' ;;
+            *"commit message"*)
+              cat > "$RUNNER_TEMP/draft-context"
+              echo '{"type":"result","is_error":false,"result":"Add a greeting\n\nSay hello."}'
+              ;;
             *) echo '{"type":"result","is_error":false,"result":"```\nfind . -size +100M\n```"}' ;;
           esac
           EOF
@@ -539,6 +753,15 @@ jobs:
           PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
           test "$(git log -1 --format=%s)" = "Add a greeting"
           test "$(git log -1 --format=%b)" = "Say hello."
+          if grep -qF '[The diff is cut here;' "$RUNNER_TEMP/draft-context"; then exit 1; fi
+          # Enough files to close the pipe while Git is still writing.
+          for n in {1..120}; do printf '%04096d\n' "$n" > "file-$n"; done
+          git add .
+          git diff --cached --no-color --no-ext-diff > "$RUNNER_TEMP/full-patch"
+          PATH="$RUNNER_TEMP/stand-in:$PATH" GIT_EDITOR=true git ai-commit
+          head -c 150000 "$RUNNER_TEMP/full-patch" > "$RUNNER_TEMP/expected"
+          printf "\n[The diff is cut here; it's longer.]\n" >> "$RUNNER_TEMP/expected"
+          sed '1,/^Staged diff:$/d' "$RUNNER_TEMP/draft-context" | cmp - "$RUNNER_TEMP/expected"
 
   codespaces:
     # The image a codespace uses when its repo has no dev container configuration. Its
@@ -575,12 +798,565 @@ jobs:
               ./install.sh
               ./doctor.sh'
 
+  wsl:
+    # Ubuntu in the Windows Subsystem for Linux, on a Windows runner: as on a Windows machine,
+    # with Windows' folders under /mnt, and Windows' PATH after Linux's own.
+    runs-on: windows-latest
+    env:
+      # Pass these two variables from Windows to WSL. We test the sign-in instructions
+      # without signing in to either service.
+      WSLENV: DOTFILES_CI_SIGNED_OUT/u:GITHUB_REPOSITORY/u
+      DOTFILES_CI_SIGNED_OUT: "1"
+    defaults:
+      run:
+        shell: wsl-bash {0}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Ubuntu in WSL
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          additional-packages: software-properties-common
+
+      - name: Install Git with support for hooks in git config
+        run: |
+          # Ubuntu 24.04 ships Git 2.43. The push guard needs 2.54 or later.
+          add-apt-repository -y ppa:git-core/ppa
+          apt-get install -y git
+          git version
+
+      - name: Add a user who can use sudo, as Ubuntu's first start asks for
+        run: |
+          useradd --create-home --shell /bin/bash dotfiles
+          echo 'dotfiles ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/dotfiles
+
+      - name: Run the next steps as that user
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-shell-user: dotfiles
+          # The default, which it needs to be given to remake wsl-bash for the user
+          wsl-shell-command: bash --noprofile --norc -euo pipefail
+
+      - name: Clone this checkout to ~/.dotfiles, in Linux's own file system
+        run: |
+          set -x
+          test "$(id -un)" = dotfiles
+          # The checkout is on Windows' drive, under /mnt, and owned by Windows' user. Trust it
+          # in a global config of its own: a local clone ignores safe.directory given with -c.
+          trust=$(mktemp)
+          git config --file "$trust" safe.directory '*'
+          GIT_CONFIG_GLOBAL=$trust git clone -q --no-checkout "$PWD" ~/.dotfiles
+          git -C ~/.dotfiles checkout -q --detach "$(GIT_CONFIG_GLOBAL=$trust git rev-parse HEAD)"
+          rm "$trust"
+
+      - name: Set up Git signing, an in-memory credential helper and a value for the push guard
+        run: |
+          cd "$HOME"
+          umask 077
+          mkdir -p ~/.ssh ~/.config/dotfiles
+          ssh-keygen -q -t ed25519 -N '' -C ci -f ~/.ssh/id_ed25519
+          git config --global credential.helper cache
+          echo ci-private-value.example > ~/.config/dotfiles/private-values
+
+      - name: Run bootstrap.sh, which runs ./install.sh
+        run: |
+          cd ~/.dotfiles
+          ./bootstrap.sh < /dev/null | tee /tmp/bootstrap.out
+          set -x
+          grep -x "==> Using $HOME/.dotfiles as it is, on a detached HEAD" /tmp/bootstrap.out
+          grep -x '  gh auth login' /tmp/bootstrap.out
+          grep -x '  claude auth login' /tmp/bootstrap.out
+          grep -Fx 'Everything looks good.' /tmp/bootstrap.out
+
+      - name: Run ./update.sh, which reruns ./install.sh and runs the doctor
+        run: |
+          cd ~/.dotfiles
+          ./update.sh < /dev/null | tee /tmp/update.out
+          set -x
+          grep -x "==> Not pulling $HOME/.dotfiles, since it's on a detached HEAD" /tmp/update.out
+          grep -x '==> Done. Open a new terminal to use the new setup.' /tmp/update.out
+          grep -Fx 'Everything looks good.' /tmp/update.out
+
+      - name: Run the doctor and check that only sign-ins are pending
+        run: |
+          cd ~/.dotfiles
+          ./doctor.sh | tee /tmp/doctor.out
+          test "$(grep -c ' (expected in CI)$' /tmp/doctor.out)" = 3
+          grep -Fx 'Everything looks good.' /tmp/doctor.out
+          POWERLEVEL9K_DISABLE_GITSTATUS=true zsh -i -c 'dotfiles doctor --help' | grep -F 'Checks this machine'
+
+      - name: Check that Git runs the push guard
+        run: |
+          git init -q -b main ~/guard-check
+          cd ~/guard-check
+          test "$(git config credential.helper)" = cache
+          # Two message lines count as one location, plus 21 matching file lines.
+          for n in {1..21}; do echo ci-private-value.example; done > report.txt
+          git add report.txt
+          git commit -q -m ci-private-value.example -m ci-private-value.example
+          # Only the annotated tag introduces a commit. Neither the deletion nor
+          # the non-commit tag should exclude it. Nothing is actually pushed.
+          git tag -a check-tag -m check
+          zero=$(printf '%040d' 0)
+          echo "refs/tags/gone $zero refs/tags/gone $(git rev-parse HEAD)" > refs
+          echo "refs/tags/check-tree $(git rev-parse 'HEAD^{tree}') refs/tags/check-tree $(git rev-parse HEAD)" >> refs
+          echo "refs/tags/check-tag $(git rev-parse check-tag) refs/tags/check-tag $zero" >> refs
+          if git hook run --to-stdin=refs pre-push -- origin "https://github.com/$GITHUB_REPOSITORY" 2> guard.err; then
+            echo "The push guard let the test value through" >&2
+            exit 1
+          fi
+          cat guard.err
+          grep -F 'its message: the value on line 1 of the list' guard.err
+          test "$(grep -c 'the value on line 1 of the list' guard.err)" = 20
+          grep -Fx '  and 2 more' guard.err
+
+      - name: Check the setup in WSL
+        run: |
+          set -x
+          export POWERLEVEL9K_DISABLE_GITSTATUS=true
+          # It is WSL, with Windows' programs on PATH
+          test -n "$WSL_DISTRO_NAME"
+          grep -qi microsoft /proc/version
+          command -v cmd.exe | grep '^/mnt/'
+          # zsh is the login shell
+          test "$(getent passwd "$USER" | cut -d: -f7)" = "$(command -v zsh)"
+          # A new shell runs the Linux tools, not ones on Windows' PATH, such as Windows' npm
+          zsh -i -c '
+            for tool in gh fzf zoxide delta mise claude copilot node npm python3 rg; do
+              resolved=$(command -v "$tool") || { echo "Missing $tool" >&2; exit 1; }
+              echo "$tool: $resolved"
+              [[ -n "$resolved" && "$resolved" != /mnt/* ]] || exit 1
+            done'
+
+  windows:
+    # Windows itself, without WSL: install.ps1, in PowerShell 7, and in Windows PowerShell 5.1,
+    # which a new machine has before PowerShell 7 is installed.
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [ pwsh, powershell ]
+
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the checkout has LF line endings, which the bash scripts need
+        run: |
+          # Git for Windows checks text files out with CRLF unless .gitattributes says otherwise
+          $crlf = git ls-files --eol | Select-String 'w/crlf'
+          if ($crlf) { $crlf; throw 'These files have CRLF line endings in the checkout' }
+
+      - name: Give Claude Code instructions and settings of this machine's own
+        run: |
+          New-Item -ItemType Directory -Force "$HOME\.claude" | Out-Null
+          Set-Content -LiteralPath "$HOME\.claude\CLAUDE.md" -Value '# This machine'
+          Set-Content -LiteralPath "$HOME\.claude\settings.json" -Value '{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{"Notification":[{"hooks":[{"type":"command","command":"my-hook.sh"}]}]}}'
+
+      - name: Run install.ps1 twice, in ${{ matrix.shell }}
+        run: |
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+          if ($LASTEXITCODE) { throw "install.ps1 failed: $LASTEXITCODE" }
+          $second = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 2>&1 | Out-String
+          $second
+          if ($LASTEXITCODE) { throw "install.ps1 failed the second time: $LASTEXITCODE" }
+          # the second run finds everything in place
+          if ($second -match 'now (reads|uses|loads)') { throw 'The second run changed the setup' }
+
+      - name: Check Claude Code's instructions, settings and skills
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          $repo = (Get-Location).Path
+          $repoForBash = $repo -replace '\\', '/'
+          # ~/.claude/CLAUDE.md imports the shared instructions once, above this machine's own
+          $instructions = Get-Content ~/.claude/CLAUDE.md
+          $instructions
+          Assert (@($instructions | Where-Object { $_ -ceq "@$repoForBash/claude/CLAUDE.md" }).Count -eq 1) 'the import, once'
+          Assert ($instructions -contains '# This machine') "this machine's instructions"
+          # the shared status line and notification hook as Git Bash commands, after this machine's own hook
+          Get-Content ~/.claude/settings.json
+          $settings = Get-Content -Raw ~/.claude/settings.json | ConvertFrom-Json
+          Assert ($settings.statusLine.command -ceq "$repoForBash/claude/statusline.sh") 'the status line'
+          $hooks = @($settings.hooks.Notification | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
+          Assert (($hooks -join ',') -ceq "my-hook.sh,$repoForBash/claude/notify.sh") 'the notification hooks'
+          Assert ($settings.permissions.allow -contains 'Bash(ls:*)') "this machine's permissions"
+          # each skill is a junction into skills/, for both agents
+          foreach ($skill in Get-ChildItem skills -Directory) {
+            foreach ($skillsFolder in "$HOME\.claude\skills", "$HOME\.copilot\skills") {
+              $link = Get-Item -Force (Join-Path $skillsFolder $skill.Name)
+              Assert ($link.LinkType -eq 'Junction' -and @($link.Target)[0] -eq $skill.FullName) "$($skill.Name) in $skillsFolder"
+            }
+          }
+
+      - name: Check the status line and notification hook in Git Bash, as Claude Code runs them
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          # Not bash from PATH, which can be WSL's
+          $bash = 'C:\Program Files\Git\bin\bash.exe'
+          jq --version
+          $settings = Get-Content -Raw ~/.claude/settings.json | ConvertFrom-Json
+          # Claude Code on Windows gives the folder with backslashes
+          $repo = (Get-Location).Path
+          $name = Split-Path -Leaf $repo
+          $session = @{ model = @{ display_name = 'Opus' }; workspace = @{ current_dir = $repo }; context_window = @{ used_percentage = 23.4 } } | ConvertTo-Json -Compress
+          $line = $session | & $bash -c $settings.statusLine.command
+          $line
+          if ($line -cnotmatch "^Opus $([char]0xB7) $([regex]::Escape($name)) \(.+\) $([char]0xB7) 23% context$") { throw 'Unexpected status line' }
+          # Windows Terminal gets a notification, and other terminals the bell
+          $notify = (@($settings.hooks.Notification)[-1]).hooks[0].command
+          $notification = '{"notification_type": "permission_prompt", "message": "Claude needs your permission", "cwd": "C:\\x\\dotfiles"}'
+          $env:WT_SESSION = 'ci'
+          $sequence = ($notification | & $bash -c $notify | ConvertFrom-Json).terminalSequence
+          if ($sequence -cne "$([char]27)]9;Claude Code: dotfiles: Claude needs your permission$([char]7)") { throw "Unexpected sequence for Windows Terminal: $sequence" }
+          Remove-Item env:WT_SESSION
+          $sequence = ($notification | & $bash -c $notify | ConvertFrom-Json).terminalSequence
+          if ($sequence -cne [string][char]7) { throw "Unexpected sequence for another terminal: $sequence" }
+
+      - name: Check that the installers install Git for Windows, PowerShell 7 and jq with winget
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # This edits the machine's PATH in the registry. A GitHub-hosted runner is thrown
+          # away after the job, but a self-hosted one would keep the edit if the job were
+          # cancelled in the middle.
+          Assert ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') 'a GitHub-hosted runner'
+          # The installers look for a program on PATH, and then in the user's and the machine's
+          # PATH in the registry, which new programs get. To hide a program, a run leaves the
+          # folders it's in out of all three, and then puts the registry back as it was, with
+          # its %VARIABLES% unexpanded.
+          $keys = @{ User = 'HKCU:\Environment'; Machine = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' }
+          $saved = @{}
+          $kinds = @{}
+          foreach ($scope in $keys.Keys) {
+            $key = Get-Item -LiteralPath $keys[$scope]
+            $saved[$scope] = $key.GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+            if ($null -ne $saved[$scope]) { $kinds[$scope] = $key.GetValueKind('Path') }
+          }
+          function Restore-RegistryPath {
+            foreach ($scope in $keys.Keys) {
+              if ($null -eq $saved[$scope]) { Remove-ItemProperty -LiteralPath $keys[$scope] -Name Path -ErrorAction Ignore }
+              else { Set-ItemProperty -LiteralPath $keys[$scope] -Name Path -Value $saved[$scope] -Type $kinds[$scope] }
+            }
+          }
+          function Remove-Folders([string]$Path, [string[]]$Folders) {
+            @($Path -split ';' | Where-Object { $_ -and $Folders -notcontains [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }) -join ';'
+          }
+          $hidden = @{}
+          foreach ($name in 'git.exe', 'pwsh.exe', 'jq.exe', 'winget.exe') {
+            $hidden[$name] = @(Get-Command $name -All -CommandType Application -ErrorAction Ignore | ForEach-Object { (Split-Path -Parent $_.Source).TrimEnd('\') } | Sort-Object -Unique)
+          }
+          foreach ($name in 'git.exe', 'pwsh.exe', 'jq.exe') { Assert ($hidden[$name].Count -gt 0) "$name on the runner" }
+          $ids = @{ 'git.exe' = 'Git.Git'; 'pwsh.exe' = 'Microsoft.PowerShell'; 'jq.exe' = 'jqlang.jq' }
+
+          # A stand-in for winget logs how it was run. Unless told to fail, it installs the
+          # package as winget does the first time: it adds the package's folder, from
+          # FAKE_WINGET_FOLDERS, to the user's PATH in the registry, which programs already
+          # running don't have on theirs.
+          $fake = Join-Path $env:RUNNER_TEMP 'fake winget'
+          $brokenFolder = Join-Path $env:RUNNER_TEMP 'broken winget'
+          New-Item -ItemType Directory -Force $fake, $brokenFolder | Out-Null
+          Set-Content -LiteralPath "$fake\winget.cmd" -Value '@echo off', 'echo %*>> "%FAKE_WINGET_LOG%"', 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0fake-winget.ps1"', 'exit /b %ERRORLEVEL%'
+          Set-Content -LiteralPath "$fake\fake-winget.ps1" -Value @'
+          # How winget was run, from the log's last line
+          $line = @(Get-Content -LiteralPath $env:FAKE_WINGET_LOG)[-1]
+          # A winget older than --no-upgrade rejects it, with APPINSTALLER_CLI_ERROR_INVALID_CL_ARGUMENTS
+          if ($env:FAKE_WINGET_OLD -and $line -match '--no-upgrade') { exit -1978335230 }
+          if ([int]$env:FAKE_WINGET_EXIT) { exit ([int]$env:FAKE_WINGET_EXIT) }
+          $id = if ($line -match '--id (\S+)') { $Matches[1] }
+          foreach ($entry in ($env:FAKE_WINGET_FOLDERS -split '\|')) {
+            $entryId, $folder = $entry -split '>', 2
+            if ($folder -and $entryId -eq $id) {
+              [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$folder", 'User')
+            }
+          }
+          '@
+          Set-Content -LiteralPath "$brokenFolder\winget.exe" -Value 'not a program'
+          $env:FAKE_WINGET_LOG = "$fake\winget.log"
+          # Not $claudeConfig, which PowerShell would take for Invoke-Install's $ClaudeConfig
+          $defaultClaudeConfig = Join-Path $env:RUNNER_TEMP 'winget claude'
+          Remove-Item env:CLAUDE_CODE_GIT_BASH_PATH -ErrorAction Ignore
+          # Not from PATH, which may leave PowerShell 7 out
+          $matrixShell = (Get-Command ${{ matrix.shell }} -CommandType Application | Select-Object -First 1).Source
+          $windowsPowerShell = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
+          $basePath = $env:Path
+          $programFiles = $env:ProgramFiles
+          $programFilesX86 = ${env:ProgramFiles(x86)}
+          $programW6432 = $env:ProgramW6432
+
+          # Runs an installer as a profile might, with PowerShell 7 stopping on a native
+          # command's exit code, without the programs in $Hide, and with the stand-in for winget,
+          # a winget.exe that can't start, or no winget. With -NoFolder, the stand-in leaves the
+          # program off PATH, and with -OldWinget, it rejects --no-upgrade, as a winget older
+          # than that option does. Returns the installer's output on one line.
+          # PowerShell 7 puts its own folder first on PATH, so only Windows PowerShell 5.1, with
+          # -InWindowsPowerShell, can run an installer that doesn't find PowerShell 7.
+          function Invoke-Install([string]$Script, [string[]]$Hide, $WingetExit = 0, [string]$Winget = 'fake', [switch]$NoFolder, [switch]$OldWinget, [switch]$InWindowsPowerShell, [string]$ClaudeConfig) {
+            $folders = @(foreach ($name in $Hide) { $hidden[$name] })
+            if ($Winget -eq 'none') { $folders += $hidden['winget.exe'] }
+            $entries = @(foreach ($name in $Hide) { "$($ids[$name])>$(@($hidden[$name])[0])" })
+            $env:FAKE_WINGET_FOLDERS = if ($NoFolder) { '' } else { $entries -join '|' }
+            $env:FAKE_WINGET_EXIT = $WingetExit
+            $env:FAKE_WINGET_OLD = if ($OldWinget) { '1' } else { '' }
+            $env:CLAUDE_CONFIG_DIR = if ($ClaudeConfig) { $ClaudeConfig } else { $defaultClaudeConfig }
+            Remove-Item -Force -ErrorAction Ignore $env:FAKE_WINGET_LOG
+            try {
+              foreach ($scope in $keys.Keys) {
+                if ($null -ne $saved[$scope]) { Set-ItemProperty -LiteralPath $keys[$scope] -Name Path -Value (Remove-Folders $saved[$scope] $folders) -Type $kinds[$scope] }
+              }
+              $path = Remove-Folders $basePath $folders
+              $env:Path = switch ($Winget) { 'fake' { "$fake;$path" } 'broken' { "$brokenFolder;$fake;$path" } default { $path } }
+              # The installer, like Claude Code, also looks for Git Bash where Git for Windows
+              # installs it for everyone on the PC. A new 64-bit process sets ProgramFiles
+              # from ProgramW6432, so that one hides the folder too.
+              if ($Hide -contains 'git.exe') {
+                $env:ProgramW6432 = Join-Path $env:RUNNER_TEMP 'no programs'
+                $env:ProgramFiles = $env:ProgramW6432
+                ${env:ProgramFiles(x86)} = $env:ProgramW6432
+              }
+              $shell = if ($InWindowsPowerShell) { $windowsPowerShell } else { $matrixShell }
+              $output = & $shell -NoProfile -ExecutionPolicy Bypass -Command "`$PSNativeCommandUseErrorActionPreference = `$true; & '.\$Script'" 2>&1 | Out-String
+              $exit = $LASTEXITCODE
+            } finally {
+              $env:Path = $basePath
+              $env:ProgramFiles = $programFiles
+              ${env:ProgramFiles(x86)} = $programFilesX86
+              $env:ProgramW6432 = $programW6432
+              Restore-RegistryPath
+            }
+            $output | Out-Host
+            if ($exit) { throw "$Script failed: $exit" }
+            # Windows PowerShell 5.1 wraps long warnings
+            $output -replace '\s+', ' '
+          }
+          function Get-WingetLog { (@(Get-Content -LiteralPath $env:FAKE_WINGET_LOG -ErrorAction Ignore) -join '|') }
+          function Get-WingetInstall([string[]]$Id) { @(foreach ($one in $Id) { "install --exact --id $one --source winget --no-upgrade" }) -join '|' }
+
+          # with everything installed, it sets up the throwaway Claude profile, and leaves
+          # winget alone
+          $output = Invoke-Install claude\install.ps1
+          Assert ($output -match [regex]::Escape("through $defaultClaudeConfig\")) 'the throwaway Claude profile'
+          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'no winget from claude\install.ps1 when everything is installed'
+          $null = Invoke-Install pwsh\install.ps1
+          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'no winget from pwsh\install.ps1 when everything is installed'
+
+          # jq: when winget fails, it gives winget's exit code, as winget lists them, says what
+          # to do, and goes on
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -WingetExit -1978335212
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall jqlang.jq)) 'winget install jq'
+          Assert ($output -match "winget couldn't install jq \(exit code 0x8A150014\), so Claude Code's status line shows only 'Claude Code'.* If you declined winget's terms or an approval prompt, rerun install\.ps1 and accept them; otherwise fix what winget reported and rerun it\. Or install jq another way\.") 'the warning when winget fails'
+          # a winget older than --no-upgrade rejects it, so it installs jq, which winget can
+          # upgrade without asking anything, without it
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -OldWinget
+          Assert ((Get-WingetLog) -ceq ((Get-WingetInstall jqlang.jq) + '|install --exact --id jqlang.jq --source winget')) 'winget install jq again, without --no-upgrade'
+          Assert ($output -match 'Installed jq\.') 'jq installed with an old winget'
+          Assert ($output -notmatch 'WARNING') 'no warning when an old winget installs jq'
+          # when winget can't start, or there's no winget, it says so and goes on
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -Winget broken
+          Assert (-not (Test-Path -LiteralPath $env:FAKE_WINGET_LOG)) 'the broken winget ran'
+          Assert ($output -match "winget couldn't install jq \(it couldn't start: .*\), .* Fix that and rerun install\.ps1\. Or install jq another way\.") "the warning when winget can't start"
+          Assert ($output -notmatch 'declined') "no advice about declining when winget can't start"
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -Winget none
+          Assert ($output -match "jq isn't installed, .* There's no winget to install it with") 'the warning without winget'
+          # when jq is installed but not on PATH, winget says so, or leaves it off PATH, and it
+          # says to add it
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -WingetExit -1978335135
+          Assert ($output -match "jq is already installed, but it isn't on PATH, so Claude Code's status line .* Add the folder it's in to your PATH, then rerun install\.ps1\.") 'the warning when jq is installed already'
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe -NoFolder
+          Assert ($output -match "winget installed jq, but it isn't on PATH, .* Add the folder it's in to your PATH") 'the warning when winget leaves jq off PATH'
+          # when winget installs it, it finds it through the folder winget added to the user's
+          # PATH, and says to reopen the app Claude Code runs in, with no warning
+          $output = Invoke-Install claude\install.ps1 -Hide jq.exe
+          Assert ($output -match "Installing jq with winget, for Claude Code's status line and notifications") 'what it installs'
+          Assert ($output -match 'Installed jq\. Close and reopen the app Claude Code runs in') 'jq installed'
+          Assert ($output -notmatch 'WARNING') 'no warning when jq is installed'
+
+          # Git for Windows, whose Git Bash runs the status line and notifications
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe -WingetExit 1
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git)) 'winget install Git for Windows'
+          Assert ($output -match "winget couldn't install Git for Windows \(exit code 0x00000001\), so Claude Code's shared status line and notifications weren't added .* Or install Git for you alone, which needs no administrator's approval, with winget install --exact --id Git\.Git --source winget --scope user, then rerun install\.ps1\. Don't if you run Claude Code as administrator") 'the warning when Git for Windows fails'
+          Assert ($output -match [regex]::Escape("weren't added to $defaultClaudeConfig\settings.json")) 'the throwaway Claude profile without Git for Windows'
+          # a winget older than --no-upgrade gets a warning to update it, since an upgrade of
+          # Git for Windows may ask for an administrator's approval
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe -OldWinget
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git)) 'no winget install of Git for Windows without --no-upgrade'
+          Assert ($output -match "winget couldn't install Git for Windows \(exit code 0x8A150002, an option it doesn't know\), .* Update App Installer, which has winget, from the Microsoft Store, then rerun install\.ps1\.") 'the warning when winget is too old'
+          Assert ($output -notmatch 'declined') 'no advice about declining when winget is too old'
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe -WingetExit -1978335135
+          Assert ($output -match "Git for Windows is already installed, but it isn't on PATH, .* Add its cmd folder to your PATH, or set CLAUDE_CODE_GIT_BASH_PATH to its bin\\bash\.exe as an environment variable for your account, then reopen the terminal and rerun install\.ps1\. Git installed for you alone is in %LOCALAPPDATA%\\Programs\\Git, which any program you run can change") 'the warning when Git for Windows is installed already'
+          # on a new machine, with neither, it installs Git for Windows, adds the settings that
+          # need it, and then installs jq
+          $newMachine = Join-Path $env:RUNNER_TEMP 'new machine claude'
+          $output = Invoke-Install claude\install.ps1 -Hide git.exe, jq.exe -ClaudeConfig $newMachine
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Git.Git, jqlang.jq)) 'winget install Git for Windows, then jq'
+          Assert ($output -match "Installing Git for Windows with winget, for Claude Code's status line and notifications, which run in Git Bash Installed Git for Windows\. Close and reopen the app Claude Code runs in, .* so it finds Git Bash\. .*Claude Code now uses the shared status line and notifications.* Installed jq\.") 'Git for Windows, then the settings, then jq'
+          Assert (Test-Path -LiteralPath (Join-Path $newMachine 'settings.json') -PathType Leaf) 'the settings written'
+          Assert ($output -notmatch 'WARNING') 'no warning on a new machine'
+
+          # PowerShell 7, as on a new machine, where Windows PowerShell 5.1 runs the installer
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -WingetExit 1 -InWindowsPowerShell
+          Assert ((Get-WingetLog) -ceq (Get-WingetInstall Microsoft.PowerShell)) 'winget install PowerShell 7'
+          Assert ($output -match "winget couldn't install PowerShell 7 \(exit code 0x00000001\), so the shared PowerShell profile wasn't set up") 'the warning when PowerShell 7 fails'
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -WingetExit -1978335135 -InWindowsPowerShell
+          Assert ($output -match "PowerShell 7 is already installed, but it isn't on PATH, .* Turn on its pwsh\.exe alias in Settings, .* or add its folder, such as C:\\Program Files\\PowerShell\\7, to your PATH, then rerun install\.ps1\.") 'the warning when PowerShell 7 is installed already'
+          $output = Invoke-Install pwsh\install.ps1 -Hide pwsh.exe -InWindowsPowerShell
+          Assert ($output -match 'Installed PowerShell 7\. Close and reopen your terminal, and use PowerShell 7, pwsh, from now on\.') 'PowerShell 7 installed'
+          Assert ($output -notmatch 'WARNING') 'no warning when PowerShell 7 is installed'
+
+          # the registry's PATHs are as they were
+          foreach ($scope in $keys.Keys) {
+            $key = Get-Item -LiteralPath $keys[$scope]
+            Assert ($key.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -ceq $saved[$scope]) "the $scope PATH put back"
+            if ($null -ne $saved[$scope]) { Assert ($key.GetValueKind('Path') -eq $kinds[$scope]) "the $scope PATH's kind put back" }
+          }
+
+      - name: Check that the installer uses the selected Claude profile
+        run: |
+          $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'another profile'
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\claude\install.ps1
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\skills\install.ps1
+          $repoForBash = (Get-Location).Path -replace '\\', '/'
+          if ((Get-Content "$env:CLAUDE_CONFIG_DIR\CLAUDE.md") -notcontains "@$repoForBash/claude/CLAUDE.md") { throw 'No import in the selected profile' }
+          if (-not (Get-Content -Raw "$env:CLAUDE_CONFIG_DIR\settings.json" | ConvertFrom-Json).statusLine) { throw 'No status line in the selected profile' }
+          if ((Get-Item -Force "$env:CLAUDE_CONFIG_DIR\skills\clean-up-merged-pr").LinkType -ne 'Junction') { throw 'No skills in the selected profile' }
+
+      - name: Check that PowerShell 7 loads the shared profile
+        run: |
+          # Not -NoProfile: a new PowerShell 7, as you'd open one
+          $result = pwsh -NoLogo -NonInteractive -Command '"errors=$($Error.Count)"; "DOTFILESPATH=$env:DOTFILESPATH"; dotfiles update --help; dotfiles doctor; dotfiles --help' 2>&1 | Out-String
+          $result
+          if ($result -notmatch 'errors=0') { throw 'The profile had errors' }
+          if ($result -notmatch [regex]::Escape("DOTFILESPATH=$((Get-Location).Path)")) { throw "The profile didn't find the repo" }
+          # dotfiles update runs update.ps1, which explains itself when asked
+          if ($result -notmatch 'pulls this repo') { throw 'Unexpected dotfiles update --help' }
+          # dotfiles doctor runs a bash script elsewhere; on Windows it says what to run instead
+          if ($result -notmatch "dotfiles doctor isn't on Windows yet") { throw 'Unexpected dotfiles doctor' }
+          # anything else after dotfiles gets a usage that lists only what Windows has
+          if ($result -notmatch 'usage: dotfiles \[update\]') { throw 'Unexpected usage on Windows' }
+
+          # update.ps1 takes no options on Windows. Given some, it says so in one line on stderr,
+          # then shows the help and exits 2. --help exits 0, with nothing on stderr.
+          $stderrFile = Join-Path $env:RUNNER_TEMP 'dotfiles.err'
+          $result = pwsh -NoLogo -NonInteractive -Command 'dotfiles update --help; "help-exit=$LASTEXITCODE"; dotfiles update --admin extra; exit $LASTEXITCODE' 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $result
+          if ($result -notmatch 'help-exit=0') { throw "dotfiles update --help didn't exit 0" }
+          if ($code -ne 2) { throw "dotfiles update --admin extra exited $code, not 2" }
+          $expected = "error: update.ps1 doesn't take '--admin' 'extra' on Windows, so nothing was updated. To update, run it again with no options."
+          if ($stderr -notmatch '^[^\r\n]*\r?\n$' -or $stderr.TrimEnd() -cne $expected) { throw 'Not just the one error on stderr' }
+
+          # dotfiles update passes update.ps1 the arguments typed after it, and none when there
+          # are none. A stand-in update.ps1 shows what it got.
+          $stub = Join-Path $env:RUNNER_TEMP 'dotfiles stub'
+          New-Item -ItemType Directory -Force -Path $stub | Out-Null
+          Set-Content -LiteralPath (Join-Path $stub 'update.ps1') -Value '"update.ps1 got $($args.Count) [$($args -join ''|'')]"'
+          $env:DOTFILESPATH = $stub
+          $result = pwsh -NoLogo -NonInteractive -Command 'dotfiles update; dotfiles update --full extra' 2>&1 | Out-String
+          $result
+          if ($result -notmatch [regex]::Escape('update.ps1 got 0 []')) { throw 'dotfiles update passed update.ps1 an argument' }
+          if ($result -notmatch [regex]::Escape('update.ps1 got 2 [--full|extra]')) { throw "dotfiles update didn't pass update.ps1 its arguments" }
+
+      - name: Run update.ps1 in ${{ matrix.shell }}, in a clone of a local copy of the repo
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          function Invoke-Update {
+            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" 2>&1 | Out-String
+            $output | Out-Host
+            if ($LASTEXITCODE) { throw "update.ps1 failed: $LASTEXITCODE" }
+            $output
+          }
+          # A copy of the repo on main stands in for GitHub, and this machine's clone of it
+          # has a space in its path. Claude Code and Copilot CLI get profiles of their own, so
+          # the clone's install.ps1 leaves the checkout's setup alone.
+          $origin = Join-Path $env:RUNNER_TEMP 'origin'
+          $clone = Join-Path $env:RUNNER_TEMP 'dotfiles clone'
+          git clone -q . $origin
+          git -C $origin switch -q -C main
+          git clone -q $origin $clone
+          $env:CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'update claude'
+          $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'update copilot'
+          $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '--allow-empty', '-m'
+
+          # given an option, which it doesn't take, it stops before the pull: one line on stderr
+          # that names the option, then the help, and exit code 2. --help exits 0.
+          git -C $origin @commit 'Something new on main'
+          $stderrFile = Join-Path $env:RUNNER_TEMP 'update.err'
+          $help = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --full 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $help
+          $expected = "error: update.ps1 doesn't take '--full' on Windows, so nothing was updated. To update, run it again with no options."
+          Assert ($code -eq 2) "exit code 2 for an option, not $code"
+          Assert ($stderr -match '^[^\r\n]*\r?\n$' -and $stderr.TrimEnd() -ceq $expected) 'one line on stderr for an option'
+          Assert ($help -match 'pulls this repo') 'the help after the error'
+          Assert ($help -notmatch '==>') 'no steps after an option'
+          Assert ((git -C $clone rev-parse HEAD) -ne (git -C $origin rev-parse HEAD)) 'no pull after an option'
+          $help = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --help 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $help
+          Assert ($code -eq 0) "exit code 0 for --help, not $code"
+          Assert ($help -match 'pulls this repo') 'the help for --help'
+          Assert (-not $stderr) 'nothing on stderr for --help'
+
+          # it pulls main, lists what's new and reruns install.ps1
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull'
+          Assert ($output -match '(?m)^  Something new on main\r?$') "what's new"
+          Assert ((git -C $clone rev-parse HEAD) -eq (git -C $origin rev-parse HEAD)) 'the clone is up to date'
+          Assert ($output -match 'now reads the shared instructions') 'install.ps1 ran'
+          Assert ($output -match '==> Done\. Open a new terminal to use the new setup\.') 'done'
+
+          # what's new reads as UTF-8, in a console with another code page
+          $subject = "Windows$([char]0x2019) temp folder"
+          git -C $origin @commit $subject
+          [Console]::OutputEncoding = [System.Text.Encoding]::GetEncoding(437)
+          $output = & "$clone\update.ps1" | Out-String
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          Assert ($output -match "(?m)^  $subject\r?$") 'a curly quote in a subject'
+
+          # it leaves a clone with uncommitted changes, or on a detached HEAD, as it is
+          git -C $origin @commit 'Not pulled yet'
+          Set-Content -LiteralPath "$clone\work.txt" -Value 'work in progress'
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Not pulling $clone, since it has uncommitted changes")) 'uncommitted changes'
+          Remove-Item -LiteralPath "$clone\work.txt"
+          git -C $clone switch -q --detach
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Not pulling $clone, since it's on a detached HEAD")) 'a detached HEAD'
+          Assert ((git -C $clone rev-parse HEAD) -ne (git -C $origin rev-parse HEAD)) 'the clone was left as it was'
+
+          # a pull that fails stops it, before install.ps1
+          git -C $clone switch -q main
+          git -C $clone @commit 'Only on this machine'
+          $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" 2>&1 | Out-String
+          $output
+          Assert ($LASTEXITCODE -ne 0) 'a failed pull exits with an error'
+          Assert ($output -match "couldn't pull") 'the failed pull'
+          Assert ($output -notmatch 'Running install\.ps1') 'install.ps1 after a failed pull'
+
+          # once the clone is fixed, it pulls again. This also leaves $LASTEXITCODE at 0, which
+          # the step exits with.
+          git -C $clone reset -q --hard origin/main
+          $output = Invoke-Update
+          Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull after a fix'
+          Assert ($output -match '==> Done\.') 'done after a fix'
+
   report:
     # After the weekly run: open an issue if a job didn't pass, or comment on the one that's
     # open, and close it once a weekly run passes again. Only for runs on main, which the
     # issue is about.
     if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.report)
-    needs: [ shellcheck, install, codespaces ]
+    needs: [ shellcheck, install, codespaces, wsl, windows ]
     runs-on: ubuntu-latest
     permissions:
       issues: write

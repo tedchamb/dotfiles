@@ -21,6 +21,7 @@ esac
 # shellcheck source=lib/system-packages.sh
 source "$scriptDir/../lib/system-packages.sh"
 if [[ "$(systemPackageManager)" == pacman ]] && ! command -v delta &> /dev/null; then
+  if [[ "${DOTFILES_RELEASE_QUERY:-}" == 1 ]]; then exit 0; fi
   installSystemPackage "" git-delta
 fi
 
