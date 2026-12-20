@@ -308,6 +308,33 @@ second=$(cd "$HOME/two/project" && pwd -P)
   head=0000000000000000000000000000000000000000
   if checkBranches 01 2> /dev/null; then exit 1; else test "$?" = 2; fi
 )
+(
+  git clone -q "$HOME/origin.git" "$HOME/fork-test"
+  cd "$HOME/fork-test"
+  head=$(git rev-parse HEAD)
+  extra=$(echo 'fork fix' | g commit-tree 'HEAD^{tree}' -p HEAD)
+  git remote add contributor https://github.com/user/project.git
+  git config remote.contributor.fetch '+refs/heads/other:refs/remotes/contributor/other'
+  for b in alias by-url narrow user/main unrelated; do git branch "$b" "$extra"; done
+  git config branch.alias.remote origin
+  git config branch.alias.merge refs/pull/12/head
+  git config branch.by-url.remote git@github.com:user/project.git
+  git config branch.by-url.merge refs/heads/main
+  git config branch.narrow.remote contributor
+  git config branch.narrow.merge refs/heads/main
+  git config branch.unrelated.remote origin
+  git config branch.unrelated.merge refs/heads/main
+  forkCheck() {
+    bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main --pr 12 origin github.com/user/project "$@"
+  }
+  if forkCheck > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -c '^Branch ' "$HOME/fork.log")" = 4
+  for b in alias by-url narrow user/main; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
+  git worktree add -q "$HOME/alias copy" alias
+  if forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+)
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
 printf '%s\n' '*.local' >> "$first/.git/info/exclude"
@@ -392,9 +419,18 @@ checkLink "$legacy"
   if checks worktree "$HOME/unknown" > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   git clone -q "$HOME/origin.git" "$HOME/own"
   checks clone "$HOME/own" > "$HOME/preflight"
+  git -C "$HOME/own" worktree add -q --detach "$HOME/dependent"
+  if checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$HOME/dependent" "$HOME/preflight"
+  git -C "$HOME/own" worktree remove "$HOME/dependent"
   g -C "$HOME/own" commit -q --allow-empty -m unpublished
   if checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
   grep -Fq "$(git -C "$HOME/own" rev-parse HEAD)" "$HOME/preflight"
+  for n in 2 3 4; do g -C "$HOME/own" commit -q --allow-empty -m "extra $n"; done
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" clone - - "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '1 more' "$HOME/preflight"
+  if SHOW_ALL_COMMITS=1 checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -Ec '^[0-9a-f]{40}$' "$HOME/preflight")" = 4
   if [[ $(git merge-tree -h 2>&1) == *merge-base* ]]; then
     reworded=$(echo reworded | g commit-tree 'HEAD^{tree}' -p 'HEAD^')
     git branch equivalent "$reworded"

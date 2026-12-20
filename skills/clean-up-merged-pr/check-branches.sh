@@ -10,22 +10,74 @@ shift 3
 git cat-file -e "$head^{commit}" || fail "missing PR head"
 git cat-file -e "$default^{commit}" || fail "missing default ref"
 
-if [[ $name != "${default#refs/remotes/origin/}" ]]; then
-  # Prefix the names so awk doesn't compare numeric branch names as numbers.
-  matches=$(git for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads |
-    awk -v n="$name" '"b" $1 == "b" n || $2 == "refs/remotes/origin/" n { print $1 }') ||
-    fail "can't list local branches"
-  while IFS= read -r branch; do
-    if [[ -n $branch ]]; then set -- "$@" "$branch"; fi
-  done <<< "$matches"
+pr='' base=origin fork=-
+if [[ ${1:-} == --pr ]]; then
+  [[ $# -ge 4 && $2 =~ ^[0-9]+$ && $3 =~ ^[A-Za-z0-9_.-]+$ ]] || fail "invalid PR or base remote"
+  [[ $4 == - || $4 =~ ^[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "invalid fork"
+  pr=$2 base=$3 fork=$4
+  shift 4
 fi
 
+# Read the configured merge ref even if a URL remote or narrow fetch refspec
+# leaves %(upstream) empty. Keep URLs inside the pipeline, never in diagnostics.
+config() {
+  local pair
+  { git config -z --get-regexp '^(branch\..*\.(remote|merge)|remote\..*\.url)$' || [[ $? == 1 ]]; } |
+    while IFS= read -r -d '' pair; do
+      [[ $pair != *$'\t'* && ${pair#*$'\n'} != *$'\n'* ]] || fail "unexpected multiline configuration"
+      printf 'config\t%s\t%s\n' "${pair%%$'\n'*}" "${pair#*$'\n'}"
+    done
+}
+
+main=$(git rev-parse --show-toplevel)
+matches=$({
+  for b in "$@"; do printf 'explicit\t%s\n' "$b"; done
+  config || exit 2
+  git for-each-ref --format='ref%09%(refname:lstrip=2)%09%(worktreepath)' refs/heads
+} | awk -F'\t' -v pr="$pr" -v base="$base" -v fork="$fork" -v name="$name" -v def="${default#refs/remotes/origin/}" '
+  function repo(url) {
+    sub(/^[a-zA-Z+]+:\/\//, "", url); sub(/^[^\/]*@/, "", url)
+    sub(/:([0-9]+)?\//, "/", url); sub(/:/, "/", url)
+    sub(/\/$/, "", url); sub(/\.git$/, "", url)
+    return tolower(url)
+  }
+  BEGIN { split(fork, parts, "/") }
+  $1 == "explicit" { explicit["b" $2] = 1; next }
+  $1 == "config" {
+    key=$2
+    if (sub(/^remote\./, "", key)) { sub(/\.url$/, "", key); url[key]=$3 }
+    else {
+      sub(/^branch\./, "", key)
+      if (sub(/\.remote$/, "", key)) remote["b" key]=$3
+      else { sub(/\.merge$/, "", key); merge["b" key]=$3 }
+    }
+    next
+  }
+  $1 == "ref" {
+    b="b" $2; r=remote[b]; src=repo(r in url ? url[r] : r)
+    pull=(pr != "" && merge[b] == "refs/pull/" pr "/head")
+    tracks=(merge[b] == "refs/heads/" name)
+    if (fork == "-") {
+      matchHead=(name "" != def "" && (b == "b" name || (tracks && (r == base || (src != "" && src == repo(url[base]))))))
+    } else {
+      matchHead=(b == "b" parts[2] "/" name || (tracks && src == tolower(fork)) ||
+                 (b == "b" name && b != "b" def && r == ""))
+    }
+    if ((b in explicit) || pull || matchHead) {
+      if (NF != 3) exit 2
+      print $2 "\t" (explicit[b] ? "" : $3)
+      delete explicit[b]
+    }
+  }
+  END { for (b in explicit) exit 2 }') || fail "can't determine all local branches"
+
 status=0
-seen=' '
-for branch in "$@"; do
+while IFS=$'\t' read -r branch folder; do
+  [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
-  [[ $seen != *" $branch "* ]] || continue
-  seen+="$branch "
+  if [[ -n $pr && -n $folder && ! $folder -ef $main ]]; then
+    fail "inspect the linked worktree for $branch before merging: $(printf '%q' "$folder")"
+  fi
   ref=refs/heads/$branch
   if git merge-base --is-ancestor "$ref" "$head"; then continue
   elif [[ $? != 1 ]]; then fail "can't check $branch"; fi
@@ -36,5 +88,5 @@ for branch in "$@"; do
     printf 'Branch %s:\n%s\n' "$branch" "$commits"
     status=1
   fi
-done
+done <<< "$matches"
 exit "$status"

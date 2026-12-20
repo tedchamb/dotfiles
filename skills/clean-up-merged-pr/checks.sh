@@ -70,6 +70,10 @@ folderCheck() {
   fi
   [[ $(git -C "$path" rev-parse --show-toplevel) -ef $path ]] || fail "wrong checkout"
   admin=$(git -C "$path" rev-parse --absolute-git-dir)
+  if [[ $kind == clone ]]; then
+    out=$(git -C "$path" worktree list --porcelain | awk '/^worktree / && ++n>1')
+    report "Linked worktrees depending on this clone" "$out"
+  fi
   for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
     if [[ -e $admin/$f ]]; then report "Operation in progress" "$f"; fi
   done
@@ -93,7 +97,8 @@ folderCheck() {
       git -C "$path" reflog show --all --format=%H || exit 2
       echo HEAD
       git -C "$path" for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash
-    } | git -C "$path" rev-list "${exclude[@]}" --stdin | awk 'NR<=3')
+    } | git -C "$path" rev-list "${exclude[@]}" --stdin |
+      awk -v all="${SHOW_ALL_COMMITS:-0}" 'NR<=3 || all==1; END {if (NR>3 && all!=1) print NR-3 " more: rerun with SHOW_ALL_COMMITS=1"}')
   fi
   report "Local commits" "$out"
 }
@@ -101,11 +106,13 @@ folderCheck() {
 [[ $# -ge 4 ]] || fail "expected mode, PR head or -, default ref and target"
 mode=$1 head=$2 default=$3
 shift 3
-[[ $default == refs/remotes/origin/?* ]] || fail "invalid default ref"
-git cat-file -e "$default^{commit}"
+if [[ $mode != clone ]]; then
+  [[ $default == refs/remotes/origin/?* ]] || fail "invalid default ref"
+  git cat-file -e "$default^{commit}"
+fi
 if [[ $head != - ]]; then
   [[ $head =~ ^[0-9a-f]{40}$ ]] || fail "invalid head"
-  git cat-file -e "$head^{commit}"
+  if [[ $mode != clone ]]; then git cat-file -e "$head^{commit}"; fi
 fi
 branches=()
 case $mode in
@@ -116,6 +123,12 @@ case $mode in
     registered=$(git for-each-ref --format='%(refname)%09%(worktreepath)' "refs/heads/$1" |
       awk -F'\t' -v ref="refs/heads/$1" '$1 == ref {sub(/^[^\t]*\t/, ""); print}')
     shift
+    if [[ ${1:-} == --pr ]]; then
+      [[ $# -ge 4 ]] || fail "missing PR metadata"
+      branches+=("$1" "$2" "$3" "$4")
+      if [[ $4 != - ]]; then registered=; fi
+      shift 4
+    fi
     if [[ -n $registered && ! $registered -ef $main ]]; then
       for path in "$@"; do
         if [[ $path -ef $registered ]]; then registered=; break; fi
