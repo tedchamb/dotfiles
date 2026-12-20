@@ -35,7 +35,9 @@ matches=$({
   config || exit 2
   git for-each-ref --sort=objectname --format='ref%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)' refs/heads
 } | awk -F'\t' -v pr="$pr" -v base="$base" -v fork="$fork" -v name="$name" -v def="${default#refs/remotes/origin/}" '
-  function repo(url,    i, best) {
+  function repo(url,    i, best, original) {
+    if (url in cache) return cache[url]
+    original=url
     # Git applies the longest matching insteadOf prefix once.
     for (i=1; i<=rules; i++)
       if (index(url, prefix[i]) == 1 && length(prefix[i]) > length(prefix[best])) best=i
@@ -43,7 +45,9 @@ matches=$({
     sub(/^[a-zA-Z+]+:\/\//, "", url); sub(/^[^\/]*@/, "", url)
     sub(/:([0-9]+)?\//, "/", url); sub(/:/, "/", url)
     sub(/\/$/, "", url); sub(/\.git$/, "", url)
-    return tolower(url)
+    url=tolower(url)
+    sub(/^ssh\.github\.com\//, "github.com/", url)
+    return cache[original]=url
   }
   BEGIN { split(fork, parts, "/") }
   $1 == "explicit" { explicit["b" $2] = 1; next }
@@ -70,17 +74,16 @@ matches=$({
   $1 == "ref" {
     b="b" $2; r=remote[b]; src=repo(r in url ? url[r] : r)
     fromBase=(r == base || (src != "" && src == repo(url[base])))
-    pull=(pr != "" && fromBase && merge[b] == "refs/pull/" pr "/head")
+    unknown=(r != "" && r != base && fork != "-" && index(src,tolower(parts[1]) "/") != 1)
+    pull=(pr != "" && (fromBase || unknown) && merge[b] == "refs/pull/" pr "/head")
     tracks=(merge[b] == "refs/heads/" name)
     byName=(b == "b" name && b != "b" def)
-    if (fork == "-") {
-      matchHead=(byName || (tracks && fromBase))
-    } else {
-      matchHead=(byName || b == "b" parts[2] "/" name || (tracks && src == tolower(fork)))
-    }
-    if ((b in explicit) || pull || matchHead) {
+    verified=(tracks && (fork == "-" ? fromBase : src == tolower(fork)))
+    byOwner=(fork != "-" && b == "b" parts[2] "/" name)
+    if ((b in explicit) || pull || byName || byOwner || verified || (tracks && unknown)) {
       if (NF != 4) exit 2
-      print $2 "\t" $3 "\t" (explicit[b] ? "" : $4)
+      reason=(b in explicit) ? "checked worktree" : verified ? "head upstream" : (pull && fromBase) ? "PR ref" : "possible match, verify ownership"
+      print $2 "\t" $3 "\t" reason "\t" (explicit[b] ? "" : $4)
       delete explicit[b]
     }
   }
@@ -88,7 +91,7 @@ matches=$({
 
 status=0
 previous=''
-while IFS=$'\t' read -r branch tip folder; do
+while IFS=$'\t' read -r branch tip reason folder; do
   [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
   if [[ -n $pr && -n $folder && ! $folder -ef $main ]]; then
@@ -100,12 +103,12 @@ while IFS=$'\t' read -r branch tip folder; do
     if git merge-base --is-ancestor "$tip" "$head"; then commits=''
     elif [[ $? == 1 ]]; then
       commits=$(git log --no-show-signature --max-count=1001 --format='%h %s' "$tip" "^$head" "^$default" |
-        awk 'NR<=10 { print substr($0,1,100) } END { if (NR) print (NR>1000 ? "1000+" : NR) " found only here" }' |
+        awk 'NR<=10 { print substr($0,1,100) } END { if (NR) print (NR>1000 ? "1000+" : NR) " not in PR or default" }' |
         cat -v) || fail "can't list commits on $branch"
     else fail "can't check $branch"; fi
   fi
   if [[ $commits ]]; then
-    printf 'Branch %s:\n%s\n' "$branch" "$commits"
+    printf 'Branch %s:\n  %s\n%s\n' "$branch" "$reason" "$commits"
     status=1
   fi
 done <<< "$matches"

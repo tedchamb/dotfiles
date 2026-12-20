@@ -330,6 +330,12 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git branch rewritten "$extra"
   git config branch.rewritten.remote short
   git config branch.rewritten.merge refs/heads/main
+  git branch alternate "$extra"
+  git config branch.alternate.remote ssh://git@ssh.github.com:443/user/project.git
+  git config branch.alternate.merge refs/heads/main
+  git branch custom "$extra"
+  git config branch.custom.remote git@personal-alias:user/project.git
+  git config branch.custom.merge refs/heads/main
   git config branch.unrelated.remote origin
   git config branch.unrelated.merge refs/heads/main
   git branch other-pr "$extra"
@@ -339,8 +345,10 @@ second=$(cd "$HOME/two/project" && pwd -P)
     bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main --pr 12 origin github.com/user/project "$@"
   }
   if forkCheck > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
-  test "$(grep -c '^Branch ' "$HOME/fork.log")" = 5
-  for b in alias by-url narrow user/main rewritten; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
+  test "$(grep -c '^Branch ' "$HOME/fork.log")" = 7
+  for b in alias by-url narrow user/main rewritten alternate custom; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
+  if grep -Eq 'github.com|personal-alias' "$HOME/fork.log"; then exit 1; fi
+  [[ $(grep -A1 '^Branch alternate:' "$HOME/fork.log") == *"head upstream"* ]]
   git branch topic "$extra"
   git config branch.topic.remote origin
   git config branch.topic.merge refs/heads/main
@@ -348,7 +356,8 @@ second=$(cd "$HOME/two/project" && pwd -P)
       --pr 13 origin github.com/user/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
   grep -Fxq 'Branch topic:' "$HOME/topic.log"
   git worktree add -q "$HOME/alias copy" alias
-  if forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  if GIT_TRACE_SETUP="$HOME/omit.trace" forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  if grep -Fq "$HOME/alias copy" "$HOME/omit.trace"; then exit 1; fi
   if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
   test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
   git switch -q --detach
@@ -492,7 +501,7 @@ checkLink "$legacy"
   mkdir "$HOME/failing"
   cat > "$HOME/failing/git" <<'EOF'
 #!/usr/bin/env bash
-if [[ $1 == rev-list ]]; then
+if [[ $1 == rev-list || ( $1 == -C && $3 == rev-list ) ]]; then
   cat > /dev/null
   echo "$TEST_COMMIT"
   exit 11
@@ -503,6 +512,11 @@ EOF
   chmod +x "$HOME/failing/git"
   export TEST_COMMIT="$commit"
   if PATH="$HOME/failing:$PATH" checks first history > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  if PATH="$HOME/failing:$PATH" SHOW_ALL_COMMITS=1 checks clone "$HOME/own" > /dev/null 2>&1; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
 )
 relative="$HOME/relative worktree"
 if [[ $(git -C "$first" worktree add -h 2>&1) == *relative-paths* ]]; then
