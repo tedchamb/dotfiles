@@ -1204,6 +1204,23 @@ jobs:
           # dotfiles doctor runs a bash script elsewhere; on Windows it says what to run instead
           if ($result -notmatch "dotfiles doctor isn't on Windows yet") { throw 'Unexpected dotfiles doctor' }
 
+          # update.ps1 takes no options on Windows. Given one, it says so on stderr, then shows
+          # the help and exits 2; --help exits 0. Anything else after dotfiles gets a usage that
+          # lists only what Windows has.
+          $stderrFile = Join-Path $env:RUNNER_TEMP 'dotfiles.err'
+          $result = pwsh -NoLogo -NonInteractive -Command 'dotfiles update --full; exit $LASTEXITCODE' 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $result
+          if ($code -ne 2) { throw "dotfiles update --full exited $code, not 2" }
+          if ($stderr -notmatch '(?m)^update\.ps1 takes no options on Windows \(got --full\)\. Run: dotfiles update\r?$') { throw 'No error for dotfiles update --full' }
+          if ($result -notmatch 'pulls this repo') { throw 'No help after the error' }
+          pwsh -NoLogo -NonInteractive -Command 'dotfiles update --help; exit $LASTEXITCODE' | Out-Null
+          if ($LASTEXITCODE) { throw "dotfiles update --help exited $LASTEXITCODE" }
+          $result = pwsh -NoLogo -NonInteractive -Command 'dotfiles --help' 2>&1 | Out-String
+          $result
+          if ($result -notmatch 'usage: dotfiles \[update\]') { throw 'Unexpected usage on Windows' }
+
           # dotfiles update passes update.ps1 the arguments typed after it, and none when there
           # are none. A stand-in update.ps1 shows what it got.
           $stub = Join-Path $env:RUNNER_TEMP 'dotfiles stub'
@@ -1236,8 +1253,25 @@ jobs:
           $env:COPILOT_HOME = Join-Path $env:RUNNER_TEMP 'update copilot'
           $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '--allow-empty', '-m'
 
-          # it pulls main, lists what's new and reruns install.ps1
+          # given an option, which it doesn't take, it stops before the pull: one line on stderr
+          # that names the option, then the help, and exit code 2. --help exits 0.
           git -C $origin @commit 'Something new on main'
+          $stderrFile = Join-Path $env:RUNNER_TEMP 'update.err'
+          $help = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --full 2> $stderrFile | Out-String
+          $code = $LASTEXITCODE
+          $stderr = Get-Content -Raw -LiteralPath $stderrFile
+          $stderr; $help
+          Assert ($code -eq 2) "exit code 2 for an option, not $code"
+          Assert ($stderr -match '^update\.ps1 takes no options on Windows \(got --full\)\. Run: dotfiles update\r?\n$') 'one line on stderr for an option'
+          Assert ($help -match 'pulls this repo') 'the help after the error'
+          Assert ($help -notmatch '==>') 'no steps after an option'
+          Assert ((git -C $clone rev-parse HEAD) -ne (git -C $origin rev-parse HEAD)) 'no pull after an option'
+          $help = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\update.ps1" --help 2> $stderrFile | Out-String
+          Assert ($LASTEXITCODE -eq 0) "exit code 0 for --help, not $LASTEXITCODE"
+          Assert ($help -match 'pulls this repo') 'the help for --help'
+          Assert (-not (Get-Content -Raw -LiteralPath $stderrFile)) 'nothing on stderr for --help'
+
+          # it pulls main, lists what's new and reruns install.ps1
           $output = Invoke-Update
           Assert ($output -match [regex]::Escape("==> Pulling $clone")) 'the pull'
           Assert ($output -match '(?m)^  Something new on main\r?$') "what's new"
