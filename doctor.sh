@@ -815,6 +815,10 @@ if [[ ! -f "$envLocal" ]]; then
   problem "No ~/.config/dotfiles/env.local for this machine's variables" "$reinstall"
 else
   ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
+  # The installer writes this once it has moved the Go settings env/env.sh used to set
+  if [[ ! -e "$HOME/.config/dotfiles/go-settings-moved" ]]; then
+    warn "env/env.sh no longer sets the Go module proxy settings, and the installer hasn't moved this machine's to env.local yet, so new shells don't get them" "run: dotfiles update"
+  fi
 fi
 if [[ -n "$shellProbe" ]]; then
   if ! missing=$(missingEnvNames "$shellProbe"); then

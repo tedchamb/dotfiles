@@ -573,6 +573,7 @@ and pick MesloLGS NF.
 ## Environment variables
 
 - `env/env.sh` holds the variables for every machine whose values can be public.
+  It has none now, and loads `env.local`.
 - `~/.config/dotfiles/env.local` holds the ones for this machine only, and any
   that shouldn't be public, such as Azure subscription IDs or the settings for a
   private Go module proxy (`GOPROXY` and `GONOSUMDB`). It's outside this public
@@ -583,9 +584,14 @@ and pick MesloLGS NF.
   `env.local` once, so the machine keeps them. It takes the values from the
   shell that runs `dotfiles update`, or else from the earlier `env/env.sh` in
   this clone's history. Without either, as in a shallow clone, it adds the names
-  commented out, with a note; copy the values from another machine's
-  `env.local`. To turn them off, comment them out; if you delete them, the
-  installer adds them back.
+  commented out, with a warning; copy the values from another machine's
+  `env.local`. A new machine gets the names commented out.
+- It does that once per machine, and records it in
+  `~/.config/dotfiles/go-settings-moved`. After that, `env.local` is yours: to
+  turn the settings off, comment them out or delete them. Delete that file to
+  have the installer look for them again. Until a machine has it, as after a
+  pull without the installer, new shells lack the settings, and
+  `dotfiles doctor` says to run `dotfiles update`.
 - Earlier installers' `AzureSubscriptionId` line in `~/.profile` moves to
   `env.local` too.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.

@@ -1005,7 +1005,7 @@ jobs:
           Assert ((Get-Content -Raw -LiteralPath $envLocal) -ceq $before) 'env.local unchanged the second time'
           # A UTF-16 env.local with CRLF line endings, as Windows PowerShell 5.1 writes by
           # default, keeps both
-          Remove-Item -LiteralPath $envLocal
+          Remove-Item -LiteralPath $envLocal, (Join-Path $testHome '.config\dotfiles\go-settings-moved')
           [IO.File]::WriteAllText($envLocal, "export FOO=1`r`n", [Text.Encoding]::Unicode)
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
           if ($LASTEXITCODE) { throw "env\install.ps1 failed with a UTF-16 env.local: $LASTEXITCODE" }

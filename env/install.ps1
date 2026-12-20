@@ -20,29 +20,40 @@ if (-not (Test-Path -LiteralPath $envLocalPath)) {
     $created = $true
 }
 
+# Earlier versions set the Go module proxy settings on every machine, in env/env.sh. They're
+# internal, so this public repo no longer has them, and each machine keeps its own in
+# env.local. The installer does that once per machine, then leaves them to you, while this
+# file is there.
+$goSettingsMarker = Join-Path $HomePath '.config\dotfiles\go-settings-moved'
+if (Test-Path -LiteralPath $goSettingsMarker) {
+    return
+}
+
 # The file in the encoding it has, since an editor or Windows PowerShell 5.1 may have saved it
 # as UTF-16 or with a byte order mark. What's added to it keeps that encoding and its line
 # endings.
-$reader = New-Object System.IO.StreamReader($envLocalPath, (New-Object System.Text.UTF8Encoding $false), $true)
 try {
-    $text = $reader.ReadToEnd()
-    $encoding = $reader.CurrentEncoding
-} finally {
-    $reader.Dispose()
+    $reader = New-Object System.IO.StreamReader($envLocalPath, (New-Object System.Text.UTF8Encoding $false), $true)
+    try {
+        $text = $reader.ReadToEnd()
+        $encoding = $reader.CurrentEncoding
+    } finally {
+        $reader.Dispose()
+    }
+} catch {
+    Write-Warning "Couldn't read $envLocalPath, so it doesn't have the Go module proxy settings that env/env.sh used to set, and new sessions may not get them: $($_.Exception.Message). Make it readable and writable by you, then run: dotfiles update"
+    return
 }
 $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
 
-# Earlier versions set the Go module proxy settings on every machine, in env/env.sh. They're
-# internal, so this public repo no longer has them, and each machine keeps its own in
-# env.local. These match the values those versions set, without naming them.
+# These match the values earlier versions set, without naming them.
 $shapes = [ordered]@{
     GOPROXY   = '^https://[A-Za-z0-9.:_/-]+/mod,https://proxy\.golang\.org/,direct\z'
     GONOSUMDB = '^github\.com/[A-Za-z0-9_.-]+/\*\z'
 }
 $goHeading = @(
     '# Go module proxy settings, which env/env.sh used to set on every machine. Set them if this'
-    '# machine uses a private Go module proxy, and comment them out to turn them off. If you'
-    '# delete them, the installer adds them back.'
+    "# machine uses a private Go module proxy; comment them out or delete them if it doesn't."
 )
 
 # The values the earlier env/env.sh gave the Go settings, from this clone's history, by name.
@@ -89,22 +100,37 @@ function Get-OldEnvShValues {
     return $values
 }
 
-# Once per machine, for each Go setting that env.local doesn't name yet, set or commented out,
-# keep the value earlier versions set, as env/install.sh does: from this session, if its
-# profile read the earlier env/env.sh, as update.ps1's does, or else, on a machine set up
-# before, from this clone's history. A session whose profile set DOTFILESPATH is on such a
-# machine. Without either, list the name, commented out. From then on, env.local is this
-# machine's choice, so a line you comment out stays that way.
-$setUpBefore = (-not $created) -or [bool]$env:DOTFILESPATH
+# A machine set up before has a session whose profile set DOTFILESPATH, or a PowerShell 7
+# profile with the line that loads the shared profile, which install.ps1 adds after this.
+$setUpBefore = [bool]$env:DOTFILESPATH
+if (-not $setUpBefore -and [System.Environment]::OSVersion.Platform -eq 'Win32NT') {
+    $sharedProfile = Join-Path $dotfilesPath 'pwsh\Microsoft.PowerShell_profile.ps1'
+    $loadLine = ". '" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($sharedProfile) + "'"
+    $pwsh7Profile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1'
+    $setUpBefore = @(Get-Content -LiteralPath $pwsh7Profile -ErrorAction Ignore) -contains $loadLine
+}
+
+# Once per machine, for each Go setting that env.local doesn't name yet, keep the value earlier
+# versions set, as env/install.sh does: from this session, if its profile read the earlier
+# env/env.sh, as update.ps1's does, or else, on a machine set up before, from this clone's
+# history. A machine whose session has a value of another shape, or neither, gets the name
+# commented out. After that, env.local is this machine's to change.
 $oldValues = $null
 $goLines = @()
+$goSaved = @()
 $goMissing = @()
 foreach ($name in $shapes.Keys) {
-    if ($text -cmatch "(?m)^[ \t]*(#[ \t]*)?export[ \t]+$name=") {
+    # A line that names it anywhere, such as an export, set or commented out, is this machine's choice
+    if ($text -cmatch "(^|[^A-Za-z0-9_])$name([^A-Za-z0-9_]|$)") {
         continue
     }
     $value = [Environment]::GetEnvironmentVariable($name)
-    if (-not ($value -and $value -cmatch $shapes[$name])) {
+    $ownValue = $false
+    if ($value -and $value -cnotmatch $shapes[$name]) {
+        # This machine sets its own, somewhere else, so it doesn't get the earlier one
+        $value = $null
+        $ownValue = $true
+    } elseif (-not $value) {
         $value = $null
         if ($setUpBefore) {
             if ($null -eq $oldValues) {
@@ -117,26 +143,37 @@ foreach ($name in $shapes.Keys) {
     }
     if ($value) {
         $goLines += "export $name='$value'"
-        Write-Output "Saved $name, which env/env.sh used to set, to $envLocalPath. Comment it out there if this machine doesn't need it"
+        $goSaved += $name
     } else {
         $goLines += "# export $name="
-        $goMissing += $name
+        if (-not $ownValue) {
+            $goMissing += $name
+        }
     }
 }
-if ($goLines.Count -gt 0) {
-    $block = @()
-    if (($text -split '\r?\n') -cnotcontains $goHeading[0]) {
-        $block += @('') + $goHeading
-    }
-    $block += $goLines
-    $start = if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $newline } else { '' }
-    try {
+try {
+    if ($goLines.Count -gt 0) {
+        $block = @()
+        if (($text -split '\r?\n') -cnotcontains $goHeading[0]) {
+            $block += @('') + $goHeading
+        }
+        $block += $goLines
+        $start = if ($text.Length -gt 0 -and -not $text.EndsWith("`n")) { $newline } else { '' }
         [System.IO.File]::AppendAllText($envLocalPath, $start + ($block -join $newline) + $newline, $encoding)
-    } catch {
-        Write-Warning "Couldn't add the Go module proxy settings that env/env.sh used to set to $envLocalPath, so this machine doesn't have them: $($_.Exception.Message)"
-        return
     }
-    if ($goMissing.Count -gt 0 -and $setUpBefore) {
-        Write-Warning "env/env.sh no longer sets $($goMissing -join ' '), which earlier versions set on every machine, and neither this session nor this clone's history has them. If this machine needs them, copy them from another machine's ~/.config/dotfiles/env.local to $envLocalPath"
-    }
+    $marker = @(
+        "# The dotfiles installer kept this machine's Go module proxy settings, which env/env.sh used"
+        '# to set on every machine, in env.local, or listed their names there. It does that once, so'
+        '# it leaves them alone while this file is here. Delete this file to have it do that again.'
+    )
+    [System.IO.File]::WriteAllText($goSettingsMarker, ($marker -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
+} catch {
+    Write-Warning "Couldn't change $envLocalPath, so it doesn't have the Go module proxy settings that env/env.sh used to set, and new sessions may not get them: $($_.Exception.Message). Make it writable by you, then run: dotfiles update"
+    return
+}
+if ($goSaved.Count -gt 0) {
+    Write-Output "Saved $($goSaved -join ' and '), which env/env.sh used to set, to $envLocalPath. Comment them out or delete them there if this machine doesn't need them"
+}
+if ($goMissing.Count -gt 0 -and $setUpBefore) {
+    Write-Warning "env/env.sh no longer sets $($goMissing -join ' and '), which earlier versions set on every machine, and neither this session nor this clone's history has them. If this machine needs them, copy them from another machine's ~/.config/dotfiles/env.local to $envLocalPath"
 }
