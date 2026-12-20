@@ -188,6 +188,17 @@ otherwise pick another remote, such as `upstream`.
      files including ignored files other than common generated output, hidden
      changes and the HEAD reflog. It uses `GIT_OPTIONAL_LOCKS=0`.
 
+     For both linked worktrees and standalone clones, verify that any nested
+     checkouts are trusted before running the checks. Otherwise stop and ask.
+     `check-files.sh` walks initialized submodules recursively even if configured
+     to ignore changes. It reports ignored files, changes, commits not reachable
+     from their remote-tracking refs, and leftover module storage. Those refs
+     aren't proof of a current remote backup: if stale, stop and verify before
+     removal. A parent gitlink alone doesn't preserve a submodule commit.
+     For linked worktrees only, byte-identical ignored regular files at the
+     same path in the main checkout (such as `.worktreeinclude` copies) aren't
+     findings. Changed, unique or linked inputs still need inspection.
+
    - **A clone of your own work you'd remove,** such as a review copy of your own pull
      request, never a copy of someone else's, which has its own paragraph below: if you
      make it, record `realpath 'CLONE'`, and before removing it check that it isn't a

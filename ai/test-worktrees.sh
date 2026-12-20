@@ -491,6 +491,33 @@ checkLink "$legacy"
   grep -q 'Local branches' "$HOME/preflight"
   checks before ci > "$HOME/preflight"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
+  cp "$first/.env" "$legacy/.env"
+  checks before ci/legacy "$legacy" > "$HOME/preflight"
+  if (cd "$legacy" && checks worktree "$legacy") > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  git worktree add -q --detach "$HOME/sibling"
+  if (cd "$HOME/sibling" && checks worktree "$legacy") > /dev/null 2> "$HOME/sibling.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq 'primary checkout' "$HOME/sibling.err"
+  git worktree remove "$HOME/sibling"
+  printf 'local\0value\n' > "$legacy/.env"
+  if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '!! .env' "$HOME/preflight"
+  rm "$legacy/.env"
+  mkdir "$legacy/private" "$HOME/shared"
+  ln -s "$HOME/shared" "$first/private"
+  echo copy > "$HOME/shared/input"
+  cp "$HOME/shared/input" "$legacy/private/input"
+  echo private/input >> "$first/.git/info/exclude"
+  if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -Fq '!! private/input' "$HOME/preflight"
+  rm "$first/private" "$legacy/private/input"
+  ln -s "$first/.env" "$legacy/.env"
+  if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '!! .env' "$HOME/preflight"
+  rm "$legacy/.env"
   echo edits >> "$legacy/file"
   echo note > "$legacy/.env"
   if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
@@ -619,6 +646,64 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   ' < /dev/null > "$HOME/ga.out"
   test "$(cat "$HOME/ga.out")" = "$linuxPath"
   test ! -e "$HOME/mise.log"
+)
+
+# A clean parent and a recorded gitlink don't preserve local submodule work.
+(
+  git clone -q "$HOME/origin.git" "$HOME/parent"
+  cd "$HOME/parent"
+  git -c protocol.file.allow=always submodule add -q "$HOME/seed" 'child module'
+  g commit -qm 'add submodule'
+  git worktree add -q --detach "$HOME/with modules"
+  copy="$HOME/with modules"
+  git -C "$copy" -c protocol.file.allow=always submodule update -q --init
+  git -C "$copy" config 'submodule.child module.ignore' all
+  checkModules() {
+    bash "$repo/skills/clean-up-merged-pr/checks.sh" worktree "$(git rev-parse HEAD)" refs/remotes/origin/main "$copy" > "$HOME/modules.out"
+  }
+  checkModules
+  moduleAdmin=$(git -C "$copy/child module" rev-parse --absolute-git-dir)
+  mkdir "$moduleAdmin/rebase-merge"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq 'child module/rebase-merge' "$HOME/modules.out"
+  rmdir "$moduleAdmin/rebase-merge"
+  git -C "$copy/child module" worktree add -q --detach "$HOME/dependent module"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$HOME/dependent module" "$HOME/modules.out"
+  git -C "$copy/child module" worktree remove "$HOME/dependent module"
+  checkModules
+  echo local-value > "$copy/child module/.env"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq '.env' "$HOME/modules.out"
+  rm "$copy/child module/.env"
+  echo changed >> "$copy/child module/file"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq 'module/file' "$HOME/modules.out"
+  g -C "$copy/child module" commit -qam 'not on upstream'
+  git -C "$copy" add 'child module'
+  g -C "$copy" commit -qm 'record local gitlink'
+  git branch recorded "$(git -C "$copy" rev-parse HEAD)"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$(git -C "$copy/child module" rev-parse HEAD)" "$HOME/modules.out"
+  git -C "$copy" submodule deinit -q -- 'child module'
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -q 'Unchecked submodule storage' "$HOME/modules.out"
+  # Standalone clones have no main-copy exemption. Check the nested reflog
+  # after switching away from a detached commit with no branch or tag.
+  echo local-value > .env
+  git -C 'child module' -c protocol.file.allow=always submodule add -q "$HOME/seed" nested
+  nested='child module/nested'
+  git -C "$nested" switch -q --detach
+  g -C "$nested" commit --allow-empty -qm 'nested temporary work'
+  saved=$(git -C "$nested" rev-parse HEAD)
+  git -C "$nested" switch -q --detach 'HEAD^'
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" clone - refs/remotes/origin/main "$HOME/parent" > "$HOME/modules.out"; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  grep -Fq '!! .env' "$HOME/modules.out"
+  grep -Fq "$saved" "$HOME/modules.out"
 )
 
 # Exercise the macOS plist tools and Time Machine only inside the throwaway home.

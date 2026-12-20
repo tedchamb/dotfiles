@@ -68,7 +68,7 @@ cloneCommits() {
 }
 
 folderCheck() {
-  local kind=$1 path=$2 admin f out name
+  local kind=$1 path=$2 admin out name
   local exclude=(--not --remotes)
   printf '== %s: %s ==\n' "$kind" "$path"
   [[ -d $path && ! -L $path ]] || fail "missing or linked folder"
@@ -84,17 +84,11 @@ folderCheck() {
     out=$(git -C "$path" worktree list --porcelain | awk '/^worktree / && ++n>1')
     report "Linked worktrees depending on this clone" "$out"
   fi
-  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
-    if [[ -e $admin/$f ]]; then report "Operation in progress" "$f"; fi
-  done
-  out=$(git -C "$path" status --porcelain --untracked-files=all --ignored=matching |
-    awk '/^!! / {
-      if ($0 !~ /(^!! |\/)(node_modules|target|build|dist|bin|obj|\.build|\.gradle|\.venv|__pycache__)\/$|(^!! |\/)\.DS_Store$/ && ++i<=20) print
-      next
-    } ++n<=20 {print}')
-  report "Changes, untracked or ignored files" "$out"
-  out=$(git -C "$path" ls-files -v | awk '/^(S|[a-z]) / && ++n<=20')
-  report "Skip-worktree or assume-unchanged files" "$out"
+  if ! out=$(bash "$skill/check-files.sh" "$kind" "$path" "$admin"); then
+    report "Incomplete file checks" "$out"
+    fail "remaining checks incomplete for $path"
+  fi
+  report "Changes, ignored files or submodule findings" "$out"
   if [[ $head != - ]]; then exclude+=("$head"); fi
   if [[ $kind == worktree ]]; then
     out=$({ git -C "$path" reflog show --format=%H HEAD || exit 2; echo HEAD; } |
