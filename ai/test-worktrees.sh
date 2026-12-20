@@ -302,7 +302,15 @@ EOF
   candidates after > listing
   test "$(grep -c '^merged' listing)" = 10
   if grep -q integrated listing; then exit 1; fi
+  snapshot() {
+    git for-each-ref --format='%(refname) %(objectname)'
+    git config --local --get-regexp cleanupchecked
+    git worktree list --porcelain
+  }
+  snapshot > before-inventory
   bash "$repo/skills/clean-up-merged-pr/inventory.sh" summary > inventory.out
+  snapshot > after-inventory
+  cmp before-inventory after-inventory
   grep -Fq '1 marked branch, 2 linked worktrees (1 detached)' inventory.out
   mkdir "$HOME/legacy-git"
   cat > "$HOME/legacy-git/git" <<'EOF'
@@ -493,7 +501,11 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git worktree add -q "$PWD"$'\n' named-ref
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
       --pr 13 upstream github.com/user/project > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
-  grep -Fq 'named-ref (head upstream)' "$HOME/fork.err"
+  if [[ $(git worktree list -h 2>&1) == *-z* ]]; then
+    grep -Fq 'named-ref (head upstream)' "$HOME/fork.err"
+  else
+    grep -Fq 'Ambiguous worktree listing' "$HOME/fork.err"
+  fi
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.

@@ -98,7 +98,8 @@ the files to a new path in the main checkout, commit the intended changes,
 or proceed despite the named findings. Don't commit secrets or overwrite
 existing files. Recheck after saving work. Approval for a known finding
 doesn't waive failed checks or authorize deleting another session's work.
-If a list or path is incomplete, inspect the remainder first. To recover
+If a list or path is incomplete, [inspect the remainder](reference.md#full-commit-lists)
+first. To recover
 full file names in the same trusted checkout, compare a merge to its first
 parent with `git diff --no-renames --name-only -z 'SHA^1' SHA --`. For
 non-merges use `git diff-tree --root --no-renames --no-commit-id -r --name-only -z SHA`.
@@ -430,7 +431,8 @@ E. **Report.** Keep quiet runs quiet. Unattended cleanup reports only deletions,
    get no individual line unless the user asked for an inventory.
 
    Whenever you report, including step 7, run `bash 'SKILL/inventory.sh' summary`
-   from main. Append one line with the counts and a hint to ask for cleanup.
+   from main. Append one line with the counts and a hint to ask for a
+   read-only inventory before cleanup.
    It counts current-tip marks and linked registrations, including kept `wt`,
    `--worktree`, review and unarchived desktop worktrees. These may still be
    active; don't call them abandoned or delete them. Add known retained
