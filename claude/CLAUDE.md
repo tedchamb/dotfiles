@@ -98,6 +98,8 @@ which ones to fix.
 
 ### Recovering interrupted reviews
 
+- On resume, [reconcile any auto-merge pauses](#before-updating-a-pr)
+  even if the push succeeded and there's nothing left to update.
 - If a review times out or loses its connection, retry automatically after
   successive waits of 1, 3, 5 and 10 minutes. If several fail together,
   check connectivity once before each retry round. If still offline, skip
@@ -169,7 +171,8 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   never recorded a result. If records are missing after an interruption,
   targets changed, the outcome is ambiguous or another session may own
   the pause, stop, report what you can verify and ask me. If merged,
-  verify and clean up; if closed, re-enabled or queued, don't change it.
+  verify and clean up. If closed, re-enabled or queued, stop the resumed
+  update and report the state. Don't disable it again.
   If still off after a confirmed pause, use the handoff and restoration
   rules below, with fresh checks. A record isn't permission to merge.
   Leave unrelated off PRs alone.
@@ -184,8 +187,9 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   author email. If you can't safely record and restore the exact settings
   or identify the head repository, stop before changing anything and ask me.
   Remove the record only after verified restoration, confirmed closure or
-  merge, or a handoff where the designated owner confirms they can recover
-  the original settings privately. A PR comment alone isn't a handoff.
+  merge, or a handoff where the designated owner confirms they have an
+  independent private copy of the original settings. A PR comment or
+  access to your temporary record alone isn't a handoff.
 - For each enabled PR run
   `gh pr merge PR --repo 'OWNER/REPO' --disable-auto`. Verify the batch
   with one more listing per repository and repeat the queue check: same
