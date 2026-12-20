@@ -85,6 +85,10 @@ matches=$({
     # Never narrow a non-default origin match based on URL parsing.
     resolved=($5 == "refs/remotes/" base "/" name && fork == "-")
     origin=($5 == "refs/remotes/origin/" name && ("b" name != "b" def || repo(url["origin"]) == tolower(fork)))
+    if (fork != "-" && r == "." && sub(/^refs\/remotes\//, "", $5)) {
+      cut=length($5)-length(name)
+      if (cut>1 && substr($5,cut)=="/" name && repo(url[substr($5,1,cut-1)]) == tolower(fork)) resolved=1
+    }
     verified=(resolved || (tracks && (fork == "-" ? fromBase : src == tolower(fork))))
     byOwner=(fork != "-" && b == "b" parts[2] "/" name)
     if ((b in explicit) || pull || byName || byOwner || origin || verified || (tracks && unknown)) {
@@ -96,14 +100,19 @@ matches=$({
   END { for (b in explicit) exit 2 }') || fail "can't determine all local branches"
 
 status=0
+incomplete=0
 previous=''
 while IFS=$'\t' read -r branch tip reason registered; do
   [[ -n $branch ]] || continue
   [[ $branch =~ ^[a-zA-Z0-9_./-]+$ && $branch != -* ]] || fail "unchecked branch: $(printf '%q' "$branch")"
   if [[ -n $pr && $registered == yes ]]; then
-    folder=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$branch") || fail "can't locate $branch"
-    [[ $folder -ef $main ]] ||
-      fail "$branch ($reason): verify ownership, then rerun with this worktree: $(printf '%q' "$folder")"
+    # The sentinel keeps command substitution from stripping trailing newlines.
+    folder=$(git for-each-ref --format='%(worktreepath).' "refs/heads/$branch") || fail "can't locate $branch"
+    folder=${folder%.}
+    if [[ ! $folder -ef $main ]]; then
+      printf '%s (%s): verify ownership, then rerun with this worktree: %q\n' "$branch" "$reason" "$folder" >&2
+      incomplete=1
+    fi
   fi
   # Adjacent aliases at the same tip share one history walk.
   if [[ $tip != "$previous" ]]; then
@@ -120,4 +129,5 @@ while IFS=$'\t' read -r branch tip reason registered; do
     status=1
   fi
 done <<< "$matches"
+if (( incomplete )); then exit 2; fi
 exit "$status"

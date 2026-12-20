@@ -407,6 +407,13 @@ second=$(cd "$HOME/two/project" && pwd -P)
   if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
       --pr 13 upstream - > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
   grep -Fq 'local-ref (head upstream)' "$HOME/fork.err"
+  git branch named-ref "$extra"
+  git config branch.named-ref.remote .
+  git config branch.named-ref.merge refs/remotes/contributor/topic
+  git worktree add -q "$PWD"$'\n' named-ref
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 upstream github.com/user/project > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
+  grep -Fq 'named-ref (head upstream)' "$HOME/fork.err"
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
