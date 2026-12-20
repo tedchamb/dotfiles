@@ -138,6 +138,43 @@ merge if a required agent is unavailable, a required review is missing or
 stale, or a blocking finding remains unresolved. Advisory suggestions don't
 block a merge.
 
+#### Before updating a PR
+
+Auto-merge can merge a new head before anyone reviews it. Check before
+editing a PR's worktree and again immediately before pushing, using Update
+branch or starting an automated fix. Use the actual destination branch and
+each PR's **base** repository, including its host on Enterprise. Never let
+`gh` choose a repository from the remotes.
+
+```bash
+gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
+  --json number,headRefName,headRepositoryOwner,headRepository,autoMergeRequest \
+  --jq '.[] | [.number,.headRefName,.headRepositoryOwner.login,.headRepository.name,.autoMergeRequest!=null,.autoMergeRequest.enabledBy.login,.autoMergeRequest.mergeMethod] | @tsv'
+```
+
+- Match the exact head repository and branch, not a same-named branch
+  in another fork. Check every matching PR, not just the one you're
+  updating. If the list reaches the limit, get the complete list first.
+  Don't print the raw auto-merge request: it can include an email and
+  commit message.
+- For each enabled PR, remember its number, who enabled it and the merge
+  method. Don't change PRs whose auto-merge was already off. Run
+  `gh pr merge PR --repo 'OWNER/REPO' --disable-auto`. Tell me in chat
+  and on each affected PR that auto-merge is off, why and who will restore
+  it. Repeat the lookup and verify it's off for all matches. If a check,
+  disable or notification fails, the target PR disappears or you can't
+  identify the branches, stop without updating and report what changed.
+- After the update, repeat reviews and checks for each new head. For each
+  PR where you turned it off, restore auto-merge only if I enabled it
+  or asked for the merge, you're authorized to merge, and **all** merge
+  conditions above and worktree checks below pass. This can merge
+  immediately. Use
+  `gh pr merge PR --repo 'OWNER/REPO' --auto --match-head-commit HEADREFOID`
+  with the original `--squash`, `--merge` or `--rebase`. Verify the
+  result and clean up if merged. Otherwise leave it off and tell me in
+  chat and on the PR what's waiting for me. Never restore it on an
+  unrelated PR or override a later hold.
+
 ## Cleaning up after a merge
 
 - When cleaning up a merged PR, follow `clean-up-merged-pr`. Delete its
