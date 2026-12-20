@@ -83,10 +83,11 @@ reviewing unrelated changes together. Briefly explain the decision on the PR.
 ### After review
 
 Resume the requested work when reviews recover. Merge only if I authorized
-it, tests and required checks pass, and the head still matches the reviews.
-Don't merge if a required agent is unavailable, a required review is missing
-or stale, or a blocking finding remains unresolved. Advisory suggestions
-don't block a merge.
+it, tests and required checks pass, the head still matches the reviews, and
+the worktree checks before merging found nothing I haven't answered. Don't
+merge if a required agent is unavailable, a required review is missing or
+stale, or a blocking finding remains unresolved. Advisory suggestions don't
+block a merge.
 
 ## Cleaning up after a merge
 
@@ -99,11 +100,12 @@ don't block a merge.
   archives a session when its PR merges or closes and removes its worktree,
   whatever branch it's on: ignored and untracked files, such as `.env`, go
   for good, and uncommitted changes stay only for a while. If the checks
-  find anything, tell me what in chat, not on the PR, and ask before
-  merging. Do the same when you open a PR from a worktree or tell me one is
-  ready to merge; at the merge, ask only about what has changed since. In
-  the desktop app, while your session's PR is open, start the next change in
-  a new session. Don't merge with `gh pr merge --delete-branch`.
+  find anything, tell me what in chat, not on the PR, and don't merge until
+  I've answered. Do the same when you open a PR from a worktree or tell me
+  one is ready to merge; at the merge, check again and ask about anything I
+  haven't answered. In the desktop app, while your session's PR is open,
+  start the next change in a new session, or ask me to start one. Don't
+  merge with `gh pr merge --delete-branch`.
 - After you merge a PR, clean it up in the same task. Remove its worktree
   only if you made it, in a folder you created for it, and you're not
   working in it. Otherwise leave the worktree and its branch, and say whose
@@ -118,16 +120,17 @@ don't block a merge.
   says nothing unless it deleted a branch or kept one for commits found only
   there.
 - To review or test a change, make a detached worktree (`git worktree add
-  --detach`) or a clone in a new folder you create, with a printable ASCII
-  path, and give its path to any agent you start to use it. For a PR someone
-  else wrote, use only a clone made with `--no-local`, start no agent inside
-  it, and once it's been used run no git in it: `clean-up-merged-pr` says
-  how to remove it. Once the review is posted or the test has run, remove
-  those folders, after the checks `clean-up-merged-pr` step 2 makes for a
-  worktree or a clone. First check that the folder isn't a link and that
-  `pwd -P` in it gives what it gave when you made it. Never remove a folder
-  because an agent says it made it. On macOS, also remove their DerivedData
-  as `clean-up-merged-pr` says.
+  --detach`) or a clone in a new folder you create, with an absolute,
+  printable ASCII path, and give its path to any agent you start to use it.
+  For a PR someone else wrote, use only a clone made with `--no-local` or
+  from GitHub, start no agent inside it, and once it's been used run no git
+  in it. Once the review is posted or the test has run, remove those
+  folders: a copy of your own PR after the checks `clean-up-merged-pr` step
+  2 makes for a worktree or a clone, and a copy of someone else's as that
+  skill says. First check that the folder isn't a link and that `pwd -P` in
+  it gives what it gave when you made it. Never remove a folder because an
+  agent says it made it. On macOS, also remove their DerivedData as
+  `clean-up-merged-pr` says.
 - Leave the branches of PRs closed without merging, and any worktrees of
   theirs the desktop app hasn't removed. When I ask you to clean up stale
   branches or worktrees, list them, say whether the base branch already has

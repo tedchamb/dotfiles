@@ -23,22 +23,24 @@ Code when a `--worktree` session ends.
 **Before merging from a worktree.** Claude's desktop app archives a session when its
 pull request merges or closes, and removes the session's worktree, whatever branch it's
 on: files git ignores or doesn't track, such as `.env`, go for good, and uncommitted
-changes stay only for a while. So before you merge or close a pull request, run step 2's
-worktree checks on your own session's worktree, if you opened the pull request from it,
-and on any linked worktree that has its branch checked out, and check that the branch is
-at the pull request's head or behind it (`git merge-base --is-ancestor
-'refs/heads/BRANCH' HEADREFOID`). If they find anything, tell the user what in chat,
-never on the pull request, and ask before merging. Do the same when you open a pull
-request from a worktree, or report one ready for the user to merge; at the merge, ask
-only about what has changed since. In the desktop app, while your session's pull request
-is open, start the next change in a new session, not in this worktree. Merge without `gh
-pr merge --delete-branch`, which deletes the local branch without these checks.
+changes stay only for a while. So before you merge or close a pull request, find
+`DEFAULT` as step 1 says and run step 2's worktree checks on your own session's
+worktree, if you opened the pull request from it, and on any linked worktree that has
+its branch checked out. Check too that the branch is at the pull request's head or
+behind it: `git merge-base --is-ancestor 'refs/heads/BRANCH' HEADREFOID || echo ahead`.
+If they find anything, tell the user what in chat, never on the pull request, and don't
+merge until the user has answered. Do the same when you open a pull request from a
+worktree, or report one ready for the user to merge; at the merge, check again, and ask
+about anything the user hasn't answered. In the desktop app, while your session's pull
+request is open, start the next change in a new session, not in this worktree, or ask
+the user to start one. Merge without `gh pr merge --delete-branch`, which deletes the
+local branch without these checks.
 
 Names come from whoever made them. Before you write a value into a command, check it as
 text: a branch name must match `^[A-Za-z0-9_./-]+$` and not start with `-`, a pull
 request number must be digits, a commit must be 40 hexadecimal characters, `OWNER/REPO`
 must match `^([A-Za-z0-9.-]+/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, and a path must be
-printable ASCII with no `'`. Put it in single quotes. Pass any other value, such as a
+absolute, printable ASCII with no `'`. Put it in single quotes. Pass any other value, such as a
 file name, through a double-quoted shell variable or `$(...)`, never by writing it into
 the command. Where a command takes a ref, give a branch's full name, such as
 `'refs/heads/BRANCH'` or `'refs/remotes/origin/BASE'`: git reads a tag of the same name
@@ -60,7 +62,8 @@ otherwise pick another remote, such as `upstream`.
    '+refs/heads/*:refs/remotes/origin/*'`, unless you just have: naming the refs keeps
    `--prune` to `origin`'s branches. `git symbolic-ref refs/remotes/origin/HEAD` gives the
    default branch as `DEFAULT`, such as `refs/remotes/origin/main` (run `git remote
-   set-head origin --auto` if it fails); check it like a branch name. If the head commit
+   set-head origin --auto` if it fails or names a branch that isn't there); check it like a
+   branch name. If the head commit
    isn't here (`git cat-file -e 'HEADREFOID^{commit}'` fails), run `git fetch origin
    pull/PR/head`. If the merge commit isn't here (`git cat-file -e
    'MERGECOMMIT^{commit}'`), stop.
@@ -79,8 +82,8 @@ otherwise pick another remote, such as `upstream`.
 
      A commit the filter leaves was never pushed to the pull request or merged, or was
      reset or amended away and is kept only by the reflog, which deleting the branch
-     deletes. If it leaves the tip, the branch is ahead of the pull request's head. Note
-     the branch's last commit, `git rev-parse 'refs/heads/BRANCH'`.
+     deletes. If it leaves the tip, the branch has work beyond the pull request's head.
+     Note the branch's last commit, `git rev-parse 'refs/heads/BRANCH'`.
    - **Where it's checked out:** `git worktree list --porcelain`. If it's the main
      checkout, `MAIN`, which step 4 switches, that has no changes: `git -C 'MAIN' status
      --porcelain --untracked-files=normal | head -20`. A linked worktree has the checks
@@ -127,27 +130,27 @@ otherwise pick another remote, such as `upstream`.
        { git -C 'CLONE' rev-list --not --remotes 'HEADREFOID' --stdin || echo "check failed"; }
      ```
 
-   - **The filter.** It drops a commit the pull request's head or `DEFAULT` has in
-     another form: one rebased, or amended without changing its patch, before the push,
-     or one from an earlier pull request, which `git cherry` marks with a `-`; and a
-     merge that adds nothing of its own, whose combined diff is empty. It never drops
-     the tip, `TIP`: the branch, or `HEAD` for the worktree, since `git cherry` ignores
-     whitespace. It prints at most three of the rest. `FOLDER` is the repository or
-     worktree the check ran in. Leave out `'HEADREFOID'` where no pull request is
-     checked out:
+   - **The filter.** It drops a commit the pull request's head or `DEFAULT` already has
+     as an exact copy: one rebased, or amended without changing its patch, before the
+     push, or one from an earlier pull request. `git log --cherry-mark` finds the copy
+     and `git patch-id --verbatim` checks it, since `git cherry` alone ignores
+     whitespace, which matters in Python, YAML or a Makefile. It also drops a merge that
+     adds nothing of its own, whose combined diff is empty. It prints at most three of
+     the rest, and keeps a commit it can't check. `FOLDER` is the repository or worktree
+     the check ran in. Leave out `'HEADREFOID'` where no pull request is checked out.
+     It's one command: put it after the check and a `|`:
 
      ```bash
-     t=$(git -C 'FOLDER' rev-parse --verify -q 'TIP^{commit}')
      while read -r c; do
        case $c in *[!0-9a-f]*) echo "$c"; continue ;; esac
-       if [ "$c" != "$t" ]; then
-         if git -C 'FOLDER' rev-parse -q --verify "$c^2" >/dev/null; then
-           m=$(git -C 'FOLDER' diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
-         else
-           for x in 'HEADREFOID' 'DEFAULT'; do
-             git -C 'FOLDER' cherry "$x" "$c" "$c^" 2>/dev/null | grep -qxF -e "- $c" && continue 2
-           done
-         fi
+       if git -C 'FOLDER' rev-parse -q --verify "$c^2" >/dev/null; then
+         m=$(git -C 'FOLDER' diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
+       elif p=$(git -C 'FOLDER' diff-tree -p "$c" | git -C 'FOLDER' patch-id --verbatim) && [ -n "$p" ]; then
+         for x in 'HEADREFOID' 'DEFAULT'; do
+           git -C 'FOLDER' log --cherry-mark --left-only --no-merges --format='%m %H' "$x...$c" "^$c^" 2>/dev/null |
+             sed -n 's/^= //p' | git -C 'FOLDER' diff-tree --stdin -p | git -C 'FOLDER' patch-id --verbatim |
+             grep -q "^${p%% *} " && continue 2
+         done
        fi
        echo "$c"
      done | head -3
@@ -264,39 +267,32 @@ On your own:
 When asked, also look at worktrees, at marked branches and at branches only on GitHub.
 List what you would remove that isn't yours to remove, and ask once.
 
-A. **Look here first.** If every local branch is checked out somewhere or marked at its
-   last commit, stop: this fails.
-
-   ```bash
-   { git config --get-regexp '^branch\..*\.cleanupchecked$' | sed 's/^/mark /'
-     git for-each-ref --format='head %(refname:lstrip=2) %(objectname) %(worktreepath)' refs/heads; } |
-     awk '$1 == "mark" { k = $2; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); m[k] = $3; next }
-       $4 == "" && m[$2] != $3 { n++ } END { exit n == 0 }'
-   ```
-
-   Otherwise run step 1's fetch, stopping if it fails, and find `DEFAULT` as it says.
-   This lists, newest first and at most ten of each, the local branches checked out
-   nowhere and not marked at their last commit:
-   `merged` ones with no upstream whose last commit `DEFAULT` already has but isn't
-   `DEFAULT`'s own, and `gone` ones whose upstream on `origin` GitHub deleted. It leaves
-   out the default branch's name and names that fail the checks above:
+A. **Look here first.** Find `DEFAULT` as step 1 says, and run the listing below with
+   `PRE` as `1`, without fetching: it then also lists branches whose upstream on
+   `origin` is still here, which a fetch may find gone. If it lists nothing, stop: no
+   fetch or GitHub call was needed. Otherwise run step 1's fetch, stopping if it fails,
+   and run it again with `PRE` as `0`. It lists, newest first and at most ten of each,
+   the local branches checked out nowhere and not marked at their last commit: `merged`
+   ones with no upstream whose last commit `DEFAULT` already has but isn't `DEFAULT`'s
+   own, and `gone` ones whose upstream on `origin` GitHub deleted. It leaves out the
+   default branch's name and names that fail the checks above:
 
    ```bash
    { git config --get-regexp '^branch\..*\.cleanupchecked$' |
        awk '{ k = $1; sub(/^branch\./, "", k); sub(/\.cleanupchecked$/, "", k); print "mark\t" k "\t" $2 }'
      git for-each-ref --merged 'DEFAULT' --format='merged%09%(refname:lstrip=2)' refs/heads
      git for-each-ref --sort=-committerdate --format='branch%09%(refname:lstrip=2)%09%(objectname)%09%(worktreepath)%09%(upstream)%09%(upstream:remotename)%09%(upstream:lstrip=3)%09%(upstream:track)' refs/heads; } |
-     awk -F'\t' -v d="$(git rev-parse 'DEFAULT')" -v dn='DEFAULT' '
+     awk -F'\t' -v d="$(git rev-parse 'DEFAULT')" -v dn='DEFAULT' -v pre='PRE' '
        BEGIN { sub(/^refs\/remotes\/origin\//, "", dn) }
        $1 == "mark" { left[$2] = $3; next }
        $1 == "merged" { merged[$2] = 1; next }
        $2 == dn || $4 != "" || left[$2] == $3 || $2 !~ /^[A-Za-z0-9_.\/-]+$/ || $2 ~ /^-/ { next }
        $5 == "" && merged[$2] && $3 != d { if (nb++ < 10) print "merged\t" $2 "\t" $3; next }
-       $6 == "origin" && $8 == "[gone]" && $7 ~ /^[A-Za-z0-9_.\/-]+$/ && $7 !~ /^-/ { if (ng++ < 10) print "gone\t" $2 "\t" $3 "\t" $7 }'
+       $6 == "origin" && ($8 == "[gone]" || pre == 1) && $7 ~ /^[A-Za-z0-9_.\/-]+$/ && $7 !~ /^-/ { if (ng++ < 10) print "gone\t" $2 "\t" $3 "\t" $7 }'
    ```
 
    Each line gives the kind, the branch and its last commit, and for `gone`, the
-   upstream's branch name. If it lists nothing, stop: no GitHub call was needed.
+   upstream's branch name. If the second run lists nothing, stop.
 
 B. **Branches the default branch already has,** the `merged` lines, often ones an app's
    session started on. Run this once, with each line's branch and commit as a pair
@@ -311,12 +307,11 @@ B. **Branches the default branch already has,** the `merged` lines, often ones a
        out=$(set -o pipefail
          { git reflog show --format=%H "refs/heads/$b"; echo "$s"; echo '^DEFAULT'; } | git rev-list --stdin |
            while read -r c; do
-             if [ "$c" != "$s" ]; then
-               if git rev-parse -q --verify "$c^2" >/dev/null; then
-                 m=$(git diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
-               else
-                 git cherry 'DEFAULT' "$c" "$c^" 2>/dev/null | grep -qxF -e "- $c" && continue
-               fi
+             if git rev-parse -q --verify "$c^2" >/dev/null; then
+               m=$(git diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
+             elif p=$(git diff-tree -p "$c" | git patch-id --verbatim) && [ -n "$p" ]; then
+               git log --cherry-mark --left-only --no-merges --format='%m %H' "DEFAULT...$c" "^$c^" 2>/dev/null |
+                 sed -n 's/^= //p' | git diff-tree --stdin -p | git patch-id --verbatim | grep -q "^${p%% *} " && continue
              fi
              echo "$c"
            done) || continue
@@ -340,8 +335,9 @@ C. **Branches whose upstream is gone,** the `gone` lines, one at a time. Find th
    whose head the branch is at or behind. Then run steps 1, 2 and 3 with these fields,
    with no second lookup and no fetch but the pull request's head if step 1 needs it.
    Step 2 holds the branch to that pull request: a branch stacked on it, or one that
-   reuses its name, has a tip ahead of its head and fails. If they all pass and the
-   branch is still at the listed commit, delete it with `git branch -D 'BRANCH'`.
+   reuses its name, has commits that neither its head nor `DEFAULT` has, and fails. If
+   they all pass and the branch is still at the listed commit, delete it with `git
+   branch -D 'BRANCH'`.
 
    Leave and mark a branch none of whose pull requests are yours, one with none, and one
    that fails a check, step 1's missing merge commit included: `git config
@@ -363,8 +359,10 @@ D. **When asked,** also take every worktree but the main checkout and yours, eve
    them, say whether the base branch already has their changes, and ask.
 
 E. **Report.** On your own, say nothing unless you deleted something or marked a branch
-   for commits found only here. Then give a line for each such branch: whether you
-   deleted or marked it, its pull request's link if it has one, and its last commit.
+   for commits found only here. Give the `merged` branches you deleted in one line, with
+   how many and each one's name and last commit. Give each other branch a line: whether
+   you deleted or marked it, its pull request's link if it has one, and its last commit.
    Say once how to bring a deleted one back: `git fetch origin
    pull/PR/head:refs/heads/BRANCH`, or `git branch 'BRANCH' SHA` for one with no pull
-   request. When asked, also list what you left and why.
+   request; `git config --get-regexp cleanupchecked` lists the marks. When asked, also
+   list what you left and why.
