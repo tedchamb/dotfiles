@@ -140,24 +140,29 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 - **PowerShell 7's profile** gets a line at the top that runs
   `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
   it. Windows PowerShell 5.1's own profile is left alone.
-  - **A copy of the shared profile** gets the line instead, since the copy
-    would run after the shared profile, override it and go stale. The copy is
-    kept next to the profile, as `Microsoft.PowerShell_profile.ps1.bak`, or
-    `.2.bak` and so on if that's taken.
+  - **A copy of the shared profile**, with or without the line above it, is
+    replaced by the line, since the copy would override the shared profile and
+    go stale. The copy is kept next to the profile, as
+    `Microsoft.PowerShell_profile.ps1.bak`, or `.2.bak` and so on if that's
+    taken.
   - **Older copies:** a copy of the shared profile as it is now always counts.
     One of an older version counts when the clone has git and the repo's
-    history, not in a ZIP download.
-  - **Links:** a profile that's a link, or in a folder that's a link, such as
-    to the repo's `pwsh` folder, is left alone. If it links to an older copy,
-    such as in another clone, the installer says so instead of changing it.
+    history, not in a ZIP download, and it defines the shared profile's
+    `function global:` functions, as every version but the first does.
+    Otherwise the copy is kept below the line, and the installer warns that it
+    defines the shared profile's functions again.
+  - **Links:** a profile that links to the shared profile or a copy of it, such
+    as in another clone, or that a clone links to, is left alone. If it's a
+    different version, the installer says so instead of changing it. A link to
+    anything else gets the line, as a plain file does.
   - **Variables:** if the copy set variables the shared profile no longer
     sets, such as `AzureSubscriptionId`, the installer says to put them in
     `~/.config/dotfiles/env.local`.
   - **Functions defined again:** a profile with settings of its own is kept.
     The installer warns when it defines one of the shared profile's
     `function global:` functions again, such as `dotfiles`, as an old copy with
-    settings added would. To replace one of them on purpose, define it without
-    `global:`, such as `function k { … }`.
+    settings added would. To replace one of them on purpose, define it as
+    `function name { … }`, without `global:`.
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run

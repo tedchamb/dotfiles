@@ -1297,9 +1297,10 @@ jobs:
           # Runs pwsh\install.ps1 in ${{ matrix.shell }}, as a profile might, in strict mode and with
           # PowerShell 7 stopping on a native command's exit code. With -NoGit, git isn't on PATH. With
           # -OddGit, git has settings and variables that change how it writes the history, or where it
-          # reads it from. Keeps the profile's bytes, to compare a backup with. Returns the output on
-          # one line: Windows PowerShell 5.1 wraps long warnings at the console's width, even in the
-          # middle of a word, so the lines are joined back up.
+          # reads it from. Either way, install.ps1 must leave git's variables as they were for the shell
+          # that runs it, as dotfiles update does. Keeps the profile's bytes, to compare a backup with.
+          # Returns the output on one line: Windows PowerShell 5.1 wraps long warnings at the console's
+          # width, even in the middle of a word, so the lines are joined back up.
           $oddGit = @{
             GIT_DIFF_OPTS = '-u3'; GIT_DIR = (Join-Path $env:RUNNER_TEMP 'no repo'); GIT_CONFIG_COUNT = '2'
             GIT_CONFIG_KEY_0 = 'diff.suppressBlankEmpty'; GIT_CONFIG_VALUE_0 = 'true'
@@ -1316,7 +1317,8 @@ jobs:
               if ($OddGit) {
                 foreach ($name in $oddGit.Keys) { Set-Item -LiteralPath "Env:$name" -Value $oddGit[$name] }
               }
-              $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "Set-StrictMode -Version Latest; `$PSNativeCommandUseErrorActionPreference = `$true; & '$Repo\pwsh\install.ps1'" 2>&1 | Out-String
+              $gitState = '((Get-ChildItem Env:GIT_* | Sort-Object Name | ForEach-Object { $_.Name + ''='' + $_.Value }) -join '';'')'
+              $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "Set-StrictMode -Version Latest; `$PSNativeCommandUseErrorActionPreference = `$true; `$before = $gitState; & '$Repo\pwsh\install.ps1'; if ($gitState -cne `$before) { throw 'install.ps1 changed git variables' }" 2>&1 | Out-String
             } finally {
               $env:Path = $path
               foreach ($name in $oddGit.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction Ignore }
@@ -1360,7 +1362,7 @@ jobs:
           # one of the shared profile's functions, defined again as it does, gets a warning
           Set-Profile "$setUp`nfunction global:k { 'mine' }`n"
           $output = Invoke-ProfileInstall
-          Assert ($output -match "WARNING: PowerShell 7's profile defines the shared profile's k function again after the line that loads it, so the shared version doesn't run\. If it's from an old copy .* To replace it on purpose, define it without global:\.") 'the warning for one function'
+          Assert ($output -match "WARNING: PowerShell 7's profile defines the shared profile's k function again after the line that loads it, so the shared version doesn't run\. If it's from an old copy .* To replace it on purpose, define it as function k \{ \.\.\. \}, without global:\.") 'the warning for one function'
 
           # an old copy of the shared profile gives way to the line, and is kept in a backup, so the
           # newer dotfiles function runs
@@ -1385,14 +1387,13 @@ jobs:
           Set-Profile $withVariables
           $output = Invoke-ProfileInstall -OddGit
           $envLocal = Join-Path $env:USERPROFILE '.config\dotfiles\env.local'
-          Assert ($output -match [regex]::Escape("WARNING: The replaced copy set ExampleRegion and ExampleSubscriptionId, which the shared profile no longer sets. To keep them on this machine, add a line for each to $envLocal, such as export ExampleRegion=<value>. Their values are in $profilePath.bak.")) 'the note for variables'
+          Assert ($output -match [regex]::Escape("WARNING: The replaced copy set ExampleRegion and ExampleSubscriptionId, which the shared profile no longer sets. To keep them on this machine, add a line for each to $envLocal, such as export ExampleRegion=<value>. Their values are in $profilePath.bak. This note isn't shown again.")) 'the note for variables'
           Assert-Replaced $output -What 'an old copy that set variables'
-          Assert (-not (Test-Path -LiteralPath Env:GIT_DIR)) 'the git variables gone again'
           New-Item -ItemType Directory -Force -Path (Split-Path -Parent $envLocal) | Out-Null
           Set-Content -LiteralPath $envLocal -Value "export ExampleSubscriptionId='example'"
           Set-Profile $withVariables
           $output = Invoke-ProfileInstall
-          Assert ($output -match [regex]::Escape("WARNING: The replaced copy set ExampleRegion, which the shared profile no longer sets. To keep it on this machine, add export ExampleRegion=<value> to $envLocal. Its value is in $profilePath.bak.")) 'the note for a variable that env.local does not have'
+          Assert ($output -match [regex]::Escape("WARNING: The replaced copy set ExampleRegion, which the shared profile no longer sets. To keep it on this machine, add export ExampleRegion=<value> to $envLocal. Its value is in $profilePath.bak. This note isn't shown again.")) 'the note for a variable that env.local does not have'
           Assert-Replaced $output -What 'an old copy that set a variable env.local has'
 
           # and a copy of the current one, byte for byte, or saved with CRLF line endings, a byte order
@@ -1408,15 +1409,21 @@ jobs:
           $output = Invoke-ProfileInstall
           Assert-Replaced $output -What 'a copy saved as UTF-16'
 
-          # a copy that can't be written fails, as before, without a backup that each rerun would add to
+          # a copy that can't be written stays, with a warning, and without a backup that each rerun
+          # would add to
           Set-Profile $old
           Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $true
-          $failed = $false
-          try { Invoke-ProfileInstall | Out-Null } catch { $failed = $true }
+          $output = Invoke-ProfileInstall
           Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $false
-          Assert $failed 'a read-only copy, an error'
+          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) can't be written, such as because it's read-only, so the copy of the shared profile in it wasn't replaced\.") 'the warning for a read-only copy'
           Assert ((Get-Profile) -ceq $old) 'a read-only copy, kept'
           Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup of a read-only copy'
+          # a hidden one is replaced, as a plain one is
+          Set-Profile $old
+          [IO.File]::SetAttributes($profilePath, 'Hidden')
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What 'a hidden copy'
+          [IO.File]::SetAttributes($profilePath, 'Normal')
 
           # an old copy with this machine's settings stays, with a warning that names the functions
           # it replaces, whether or not it had the line, and when git isn't there
@@ -1453,23 +1460,40 @@ jobs:
             Assert ([IO.File]::ReadAllText($shared) -ceq $newer) "the shared profile, through a $kind, kept"
             if ($kind -eq 'Junction') { [IO.Directory]::Delete($profileFolder) } else { Remove-Item -LiteralPath $profilePath }
           }
-          # a link into another clone is left alone too: at the same version, as before, and at an older
-          # one, with a warning, instead of writing into that clone
+          # a link into another clone is left alone too: at the same version, as before, and at a newer
+          # or an older one, with a warning, instead of writing into that clone
           $other = Join-Path $env:RUNNER_TEMP 'profile other clone'
+          $otherShared = Join-Path $other 'pwsh\Microsoft.PowerShell_profile.ps1'
           git clone -q $clone $other
           New-Item -ItemType Junction -Path $profileFolder -Target (Join-Path $other 'pwsh') | Out-Null
           $output = Invoke-ProfileInstall
           Assert (-not $output.Trim()) 'nothing for a junction into another clone at the same version'
-          [IO.Directory]::Delete($profileFolder)
-          git -C $other reset -q --hard HEAD~2
-          New-Item -ItemType Directory -Path $profileFolder | Out-Null
-          New-Item -ItemType HardLink -Path $profilePath -Target (Join-Path $other 'pwsh\Microsoft.PowerShell_profile.ps1') | Out-Null
+          $newest = "$newer# newer than this clone's`n"
+          [IO.File]::WriteAllText($otherShared, $newest)
+          git -C $other @commit 'Newer than the first clone'
           $output = Invoke-ProfileInstall
-          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) is a link to a copy of the shared profile, maybe in another clone of the repo, so it wasn't changed\.") 'the warning for a link into an older clone'
+          Assert ($output -match "WARNING: $([regex]::Escape($profileFolder)) is a link to a folder with a copy of the shared profile, maybe another clone's, so $([regex]::Escape($profilePath)) wasn't changed\. To load this clone's shared profile instead, remove the link, such as with cmd /c rmdir") 'the warning for a junction into a newer clone'
+          Assert ([IO.File]::ReadAllText($otherShared) -ceq $newest) 'a junction into a newer clone, kept'
+          [IO.Directory]::Delete($profileFolder)
+          git -C $other reset -q --hard HEAD~3
+          New-Item -ItemType Directory -Path $profileFolder | Out-Null
+          New-Item -ItemType HardLink -Path $profilePath -Target $otherShared | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) is a link to a copy of the shared profile, maybe another clone's, so it wasn't changed\. To load this clone's shared profile instead, delete the link, which keeps the file it links to") 'the warning for a link into an older clone'
           Assert ((Get-Profile) -ceq $old) 'a link into an older clone, kept'
           Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup for a link into an older clone'
           Remove-Item -LiteralPath $profilePath, $profileFolder
           Assert (-not (git -C $other status --porcelain)) 'the other clone as it was'
+          # and so is a profile that another clone links to: its pwsh folder a junction to the profile's
+          git -C $other reset -q --hard origin/HEAD
+          $otherFolder = Join-Path $other 'pwsh'
+          Move-Item -LiteralPath $otherFolder -Destination $profileFolder
+          New-Item -ItemType Junction -Path $otherFolder -Target $profileFolder | Out-Null
+          $output = Invoke-ProfileInstall
+          Assert (-not $output.Trim()) 'nothing for a profile that another clone links to'
+          [IO.Directory]::Delete($otherFolder)
+          Move-Item -LiteralPath $profileFolder -Destination $otherFolder
+          Assert (-not (git -C $other status --porcelain)) 'the other clone as it was, after linking to the profile'
 
           # so is a profile that the repo links to: its pwsh folder a junction to the profile's folder
           $repoFolder = Split-Path -Parent $shared
