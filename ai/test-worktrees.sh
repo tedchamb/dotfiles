@@ -302,6 +302,12 @@ grep -Fq "$HOME/linked-worktree: the worktree folder is a symbolic link" "$HOME/
 if checkLink "$HOME/linked-worktree/" 2> /dev/null; then exit 1; fi
 if checkLink "$linuxPath" 2> /dev/null; then exit 1; fi
 otherAdmin=$(git -C "$first" rev-parse --resolve-git-dir "$relative/.git")
+mv "$otherAdmin/commondir" "$otherAdmin/saved"
+printf '%s\n' "$second/.git" > "$otherAdmin/commondir"
+if checkLink "$relative" 2> "$HOME/link.err"; then exit 1; fi
+grep -Fq "the common directory doesn't match" "$HOME/link.err"
+mv "$otherAdmin/saved" "$otherAdmin/commondir"
+checkLink "$relative"
 for link in commondir gitdir; do
   mv "$otherAdmin/$link" "$otherAdmin/saved"
   ln -s saved "$otherAdmin/$link"
