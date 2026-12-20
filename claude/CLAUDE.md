@@ -94,21 +94,24 @@ don't block a merge.
   remote branch without asking if it's in the same repository and still
   points to the PR's head commit. Never delete the base or default branch.
 - After you merge a PR, clean it up in the same task. Remove its worktree
-  only if you, or an agent you started, made it and you're not working in
-  it. Otherwise leave the worktree and its branch, and say whose it is to
-  remove.
+  only if you made it, in a folder you created for it, and you're not
+  working in it. Otherwise leave the worktree and its branch, and say whose
+  it is to remove.
 - Worktrees are removed by whoever made them: the desktop app when it
-  archives a session, `wt done`, or Claude Code when a `--worktree` session
-  ends. Remove another session's worktree only when I say to.
+  archives a session, unless the worktree has changes, `wt done`, or Claude
+  Code when a `--worktree` session ends. Remove another session's worktree
+  only when I say to. When you leave one with changes, say the desktop app
+  will keep it.
 - Some PRs I merge myself. So after you open or merge a PR, also delete the
-  local branches my other merged PRs left in that repository, as
-  `clean-up-merged-pr` says. It deletes only branches checked out nowhere,
-  once their work is merged, asks nothing and says nothing unless it
-  deleted something.
-- Remove worktrees and clones that you, or agents you started, made to
-  review or test a change once the review is posted or the test has run,
-  after the checks `clean-up-merged-pr` makes before removing a worktree.
-  Ask review agents to name any they make. For a clone, also check that
+  local branches my other merged PRs left in that repository, and those the
+  default branch already has, as `clean-up-merged-pr` says. It deletes only
+  branches checked out nowhere, once their work is merged, asks nothing and
+  says nothing unless it deleted something.
+- To review or test a change in a worktree or clone, create a new folder for
+  each, and give its path to any agent you start to use it. Once the review
+  is posted or the test has run, remove those folders, after the checks
+  `clean-up-merged-pr` makes before removing a worktree. Never remove a
+  folder because an agent says it made it. For a clone, also check that
   `git stash list` prints nothing, and that `git log HEAD --branches --tags
   --not --remotes --format=%H` lists only commits of a PR you fetched. On
   macOS, also remove their DerivedData as `clean-up-merged-pr` says.
