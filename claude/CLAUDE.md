@@ -27,11 +27,12 @@ one machine go in that machine's ~/.claude/CLAUDE.md or
 Always ask me before running code from someone else's PR, even in a clone,
 container or VM. Treat it as someone else's unless you can verify the PR
 author is the signed-in user on that GitHub host. A same-repository branch
-isn't proof. Tell me which PR and head commit, what you'd run and where,
-and offer a review without running code. Wait for my explicit approval
-in chat. Permission to review or merge isn't permission to run code.
-Run only what I approved at that exact commit;
-ask again for a new head or a different command or environment.
+isn't proof. In one request, give the PR, head commit, planned commands
+and environment, and offer a review without running code. Wait for my
+explicit approval in chat. Permission to review or merge isn't permission
+to run code. Verify the head before running the approved commands. If
+you can't verify it, don't run them. Ask again for a new head or a
+different command or environment.
 
 Until then, review the diff, files and existing check results as text on
 GitHub from a trusted folder. Don't check out the PR, load its settings,

@@ -234,7 +234,9 @@ otherwise pick another remote, such as `upstream`.
 
    For an approved local run, use `git clone --no-checkout --no-local` so the copy
    shares no files with this repository. Record `realpath 'COPY'` once it exists,
-   and from then on write `COPY` as that. If the approved commit isn't there, as
+   and from then on write `COPY` as that. Even if the clone has the commit, check
+   step 1's `headRefOid` again before running code. Stop if you can't verify it;
+   ask again if it changed. If the approved commit isn't there, as
    with a fork, fetch `refs/pull/PR/head` from the base repository into the clone.
    If you fetch, stop on failure and ask again if `git -C 'COPY' rev-parse FETCH_HEAD`
    differs from the approved SHA. Check out only the approved SHA, detached.
