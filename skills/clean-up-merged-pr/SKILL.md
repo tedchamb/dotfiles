@@ -225,15 +225,22 @@ otherwise pick another remote, such as `upstream`.
    what. For one you'd remove or merge from, ask; for one you'll leave (step 4), the
    checks only tell you what to say.
 
-   **A copy of someone else's pull request,** for a review or a test: make it with
-   `git clone --no-local`, or from GitHub, so it shares no files with this repository,
-   and record `realpath 'COPY'` once it exists, and from then on write `COPY` as that.
-   Once an agent or a test has used it, its code may have run, so run no git in it: its
-   hooks, filters and config can run that code. Start no agent inside it: start one
-   elsewhere and give it the copy's path, since an agent started there loads the copy's
-   settings, hooks and servers. Afterwards, without going into it, since `cd` can run a
-   shell hook such as `mise activate` there, check that it isn't a link and that
-   `realpath 'COPY'`, with the path written the same way, gives what you recorded.
+   **A copy of someone else's pull request.** Always ask the user before running
+   code from it, even in a container or VM. If you can't verify the author is the
+   signed-in user on that GitHub host, treat it as someone else's. Until the user
+   explicitly approves the commands, environment and head commit in chat, review
+   only text on GitHub, without a checkout. Give any agents the same limits.
+
+   For an approved local run, use `git clone --no-checkout --no-local` so the copy
+   shares no files with this repository. Check out only the approved commit by
+   SHA, not a moving branch. Record `realpath 'COPY'` once it exists, and from then
+   on write `COPY` as that. Once an agent or a test has used it, its code may have
+   run, so run no git in it: its hooks, filters and config can run that code. Start
+   no agent inside it: start one elsewhere and give it the copy's path, since an
+   agent started there loads the copy's settings, hooks and servers. Afterwards,
+   without going into it, since `cd` can run a shell hook such as `mise activate`
+   there, check that it isn't a link and that `realpath 'COPY'`, with the path
+   written the same way, gives what you recorded.
    Before removing it, take out what you need. First stop anything the test started,
    such as a server or a container, detached ones included. Then, for each file, give
    its path inside the copy as `REL`, checked as the names rule says but relative, with
