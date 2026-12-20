@@ -288,7 +288,9 @@ otherwise pick another remote, such as `upstream`.
    written the same way, gives what you recorded.
    Before removing it, take out what you need. First stop anything the test started,
    such as a server or a container, detached ones included. If you can't confirm
-   all writers have stopped, copy nothing, keep the clone and tell the user.
+   all writers have stopped, copy nothing. On any unresolved failure, including
+   running writers or linked sources, keep the clone, give its path privately
+   and explain what to stop or correct before retrying.
    Then, for each file, give its path inside the copy as `REL`, checked as the
    names rule says but relative, with
    no `..` part, and a new file name of yours in a private folder you made outside the copy, as
@@ -303,7 +305,7 @@ otherwise pick another remote, such as `upstream`.
    If the destination is taken or invalid, retry with a new name in a private
    folder outside the clone. If the source is missing, check `REL`. If the helper
    can't run, verification fails or a partial file remains, keep the clone and
-   report the reason, retained clone path and any unverified path privately. Don't remove the clone
+   report any unverified destination privately. Don't remove the clone
    until every requested file is verified or the user tells you to. With no one to
    answer, report the retained path. Treat what you copy as untrusted, never post it word for
    word. Then remove the copy as a plain folder: `rm -rf 'COPY'`, with no slash at the

@@ -1007,8 +1007,10 @@ jobs:
           printf '%s\r\n' "$(cat "$tree/.git")" > "$tree/.git"
           bash "$HOME/.copilot/skills/clean-up-merged-pr/check-worktree.sh" "$tree"
           dest="$(cygpath -m "$RUNNER_TEMP")/copied artifact"
-          perl "$HOME/.copilot/skills/clean-up-merged-pr/copy-out.pl" "$tree" README.md "$dest"
-          cmp "$tree/README.md" "$dest"
+          printf 'binary\0data\r\n' > "$tree/artifact"
+          perl "$HOME/.copilot/skills/clean-up-merged-pr/copy-out.pl" "$tree" artifact "$dest"
+          cmp "$tree/artifact" "$dest"
+          rm "$tree/artifact" "$dest"
           git worktree remove "$tree"
 
       - name: Check the status line and notification hook in Git Bash, as Claude Code runs them

@@ -11,12 +11,13 @@ git cat-file -e "$head^{commit}" || fail "missing PR head"
 git cat-file -e "$default^{commit}" || fail "missing default ref"
 
 if [[ $name != "${default#refs/remotes/origin/}" ]]; then
-  refs=$(git for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads) || fail "can't list local branches"
-  while read -r branch upstream; do
-    if [[ $branch == "$name" || $upstream == "refs/remotes/origin/$name" ]]; then
-      set -- "$@" "$branch"
-    fi
-  done <<< "$refs"
+  # Prefix the names so awk doesn't compare numeric branch names as numbers.
+  matches=$(git for-each-ref --format='%(refname:lstrip=2) %(upstream)' refs/heads |
+    awk -v n="$name" '"b" $1 == "b" n || $2 == "refs/remotes/origin/" n { print $1 }') ||
+    fail "can't list local branches"
+  while IFS= read -r branch; do
+    if [[ -n $branch ]]; then set -- "$@" "$branch"; fi
+  done <<< "$matches"
 fi
 
 status=0

@@ -252,12 +252,17 @@ second=$(cd "$HOME/two/project" && pwd -P)
   git branch 01 "$head"
   extra=$(echo 'local only' | g commit-tree 'HEAD^{tree}' -p HEAD)
   git branch 1 "$extra"
-  checkBranches() { bash "$repo/skills/clean-up-merged-pr/check-branches.sh" "$1" "$head" refs/remotes/origin/main; }
+  checkBranches() { bash "$repo/skills/clean-up-merged-pr/check-branches.sh" "$1" "$head" refs/remotes/origin/main "${@:2}"; }
   checkBranches 01
-  checkBranches 1 > "$HOME/branch.log" && exit 1
+  if checkBranches 1 > "$HOME/branch.log"; then exit 1; else test "$?" = 1; fi
   grep -q 'local only' "$HOME/branch.log"
+  if checkBranches 01 1 > "$HOME/branch.log"; then exit 1; else test "$?" = 1; fi
+  git config branch.1.remote origin
+  git config branch.1.merge refs/heads/alias
+  if checkBranches alias > "$HOME/branch.log"; then exit 1; else test "$?" = 1; fi
+  grep -qx 'Branch 1:' "$HOME/branch.log"
   head=0000000000000000000000000000000000000000
-  if checkBranches 01 2> /dev/null; then exit 1; fi
+  if checkBranches 01 2> /dev/null; then exit 1; else test "$?" = 2; fi
 )
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
