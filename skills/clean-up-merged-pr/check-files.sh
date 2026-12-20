@@ -54,7 +54,14 @@ files() {
 }
 
 inspect() {
-  local path=$1 admin=$2 peer=$3 prefix=$4 entries meta name sub dir top commits found hidden=0
+  local path=$1 admin=$2 peer=$3 prefix=$4 entries meta name sub dir top commits found f hidden=0
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
+    if [[ -e $admin/$f ]]; then printf 'Operation in progress: %s%s\n' "$prefix" "$f"; fi
+  done
+  if [[ -n $prefix && -d $admin/worktrees ]]; then
+    git -C "$path" worktree list --porcelain |
+      awk '/^worktree / && ++n>1 {print "Dependent submodule " $0}'
+  fi
   entries=$(git -C "$path" -c core.quotePath=false ls-files -v --stage |
     awk '$2 == "160000" || (/^(S|[a-z]) / && ++n<=21)')
   while IFS=$'\t' read -r meta name; do

@@ -58,7 +58,7 @@ branchCheck() {
 }
 
 folderCheck() {
-  local kind=$1 path=$2 admin f out name
+  local kind=$1 path=$2 admin out name
   local exclude=(--not --remotes)
   printf '== %s: %s ==\n' "$kind" "$path"
   [[ -d $path && ! -L $path ]] || fail "missing or linked folder"
@@ -70,10 +70,10 @@ folderCheck() {
   fi
   [[ $(git -C "$path" rev-parse --show-toplevel) -ef $path ]] || fail "wrong checkout"
   admin=$(git -C "$path" rev-parse --absolute-git-dir)
-  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
-    if [[ -e $admin/$f ]]; then report "Operation in progress" "$f"; fi
-  done
-  out=$(bash "$skill/check-files.sh" "$kind" "$path" "$admin")
+  if ! out=$(bash "$skill/check-files.sh" "$kind" "$path" "$admin"); then
+    report "Incomplete file checks" "$out"
+    fail "remaining checks incomplete for $path"
+  fi
   report "Changes, ignored files or submodule findings" "$out"
   if [[ $head != - ]]; then exclude+=("$head"); fi
   if [[ $kind == worktree ]]; then

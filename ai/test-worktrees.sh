@@ -523,6 +523,16 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
     bash "$repo/skills/clean-up-merged-pr/checks.sh" worktree "$(git rev-parse HEAD)" refs/remotes/origin/main "$copy" > "$HOME/modules.out"
   }
   checkModules
+  moduleAdmin=$(git -C "$copy/child module" rev-parse --absolute-git-dir)
+  mkdir "$moduleAdmin/rebase-merge"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq 'child module/rebase-merge' "$HOME/modules.out"
+  rmdir "$moduleAdmin/rebase-merge"
+  git -C "$copy/child module" worktree add -q --detach "$HOME/dependent module"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$HOME/dependent module" "$HOME/modules.out"
+  git -C "$copy/child module" worktree remove "$HOME/dependent module"
+  checkModules
   echo local-value > "$copy/child module/.env"
   if checkModules; then exit 1; else test "$?" = 1; fi
   grep -Fq '.env' "$HOME/modules.out"
