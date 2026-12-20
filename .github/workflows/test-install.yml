@@ -1334,7 +1334,7 @@ jobs:
           function Get-Profile { [IO.File]::ReadAllText($profilePath) }
           function Assert-Replaced([string]$Output, [string]$Backup = "$profilePath.bak", [string]$What) {
             Assert ((Get-Profile) -ceq $setUp) "the line instead of $What"
-            Assert ($Output -match [regex]::Escape("PowerShell 7 now loads the shared profile, through $profilePath. The copy of it that was there is kept in $Backup.")) "the message for $What"
+            Assert ($Output -match [regex]::Escape("PowerShell 7 now loads the shared profile, through $profilePath, in place of the copy of it that was there, which would go stale. The copy is kept in $Backup.")) "the message for $What"
             Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Backup)) -ceq [Convert]::ToBase64String($script:before)) "the backup of $What, byte for byte"
             Remove-Item -Force -Path "$profilePath*.bak"
           }
@@ -1415,13 +1415,14 @@ jobs:
           Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $true
           $output = Invoke-ProfileInstall
           Set-ItemProperty -LiteralPath $profilePath -Name IsReadOnly -Value $false
-          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) can't be written, such as because it's read-only, so the copy of the shared profile in it wasn't replaced\.") 'the warning for a read-only copy'
+          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) can't be written, maybe because it's read-only, so the copy of the shared profile in it wasn't replaced\. To make it writable, run Set-ItemProperty") 'the warning for a read-only copy'
           Assert ((Get-Profile) -ceq $old) 'a read-only copy, kept'
           Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup of a read-only copy'
-          # a hidden one is replaced, as a plain one is
+          # a hidden one is replaced, as a plain one is, and its backup is shown
           Set-Profile $old
           [IO.File]::SetAttributes($profilePath, 'Hidden')
           $output = Invoke-ProfileInstall
+          Assert (-not ([IO.File]::GetAttributes("$profilePath.bak") -band [IO.FileAttributes]::Hidden)) 'the backup of a hidden copy, shown'
           Assert-Replaced $output -What 'a hidden copy'
           [IO.File]::SetAttributes($profilePath, 'Normal')
 
@@ -1465,6 +1466,7 @@ jobs:
           $other = Join-Path $env:RUNNER_TEMP 'profile other clone'
           $otherShared = Join-Path $other 'pwsh\Microsoft.PowerShell_profile.ps1'
           git clone -q $clone $other
+          $sameVersion = git -C $other rev-parse HEAD
           New-Item -ItemType Junction -Path $profileFolder -Target (Join-Path $other 'pwsh') | Out-Null
           $output = Invoke-ProfileInstall
           Assert (-not $output.Trim()) 'nothing for a junction into another clone at the same version'
@@ -1477,22 +1479,28 @@ jobs:
           [IO.Directory]::Delete($profileFolder)
           git -C $other reset -q --hard HEAD~3
           New-Item -ItemType Directory -Path $profileFolder | Out-Null
-          New-Item -ItemType HardLink -Path $profilePath -Target $otherShared | Out-Null
-          $output = Invoke-ProfileInstall
-          Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) is a link to a copy of the shared profile, maybe another clone's, so it wasn't changed\. To load this clone's shared profile instead, delete the link, which keeps the file it links to") 'the warning for a link into an older clone'
-          Assert ((Get-Profile) -ceq $old) 'a link into an older clone, kept'
-          Assert (-not (Test-Path -Path "$profilePath*.bak")) 'no backup for a link into an older clone'
-          Remove-Item -LiteralPath $profilePath, $profileFolder
+          foreach ($kind in 'SymbolicLink', 'HardLink') {
+            New-Item -ItemType $kind -Path $profilePath -Target $otherShared | Out-Null
+            $output = Invoke-ProfileInstall
+            Assert ($output -match "WARNING: $([regex]::Escape($profilePath)) is a link to a copy of the shared profile, maybe another clone's, so it wasn't changed\. To load this clone's shared profile instead, delete the link, which keeps the file it links to") "the warning for a $kind into an older clone"
+            Assert ((Get-Profile) -ceq $old) "a $kind into an older clone, kept"
+            Assert (-not (Test-Path -Path "$profilePath*.bak")) "no backup for a $kind into an older clone"
+            Remove-Item -LiteralPath $profilePath
+          }
+          Remove-Item -LiteralPath $profileFolder
           Assert (-not (git -C $other status --porcelain)) 'the other clone as it was'
-          # and so is a profile that another clone links to: its pwsh folder a junction to the profile's
-          git -C $other reset -q --hard origin/HEAD
+          # and so is a profile that another clone links to: its pwsh folder a junction to the profile's,
+          # also from before pwsh\install.ps1
+          git -C $other reset -q --hard $sameVersion
           $otherFolder = Join-Path $other 'pwsh'
+          Remove-Item -LiteralPath (Join-Path $otherFolder 'install.ps1')
           Move-Item -LiteralPath $otherFolder -Destination $profileFolder
           New-Item -ItemType Junction -Path $otherFolder -Target $profileFolder | Out-Null
           $output = Invoke-ProfileInstall
           Assert (-not $output.Trim()) 'nothing for a profile that another clone links to'
           [IO.Directory]::Delete($otherFolder)
           Move-Item -LiteralPath $profileFolder -Destination $otherFolder
+          git -C $other checkout -q -- pwsh/install.ps1
           Assert (-not (git -C $other status --porcelain)) 'the other clone as it was, after linking to the profile'
 
           # so is a profile that the repo links to: its pwsh folder a junction to the profile's folder
@@ -1505,6 +1513,33 @@ jobs:
           [IO.Directory]::Delete($repoFolder)
           Move-Item -LiteralPath $profileFolder -Destination $repoFolder
           Assert (-not (git -C $clone status --porcelain)) 'the clone as it was'
+
+          # a link to a file of this machine's own, outside a clone, is a plain profile: through a
+          # symbolic link, a copy below the line, as an earlier install.ps1 left one, is replaced. A hard
+          # link's other names can't be seen, so its copy stays, with the warning for its functions.
+          $ownFolder = Join-Path $env:RUNNER_TEMP 'profile own folder'
+          $own = Join-Path $ownFolder 'profile.ps1'
+          New-Item -ItemType Directory -Force -Path $ownFolder, $profileFolder | Out-Null
+          foreach ($kind in 'SymbolicLink', 'HardLink') {
+            [IO.File]::WriteAllText($own, "$setUp`n$old")
+            New-Item -ItemType $kind -Path $profilePath -Target $own | Out-Null
+            $output = Invoke-ProfileInstall
+            if ($kind -eq 'SymbolicLink') {
+              Assert-Replaced $output -What "a copy through a $kind to a file of this machine's own"
+              Assert ([IO.File]::ReadAllText($own) -ceq $setUp) "the line in the file a $kind links to"
+            } else {
+              Assert ($output -match $replaced -and $output -notmatch 'is a link') "only the warning for the functions of a copy through a $kind"
+              Assert ([IO.File]::ReadAllText($own) -ceq "$setUp`n$old") "a copy through a $kind, kept"
+            }
+            Remove-Item -LiteralPath $profilePath
+          }
+          Remove-Item -LiteralPath $own, $profileFolder
+          # so is the profile's folder linked to a folder of this machine's own
+          New-Item -ItemType Junction -Path $profileFolder -Target $ownFolder | Out-Null
+          Set-Profile $old
+          $output = Invoke-ProfileInstall
+          Assert-Replaced $output -What "an old copy in a folder of this machine's own that the profile's folder links to"
+          [IO.Directory]::Delete($profileFolder)
 
           # a copy of the current one in a Documents folder that's a junction elsewhere, as when it's
           # moved, is still a copy

@@ -146,18 +146,20 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
     `Microsoft.PowerShell_profile.ps1.bak`, or `.2.bak` and so on if that's
     taken.
   - **Older copies:** a copy of the shared profile as it is now always counts.
-    One of an older version counts when the clone has git and the repo's
-    history, not in a ZIP download, and it defines the shared profile's
-    `function global:` functions, as every version but the first does.
-    Otherwise the copy is kept below the line, and the installer warns that it
-    defines the shared profile's functions again.
-  - **Links:** a profile that links to the shared profile or a copy of it, such
-    as in another clone, or that a clone links to, is left alone. If it's a
-    different version, the installer says so instead of changing it. A link to
-    anything else gets the line, as a plain file does.
+    Older ones are recognized from the repo's git history, so not without git
+    or in a ZIP download. One that isn't recognized is kept below the line, and
+    the installer warns that it defines the shared profile's functions again.
+    The first version, which only sets a variable, counts as this machine's
+    settings.
+  - **Links:** a profile in a clone of the repo, through a link on either side,
+    is never changed: one that links to a clone's shared profile, or whose
+    folder is a clone's `pwsh` folder or links to one. If it holds a different
+    version of the shared profile, the installer says so. A hard link counts as
+    one, since the installer can't see where else it is. A link to anything
+    else, such as a folder of this machine's own, is a plain profile.
   - **Variables:** if the copy set variables the shared profile no longer
-    sets, such as `AzureSubscriptionId`, the installer says to put them in
-    `~/.config/dotfiles/env.local`.
+    sets, such as `AzureSubscriptionId`, the installer says once to put them in
+    `~/.config/dotfiles/env.local`. Their values stay in the backup.
   - **Functions defined again:** a profile with settings of its own is kept.
     The installer warns when it defines one of the shared profile's
     `function global:` functions again, such as `dotfiles`, as an old copy with
