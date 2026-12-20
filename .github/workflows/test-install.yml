@@ -976,6 +976,33 @@ jobs:
           # the second run finds everything in place
           if ($second -match 'now (reads|uses|loads)') { throw 'The second run changed the setup' }
 
+      - name: Check env.local, and that it keeps the Go settings in the session once, in ${{ matrix.shell }}
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # install.ps1 created it, with the Go settings' names commented out
+          $created = Get-Content -LiteralPath "$HOME\.config\dotfiles\env.local"
+          Assert ($created -contains '# export GOPROXY=' -and $created -contains '# export GONOSUMDB=') 'the Go names in a new env.local'
+          # An env.local from before keeps the values that the session has from the earlier
+          # env/env.sh, in the shape those versions set. These are made up.
+          $testHome = Join-Path $env:RUNNER_TEMP 'env-home'
+          $envLocal = Join-Path $testHome '.config\dotfiles\env.local'
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $envLocal) | Out-Null
+          Set-Content -LiteralPath $envLocal -Value '# An env.local from before'
+          $env:GOPROXY = 'https://goproxy.example.test/mod,https://proxy.golang.org/,direct'
+          $env:GONOSUMDB = 'github.com/example/*'
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
+          if ($LASTEXITCODE) { throw "env\install.ps1 failed: $LASTEXITCODE" }
+          $saved = Get-Content -LiteralPath $envLocal
+          $saved
+          Assert ($saved -contains "export GOPROXY='$env:GOPROXY'") 'GOPROXY saved'
+          Assert ($saved -contains "export GONOSUMDB='$env:GONOSUMDB'") 'GONOSUMDB saved'
+          # A line commented out stays that way, though the session still has the value
+          $saved -replace '^export GOPROXY=', '# export GOPROXY=' | Set-Content -LiteralPath $envLocal
+          $before = Get-Content -Raw -LiteralPath $envLocal
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
+          if ($LASTEXITCODE) { throw "env\install.ps1 failed the second time: $LASTEXITCODE" }
+          Assert ((Get-Content -Raw -LiteralPath $envLocal) -ceq $before) 'env.local unchanged the second time'
+
       - name: Check Claude Code's instructions, settings and skills
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }

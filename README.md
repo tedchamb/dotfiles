@@ -140,6 +140,10 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 - **PowerShell 7's profile** gets a line at the top that runs
   `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
   it. Windows PowerShell 5.1's own profile is left alone.
+- **`~/.config/dotfiles/env.local`,** for this machine's environment variables,
+  which the profile reads after `env/env.sh`, as on the other machines. It keeps
+  the Go proxy settings `env/env.sh` used to set, as described in
+  [Environment variables](#environment-variables).
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run
@@ -542,13 +546,13 @@ and pick MesloLGS NF.
 - `~/.config/dotfiles/env.local` holds the ones for this machine only, and any
   that shouldn't be public, such as Azure subscription IDs or the settings for a
   private Go module proxy (`GOPROXY` and `GONOSUMDB`). It's outside this public
-  repo. `./install.sh` creates it, readable only by you, with those names
-  commented out. On Windows, `install.ps1` doesn't, so create it yourself if you
-  need it.
+  repo. The installer creates it with those names commented out, readable only
+  by you on macOS and Linux.
 - Earlier versions set the Go proxy settings on every machine, in `env/env.sh`
-  or `~/.profile`. When you run `dotfiles update`, the installer moves the ones
-  your machine has to `env.local`, so it keeps them. To drop them, delete those
-  lines from `env.local`.
+  or `~/.profile`. The installer adds them to `env.local` once: with this
+  machine's values when `dotfiles update` runs from a shell that still has them,
+  or else commented out, with a note. To turn them off, comment them out; if you
+  delete them, the installer adds them back.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can
