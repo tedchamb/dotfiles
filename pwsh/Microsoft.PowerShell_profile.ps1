@@ -46,6 +46,10 @@
 # dotfiles update: pull the repo, rerun ./install.sh, and run the doctor (update.sh). On
 # Windows: pull the repo and rerun install.ps1 (update.ps1).
 function global:dotfiles {
+    # Splatted, @rest passes each of the other arguments on its own, and none if there are
+    # none. Written as @(...), they'd reach a PowerShell script such as update.ps1 as one
+    # argument, an array, even an empty one.
+    $rest = @($args | Select-Object -Skip 1)
     if ($args.Count -eq 0) {
         Set-Location -LiteralPath $env:DOTFILESPATH
     } elseif ($IsWindows -and $args[0] -eq 'doctor') {
@@ -53,11 +57,11 @@ function global:dotfiles {
         # app. install.ps1 sets up Windows; it has no doctor yet.
         Write-Error "dotfiles doctor isn't on Windows yet. To set up anything that's missing, run: dotfiles update"
     } elseif ($args[0] -eq 'doctor') {
-        & (Join-Path $env:DOTFILESPATH 'doctor.sh') @($args | Select-Object -Skip 1)
+        & (Join-Path $env:DOTFILESPATH 'doctor.sh') @rest
     } elseif ($IsWindows -and $args[0] -eq 'update') {
-        & (Join-Path $env:DOTFILESPATH 'update.ps1') @($args | Select-Object -Skip 1)
+        & (Join-Path $env:DOTFILESPATH 'update.ps1') @rest
     } elseif ($args[0] -eq 'update') {
-        & (Join-Path $env:DOTFILESPATH 'update.sh') @($args | Select-Object -Skip 1)
+        & (Join-Path $env:DOTFILESPATH 'update.sh') @rest
     } else {
         Write-Error 'usage: dotfiles [doctor | update [--admin | --full]]'
     }
