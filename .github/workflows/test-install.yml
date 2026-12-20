@@ -1229,6 +1229,132 @@ jobs:
           if ($result -notmatch [regex]::Escape('update.ps1 got 0 []')) { throw 'dotfiles update passed update.ps1 an argument' }
           if ($result -notmatch [regex]::Escape('update.ps1 got 2 [--full|extra]')) { throw "dotfiles update didn't pass update.ps1 its arguments" }
 
+      - name: Check each kind of PowerShell 7 profile that install.ps1 may find, in ${{ matrix.shell }}
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # A clone whose shared profile has a newer dotfiles function than the checkout's, so a copy
+          # of the checkout's is an old copy, as on a machine where the repo changed after the copy
+          # was made. A clone also has history, which the checkout doesn't.
+          $clone = Join-Path $env:RUNNER_TEMP 'profile clone'
+          git clone -q . $clone
+          $shared = Join-Path $clone 'pwsh\Microsoft.PowerShell_profile.ps1'
+          $old = [IO.File]::ReadAllText($shared)
+          $newer = $old.Replace('function global:dotfiles {', "function global:dotfiles {`n    if (`$args[0] -eq 'version') { return 'newer' }")
+          Assert ($newer -cne $old) 'a newer dotfiles function'
+          [IO.File]::WriteAllText($shared, $newer)
+          git -C $clone -c user.name=CI -c user.email=ci@example.com commit -q -am 'A newer dotfiles function'
+
+          # PowerShell 7's profile in a throwaway home: it's in the Documents folder, which Windows
+          # finds through USERPROFILE
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'profile home'
+          $profilePath = (pwsh -NoLogo -NoProfile -NonInteractive -Command '$PROFILE.CurrentUserCurrentHost').Trim()
+          Assert ($profilePath.StartsWith("$env:USERPROFILE\")) "the profile in the throwaway home, not $profilePath"
+          $profileFolder = Split-Path -Parent $profilePath
+          $setUp = "# Shared profile from the dotfiles repo. Add settings for this machine below.`n. '$shared'`n"
+
+          # Runs pwsh\install.ps1 in ${{ matrix.shell }}, as a profile might, with PowerShell 7 stopping on a
+          # native command's exit code. Returns its output on one line.
+          function Invoke-ProfileInstall([string]$Repo = $clone) {
+            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "`$PSNativeCommandUseErrorActionPreference = `$true; & '$Repo\pwsh\install.ps1'" 2>&1 | Out-String
+            $output | Out-Host
+            if ($LASTEXITCODE) { throw "pwsh\install.ps1 failed: $LASTEXITCODE" }
+            # Windows PowerShell 5.1 wraps long warnings
+            $output -replace '\s+', ' '
+          }
+          function Set-Profile([string]$Text) {
+            New-Item -ItemType Directory -Force -Path $profileFolder | Out-Null
+            [IO.File]::WriteAllText($profilePath, $Text)
+          }
+          function Get-Profile { [IO.File]::ReadAllText($profilePath) }
+
+          # with no profile, it writes one with the line that loads the shared profile, and then
+          # leaves it as it is
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'a new profile'
+          Assert ($output -match [regex]::Escape("PowerShell 7 now loads the shared profile, through $profilePath")) 'the new profile'
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'the profile left as it is'
+          Assert (-not $output.Trim()) 'nothing for a profile that has the line'
+
+          # this machine's settings stay, below the line, with no warning for a function of its own
+          $settings = "Set-Alias g git`nfunction k { kubectl get pods @args }`n"
+          Set-Profile $settings
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$settings") "this machine's settings below the line"
+          Assert ($output -notmatch 'WARNING') "no warning for this machine's settings"
+
+          # an old copy of the shared profile gives way to the line, so the newer dotfiles function runs
+          Set-Profile $old
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'the line instead of an old copy'
+          Assert ($output -match 'now loads the shared profile, through .* instead of the copy of it that was there') 'the old copy replaced'
+          $version = pwsh -NoLogo -NonInteractive -Command 'dotfiles version' 2>&1 | Out-String
+          Assert ($version.Trim() -ceq 'newer') "the newer dotfiles function, not: $version"
+
+          # so does an old copy kept below the line, as an earlier install.ps1 left one
+          Set-Profile "$setUp`n$old"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'the line without the old copy below it'
+
+          # and a copy of the current one, byte for byte, or saved with CRLF line endings, a byte order
+          # mark and no spaces at the ends of lines
+          Copy-Item -LiteralPath $shared -Destination $profilePath
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'the line instead of a copy of the current one'
+          [IO.File]::WriteAllText($profilePath, ($newer -replace '[ \t]+(?=\n)' -replace "`n", "`r`n"), (New-Object Text.UTF8Encoding $true))
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq $setUp) 'the line instead of a copy saved by an editor'
+
+          # an old copy with this machine's settings stays, with a warning that names the functions
+          # it replaces, whether or not it had the line
+          $warning = "WARNING: $([regex]::Escape($profilePath)) defines [^.]*\bdotfiles\b[^.]* again after the line that loads the shared profile"
+          Set-Profile "$setUp`n$old$settings"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$old$settings") 'an old copy with settings, kept'
+          Assert ($output -match $warning) 'the warning for an old copy with settings'
+          Set-Profile "$old$settings"
+          $output = Invoke-ProfileInstall
+          Assert ((Get-Profile) -ceq "$setUp`n$old$settings") 'the line above an old copy with settings'
+          Assert ($output -match $warning) 'the warning for an old copy with settings, without the line'
+
+          # a profile that isn't UTF-8 stays as it is, with a warning: # é in Windows-1252
+          [IO.File]::WriteAllBytes($profilePath, [byte[]](0x23, 0x20, 0xE9, 0x0A))
+          $output = Invoke-ProfileInstall
+          Assert (([IO.File]::ReadAllBytes($profilePath) -join ',') -ceq '35,32,233,10') 'a profile that is not UTF-8, kept'
+          Assert ($output -match "isn't saved as UTF-8, so the shared profile wasn't added to it") 'the warning for a profile that is not UTF-8'
+
+          # a link to the shared profile, or to its folder, is the shared profile, which stays as it is
+          foreach ($kind in 'SymbolicLink', 'HardLink', 'Junction') {
+            Remove-Item -Recurse -Force -LiteralPath $profileFolder
+            if ($kind -eq 'Junction') {
+              New-Item -ItemType Junction -Path $profileFolder -Target (Split-Path -Parent $shared) | Out-Null
+            } else {
+              New-Item -ItemType Directory -Path $profileFolder | Out-Null
+              New-Item -ItemType $kind -Path $profilePath -Target $shared | Out-Null
+            }
+            $output = Invoke-ProfileInstall
+            Assert (-not $output.Trim()) "nothing for a $kind"
+            Assert ([IO.File]::ReadAllText($shared) -ceq $newer) "the shared profile, through a $kind, kept"
+            if ($kind -eq 'Junction') { [IO.Directory]::Delete($profileFolder) } else { Remove-Item -LiteralPath $profilePath }
+          }
+          Assert (-not (git -C $clone status --porcelain)) 'the clone as it was'
+
+          # without the repo's history, as in a download of it, an old copy is kept, with the warning,
+          # and a copy of the current one still gives way to the line
+          $download = Join-Path $env:RUNNER_TEMP 'profile download'
+          Copy-Item -Recurse -Force -LiteralPath $clone -Destination $download
+          Remove-Item -Recurse -Force -LiteralPath "$download\.git"
+          git -C $download rev-parse --git-dir 2> $null
+          Assert ($LASTEXITCODE -ne 0) 'a download without git'
+          $downloadSetUp = $setUp.Replace($clone, $download)
+          Set-Profile $old
+          $output = Invoke-ProfileInstall $download
+          Assert ((Get-Profile) -ceq "$downloadSetUp`n$old") 'an old copy kept without the history'
+          Assert ($output -match $warning) 'the warning for an old copy without the history'
+          Set-Profile $newer
+          $output = Invoke-ProfileInstall $download
+          Assert ((Get-Profile) -ceq $downloadSetUp) 'the line instead of a copy of the current one, without the history'
+
       - name: Run update.ps1 in ${{ matrix.shell }}, in a clone of a local copy of the repo
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }

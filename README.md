@@ -139,7 +139,12 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
   or admin rights.
 - **PowerShell 7's profile** gets a line at the top that runs
   `pwsh/Microsoft.PowerShell_profile.ps1`. Settings for this machine go below
-  it. Windows PowerShell 5.1's own profile is left alone.
+  it. A profile that's only a copy of the shared one, as it is now or as any
+  commit left it, gets the line instead: the copy would run after the shared
+  profile, override it and go stale. A profile with settings of its own is
+  kept, and the installer warns when it defines one of the shared profile's
+  functions again, such as `dotfiles`, as an old copy with settings added would.
+  Windows PowerShell 5.1's own profile is left alone.
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run
@@ -152,8 +157,9 @@ in this repo. It pulls this repo, if it's on `main` with no uncommitted changes,
 lists what's new on `main`, and reruns `install.ps1`. It takes no options, and
 `dotfiles doctor` isn't on Windows yet. CI runs `install.ps1` twice on a Windows
 runner, in both PowerShell versions, checks the result, checks that it installs
-Git for Windows, PowerShell 7 and jq with a stand-in for winget, and runs
-`update.ps1` against a local copy of the repo.
+Git for Windows, PowerShell 7 and jq with a stand-in for winget, checks each kind
+of PowerShell 7 profile it may find in a throwaway home, and runs `update.ps1`
+against a local copy of the repo.
 
 ### macOS admin steps
 
