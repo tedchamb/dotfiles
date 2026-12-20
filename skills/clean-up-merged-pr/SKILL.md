@@ -5,7 +5,10 @@ description: Cleans up after a pull request is merged. It checks that the merge 
 
 # Clean up after a pull request is merged
 
-The commands are for bash: Git Bash on Windows.
+Use Bash (Git Bash on Windows). `SKILL` is this installed skill's absolute
+folder, never a helper from the worktree under inspection. Before recording
+or comparing a review path, check `command -v realpath`. If unavailable,
+stop and report the missing tool; don't guess the path or remove the copy.
 
 Start in the trusted main checkout. If you're in a linked worktree, run no git
 there until you've checked its ownership and links from the main checkout as
@@ -36,26 +39,21 @@ report one ready for the user to merge:
 - Get its fields with step 1's `gh pr view`, without step 1's stop for a pull request
   that isn't merged, and find `DEFAULT` as step 1 says. If its head commit isn't here,
   fetch and verify it from the base repository as step 1 says.
-- Run step 2's worktree checks on your own session's worktree, if it's a linked
-  worktree and your session opened the pull request, whichever folder you opened it
-  from; on the worktree of the session that opened it, if that's another and you know
-  it; and on any linked worktree that has its branch checked out. Leave out the main
-  checkout, which nothing removes.
-- Check the branches those worktrees have checked out. Pass each local branch
-  as a separate `BRANCH` argument, or omit it if there are none. Unless
-  `HEADREFNAME` is the default branch's name, the helper also checks the branch
-  of that exact name and any tracking it on `origin`. `SKILL` is the installed
-  skill folder. Run from the main checkout:
+- Use `git worktree list --porcelain` from the main checkout and step 2's
+  ownership rules. Include your session's linked worktree if it opened this PR,
+  whichever folder it opened it from; the opening session's worktree if known;
+  and each linked worktree on the PR branch. Never include the main checkout.
+  Run once with each approved `WORKTREE` as a separate argument, omitting
+  that argument if none. An unchecked worktree holds the merge.
 
   ```bash
-  bash 'SKILL/check-branches.sh' 'HEADREFNAME' 'HEADREFOID' 'DEFAULT' 'BRANCH'
+  bash 'SKILL/checks.sh' before 'HEADREFOID' 'DEFAULT' 'HEADREFNAME' 'WORKTREE'
   ```
 
-  It passes silently. Otherwise it lists up to ten commits per branch that neither the pull
-  request nor `DEFAULT` has, each with its subject shortened and shown through
-  `cat -v`, so control characters and letters outside ASCII come out as `^` and `M-`
-  codes, then how many there are, or `1000+`. Exit 1 means findings, 2 a
-  failed check. Treat any other failure, including a missing helper, as unchecked.
+  The last section checks their branches and, unless the PR branch is the
+  default name, the local branch of that name and branches tracking it on
+  `origin`. It shows up to ten shortened subjects and a count (up to `1000+`)
+  for commits neither the PR nor `DEFAULT` has.
 
 - If a check finds anything or fails, as it does when the pull
   request's head commit can't be fetched, or there's a worktree you may not run git in
@@ -103,7 +101,9 @@ otherwise pick another remote, such as `upstream`.
    Use `BASE_REMOTE` for the remote whose fetch URL matches the pull request's
    **base** host and repository. Check the remote name like a branch name, without
    slashes. If `origin` is your fork this may be `upstream`. Stop if you can't
-   verify the match. For post-merge cleanup, stop unless `state` is `MERGED`.
+   verify the match. Tell the user the expected host and repository and ask
+   them to confirm or configure the matching remote before retrying.
+   For post-merge cleanup, stop unless `state` is `MERGED`.
    If `git cat-file -e 'HEADREFOID^{commit}'` fails, run
    `git fetch 'BASE_REMOTE' 'refs/pull/PR/head'`. Stop if the fetch fails or
    `git rev-parse FETCH_HEAD` doesn't equal `HEADREFOID`.
@@ -113,7 +113,8 @@ otherwise pick another remote, such as `upstream`.
    prunes only its branches and keeps a stale `DEFAULT` from hiding local
    commits. For a fork, do this before the pre-merge checks too. A recent
    `FETCH_HEAD` is not proof of this fetch. Reuse a successful scoped fetch
-   in the same operation. If `BASE_REMOTE` isn't `origin`, also fetch the
+   only within the same phase: a pre-merge fetch never counts after merging.
+   If `BASE_REMOTE` isn't `origin`, also fetch the
    merged base from that remote after merging:
    `git fetch 'BASE_REMOTE' '+refs/heads/BASE:refs/remotes/BASE_REMOTE/BASE'`.
    Stop if either fetch fails.
@@ -123,16 +124,17 @@ otherwise pick another remote, such as `upstream`.
    unless it starts with `refs/remotes/origin/`.
    If the merge commit isn't here (`git cat-file -e 'MERGECOMMIT^{commit}'`), stop.
 
-2. **No work is only here.** Each check below passes when its command prints nothing.
-   The branch's and the worktree's commit checks list commits to look at: pipe their
-   output through the filter at the end of this step.
+2. **No work is only here.** Run `checks.sh` from the trusted main checkout.
+   Its headings label the checks. Exit 0 means clear, 1 means findings, and
+   2 means a check failed. Any failure or missing helper leaves the remaining
+   checks incomplete: stop and report it. Use `-` for `HEADREFOID` if there's
+   no PR in a worktree or clone. Before removal or merge, ask about any
+   findings; for a worktree you'll leave, report them without removing it.
 
-   - **The local branch**, if there is one. Every commit its tip or its reflog holds is
-     in the pull request's head or the default branch:
+   - **The local branch**, if any, including its reflog:
 
      ```bash
-     { git reflog show --format=%H 'refs/heads/BRANCH' || echo "check failed"; echo 'refs/heads/BRANCH'; echo '^HEADREFOID'; echo '^DEFAULT'; } |
-       { git rev-list --stdin || echo "check failed"; }
+     bash 'SKILL/checks.sh' branch 'HEADREFOID' 'DEFAULT' 'BRANCH'
      ```
 
      A commit the filter leaves was never pushed to the pull request or merged, or was
@@ -165,82 +167,31 @@ otherwise pick another remote, such as `upstream`.
      ask the user to confirm it hasn't held someone else's pull request. Naming it
      for removal alone isn't confirmation. If in doubt, run no git there.
 
-     **Before running any git in a linked worktree**, run this from the trusted main
-     checkout. `SKILL` is the absolute path of this installed skill's folder, not a
-     path in the worktree. It checks the `.git` file, this repository's admin folder
-     and the link back to that worktree. Skip this script for a standalone clone.
-     If the check fails or can't run, run no git there, don't merge the pull
-     request or remove the worktree. Explain why. If the script is missing or
-     unreadable, first verify `SKILL`. If it's still unavailable, give the user
-     the full path to `check-worktree.sh` and ask for it to be restored.
-     If the links don't match, ask for the path or registration to be corrected.
-     Run the check again; only continue once it passes.
-
      ```bash
-     bash 'SKILL/check-worktree.sh' 'WORKTREE'
+     bash 'SKILL/checks.sh' worktree 'HEADREFOID' 'DEFAULT' 'WORKTREE'
      ```
 
-     Then check that git reaches that folder. If this prints anything, run no more
-     git there, say what it is, and ask:
+     This runs `check-worktree.sh` **before any Git in that worktree** to
+     check both registration links. If missing or unreadable, verify `SKILL`
+     and report the full path of the unavailable script. Ask the user to
+     restore access or the missing helper. If the links don't match, ask for
+     the path or registration to be corrected. Retry; don't continue until it
+     passes. The script then checks the top level, operations in progress,
+     files including ignored files other than common generated output, hidden
+     changes and the HEAD reflog. It uses `GIT_OPTIONAL_LOCKS=0`.
 
-     ```bash
-     [ "$(git -C 'WORKTREE' rev-parse --show-toplevel)" -ef 'WORKTREE' ] || echo "check failed"
-     ```
-
-     It has no changes:
-
-     ```bash
-     { git -C 'WORKTREE' status --porcelain --untracked-files=normal || echo "check failed"; } | head -20
-     ```
-
-     No merge, rebase, cherry-pick, revert or bisect is under way:
-
-     ```bash
-     (cd 'WORKTREE' || { echo "check failed"; exit; }
-      for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
-        p=$(git rev-parse --git-path "$f") || { echo "check failed"; break; }
-        test -e "$p" && echo "$f"
-      done)
-     ```
-
-     No commit is kept only by its HEAD or HEAD's reflog, which go with it. Leave out
-     `'HEADREFOID'` if no pull request is checked out there:
-
-     ```bash
-     { git -C 'WORKTREE' reflog show --format=%H HEAD || echo "check failed"; echo HEAD; } |
-       { git -C 'WORKTREE' rev-list --not --branches --remotes --tags 'HEADREFOID' --stdin || echo "check failed"; }
-     ```
-
-     Nothing in it is kept only there. Removing it deletes the files git ignores. Build
-     output, downloaded packages, caches, `.DS_Store` and folders the repository's
-     instructions or build scripts say are generated can go; this lists the rest:
-
-     ```bash
-     { git -C 'WORKTREE' status --porcelain --untracked-files=all --ignored=matching || echo '!! check failed'; } | grep '^!! ' |
-       grep -vE '(^!! |/)(node_modules|target|build|dist|bin|obj|\.build|\.gradle|\.venv|__pycache__)/$|(^!! |/)\.DS_Store$' |
-       head -20
-     ```
-
-     Anything it lists, such as `.env` or `.claude/settings.local.json`, may be the only
-     copy. So may a change to a tracked file git was told to overlook, which this lists:
-
-     ```bash
-     { git -C 'WORKTREE' ls-files -v || echo 'S check failed'; } | grep -E '^(S|[a-z]) ' | head -20
-     ```
    - **A clone of your own work you'd remove,** such as a review copy of your own pull
      request, never a copy of someone else's, which has its own paragraph below: if you
      make it, record `realpath 'CLONE'`, and before removing it check that it isn't a
      link and that `realpath 'CLONE'`, with the path written the same way, still gives
      that; for one you didn't make, remove it only when the user says to, and check that
      it isn't a link and that, as far as you know, no one else's pull request has been
-     checked out in it; otherwise say what it is and ask. Then run in it every check
-     command a worktree has, the `--show-toplevel` check first, with its path as
-     `WORKTREE`, and this in place of the HEAD check, unfiltered. It lists commits that
-     only the clone's own branches, tags, stashes or reflogs hold:
+     checked out in it; otherwise say what it is and ask. After checking the
+     path, run the clone checks. They skip linked-worktree registration and
+     include all the clone's branches, tags, stashes and reflogs, unfiltered:
 
      ```bash
-     { git -C 'CLONE' reflog show --all --format=%H || echo "check failed"; echo HEAD; git -C 'CLONE' for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash; } |
-       { git -C 'CLONE' rev-list --not --remotes 'HEADREFOID' --stdin || echo "check failed"; }
+     bash 'SKILL/checks.sh' clone 'HEADREFOID' 'DEFAULT' 'CLONE'
      ```
 
    - **The filter.** It drops a commit the pull request's head or `DEFAULT` already has
@@ -251,78 +202,12 @@ otherwise pick another remote, such as `upstream`.
      where in a file an edit lands. It also drops a merge that adds nothing of its own,
      whose combined diff is empty. It compares files, not messages: a commit reworded
      but never pushed counts as a copy. It prints at most three of the rest, and keeps a
-     commit it can't check: `merge-tree --merge-base` needs git 2.40 or later. `FOLDER`
-     is the repository or worktree the check ran in. Leave out `'HEADREFOID'` where no
-     pull request is checked out. It's one command: put it after the check and a `|`:
+     commit it can't check (`merge-tree --merge-base` needs Git 2.40). B uses
+     this same filter and stops testing commits after the first finding.
 
-     ```bash
-     while read -r c; do
-       case $c in *[!0-9a-f]*) echo "$c"; continue ;; esac
-       if git -C 'FOLDER' rev-parse -q --verify "$c^2" >/dev/null; then
-         m=$(git -C 'FOLDER' diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
-       else
-         for x in 'HEADREFOID' 'DEFAULT'; do
-           for e in $(git -C 'FOLDER' log --cherry-mark --left-only --no-merges --format='%m %H' "$x...$c" "^$c^" 2>/dev/null | sed -n 's/^= //p'); do
-             t=$(git -C 'FOLDER' merge-tree --write-tree --merge-base="$c^" "$e^" "$c" 2>/dev/null) &&
-               [ "$t" = "$(git -C 'FOLDER' rev-parse "$e^{tree}")" ] && continue 3
-           done
-         done
-       fi
-       echo "$c"
-     done | head -3
-     ```
-
-   Run the checks on a worktree you won't remove with `GIT_OPTIONAL_LOCKS=0`, so they
-   take no lock its session needs. If a worktree or clone check finds anything, say
-   what. For one you'd remove or merge from, ask; for one you'll leave (step 4), the
-   checks only tell you what to say.
-
-   **A copy of someone else's pull request.** Always ask the user before running
-   code from it, even in a container or VM. If you can't verify the author is the
-   signed-in user on that GitHub host, treat it as someone else's. Offer a review
-   without running code. Until the user explicitly approves the commands,
-   environment and head commit in chat, review only text on GitHub, without a
-   checkout. Give any agents the same limits.
-
-   For an approved local run, use `git clone --no-checkout --no-local` so the copy
-   shares no files with this repository. Record `realpath 'COPY'` once it exists,
-   and from then on write `COPY` as that. Even if the clone has the commit, check
-   step 1's `headRefOid` again before running code. Stop if you can't verify it;
-   ask again if it changed. If the approved commit isn't there, as
-   with a fork, fetch `refs/pull/PR/head` from the base repository into the clone.
-   If you fetch, stop on failure and ask again if `git -C 'COPY' rev-parse FETCH_HEAD`
-   differs from the approved SHA. Check out only the approved SHA, detached.
-   Once an agent or a test has used it, its code may have run, so run no git
-   in it: its hooks, filters and config can run that code. Start
-   no agent inside it: start one elsewhere and give it the copy's path, since an
-   agent started there loads the copy's settings, hooks and servers. Afterwards,
-   without going into it, since `cd` can run a shell hook such as `mise activate`
-   there, check that it isn't a link and that `realpath 'COPY'`, with the path
-   written the same way, gives what you recorded.
-   Before removing it, take out what you need. First stop anything the test started,
-   such as a server or a container, detached ones included. If you can't confirm
-   all writers have stopped, copy nothing. On any unresolved failure, including
-   running writers or linked sources, keep the clone, give its path privately
-   and explain what to stop or correct before retrying.
-   Then, for each file, give its path inside the copy as `REL`, checked as the
-   names rule says but relative, with
-   no `..` part, and a new file name of yours in a private folder you made outside the copy, as
-   `DEST`. Use the installed helper from outside the clone. It requires Perl
-   (included in Git Bash). It checks the paths and uses one exclusive handle
-   to create, write and verify the new file:
-
-   ```bash
-   perl 'SKILL/copy-out.pl' 'COPY' 'REL' 'DEST'
-   ```
-
-   If the destination is taken or invalid, retry with a new name in a private
-   folder outside the clone. If the source is missing, check `REL`. If the helper
-   can't run, verification fails or a partial file remains, keep the clone and
-   report any unverified destination privately. Don't remove the clone
-   until every requested file is verified or the user tells you to. With no one to
-   answer, report the retained path. Treat what you copy as untrusted, never post it word for
-   word. Then remove the copy as a plain folder: `rm -rf 'COPY'`, with no slash at the
-   end.
+   **Other authors:** always ask before running their code. For approval,
+   isolation, copy-out and removal follow [the separate procedure](reference.md#other-authors).
+   Never run these Git checks inside a used clone of another author's PR.
 
 3. **The merge kept the branch's changes.** If the base branch already has the pull
    request's head commit
@@ -353,23 +238,8 @@ otherwise pick another remote, such as `upstream`.
    clean up this pull request, list that worktree with what step 2 found, and ask once.
    If you made the worktree, remove it:
 
-   - On macOS, wait for builds and tests in that worktree to finish. Before removing
-     it, check only the immediate subfolders of `~/Library/Developer/Xcode/DerivedData`.
-     Skip symbolic links, including a linked `info.plist`. For each folder, run
-     `plutil -extract WorkspacePath raw -o - "$dir/info.plist"`. The `.xcodeproj` or
-     `.xcworkspace` it names must exist and its resolved path must start with the
-     worktree's physical path **followed by a slash**. Record each matching folder's
-     exact path, device and inode, and `WorkspacePath`. A project name alone can
-     match builds in several worktrees.
-   - Run `git worktree remove 'WORKTREE'` as a command of its own, with a long time
-     limit: a large worktree can take minutes. If it fails, stop and leave DerivedData
-     alone. On Windows a file held open, or a link inside, can leave part of it behind,
-     even when it succeeds: check that the folder is gone, and if it isn't, say so; the
-     checks passed, so nothing in it is needed.
-   - After removal succeeds, check each recorded folder again. The worktree path must
-     still be absent and the folder's device, inode and `WorkspacePath` unchanged.
-     Skip shared caches and folders still in use by Xcode, a build or a test. If in
-     doubt, skip the folder and say why. Remove only verified folders by exact path.
+   Follow [worktree removal](reference.md#removing-a-worktree), including the
+   before-and-after DerivedData checks on macOS.
 
    Then, unless you left it in a worktree, delete the local branch, if there is one,
    with `git branch -D 'BRANCH'`. It needs `-D`, because git doesn't count a
@@ -402,13 +272,9 @@ otherwise pick another remote, such as `upstream`.
    Otherwise leave it and say why. Never merge a different remote's branch
    into a fork just because the names match.
 
-7. Report the pull request's link, what you checked and removed, any worktree you left
-   and whose it is to remove, and where the base branch is now. Give each branch you
-   deleted with its last commit, and how to bring it back, also for a session that
-   checks it out again: `git fetch 'BASE_REMOTE' pull/PR/head:refs/heads/BRANCH` here, and on
-   GitHub, after that, `git push origin 'HEADREFOID:refs/heads/HEADREFNAME'`, or Restore
-   branch on the pull request's page. For a fork, use `git branch 'BRANCH' SHA` while
-   the commit is still here.
+7. Report the PR link, checks, removals, retained worktrees and who owns
+   them, and the current base. For each deleted branch give its last commit
+   and [how to restore it](reference.md#restoring-branches).
 
 ## Branches your other merged pull requests left
 
@@ -461,22 +327,13 @@ B. **Branches the default branch already has,** the `merged` lines, often ones a
    printf '%s\t%s\n' 'BRANCH' 'SHA' 'BRANCH' 'SHA' |
      while IFS="$(printf '\t')" read -r b s; do
        [ "$(git rev-parse --verify -q "refs/heads/$b")" = "$s" ] || continue
-       out=$(set -o pipefail
-         { git reflog show --format=%H "refs/heads/$b" || echo "check failed"; echo "$s"; echo '^DEFAULT'; } | git rev-list --stdin |
-           while read -r c; do
-             if git rev-parse -q --verify "$c^2" >/dev/null; then
-               m=$(git diff-tree --cc --no-commit-id "$c") && [ -z "$m" ] && continue
-             else
-               for e in $(git log --cherry-mark --left-only --no-merges --format='%m %H' 'DEFAULT'"...$c" "^$c^" 2>/dev/null | sed -n 's/^= //p'); do
-                 t=$(git merge-tree --write-tree --merge-base="$c^" "$e^" "$c" 2>/dev/null) &&
-                   [ "$t" = "$(git rev-parse "$e^{tree}")" ] && continue 2
-               done
-             fi
-             echo "$c"
-           done) || continue
-       if [ -n "$out" ]; then git config "branch.$b.cleanUpChecked" "$s" && printf 'marked\t%s\t%s\n' "$b" "$s"
-       elif [ "$(git rev-parse --verify -q "refs/heads/$b")" = "$s" ]; then
+       if out=$(bash 'SKILL/checks.sh' first - 'DEFAULT' "$b"); then
+         [ "$(git rev-parse --verify -q "refs/heads/$b")" = "$s" ] || continue
          git branch -D "$b" >/dev/null && printf 'deleted\t%s\t%s\n' "$b" "$s"
+       elif [ "$?" = 1 ] && [ -n "$out" ]; then
+         git config "branch.$b.cleanUpChecked" "$s" && printf 'marked\t%s\t%s\n' "$b" "$s"
+       else
+         echo "Check failed for $b; leaving it alone" >&2
        fi
      done
    ```
@@ -506,34 +363,14 @@ C. **Branches whose upstream is gone,** the `gone` lines, one at a time. Find th
    branch removes the mark. If a command fails, such as `gh` with no network, mark
    nothing and stop.
 
-D. **When asked,** before listing or removing anything, run step 1's scoped
-   `origin` fetch unless it succeeded in this operation. This is required even
-   if A listed nothing or `FETCH_HEAD` is recent. Stop on failure. Resolve
-   `DEFAULT` again after fetching. Take every worktree but the main checkout and yours, every other
-   local branch, marked ones included, and each branch in `refs/remotes/origin` but
-   `DEFAULT`. Find each one's pull request as in C. A detached worktree whose commit
-   `DEFAULT` already has, such as a review copy, has no pull request of its own. Run no
-   git in it unless you made it, and list it as not checked, since removing it deletes
-   whatever it holds unseen. If the user, told that, names it to be removed: if, as far
-   as you know, no one else's pull request has been checked out in it, run step 2's
-   checks in it first, and if they find anything, say what and ask again; otherwise
-   remove it unchecked, as the user knows it wasn't checked. For another,
-   `gh pr list --repo 'OWNER/REPO' --state merged --search 'SHA' --json number,author,headRefName,headRefOid`
-   lists those that contain its commit and the one whose merge commit it is: keep one
-   whose head has the commit (`git merge-base --is-ancestor 'SHA' HEADREFOID`). Clean up
-   each of your merged pull requests with steps 1 to 5. List the worktrees that aren't
-   yours to remove, each with whose it is if you know, its pull request and what step 2
-   found, and ask once before removing any; for a desktop app session's, offer to
-   archive the session instead. Run no git in one whose pull request is someone else's
-   (step 2). Leave the branches and worktrees of pull requests closed without merging:
-   list them, say whether the base branch already has their changes, and ask.
+D. **When asked,** also follow [the explicit inventory](reference.md#explicit-inventory),
+   even if there were no unattended candidates.
 
 E. **Report.** On your own, say nothing unless you deleted something, marked a branch
    for commits found only here, or left branches because git is too old (A). Give the
    `merged` branches you deleted in one line, with how many and each one's name and last
    commit. Give each other branch a line: whether you deleted or marked it, its pull
-   request's link if it has one, and its last commit. Say once how to bring a deleted
-   one back: `git fetch origin pull/PR/head:refs/heads/BRANCH`, or
-   `git branch 'BRANCH' SHA` for one with no pull request;
-   `git config --get-regexp cleanupchecked` lists the marks. When asked, also list what
-   you left and why.
+   request's link if it has one, and its last commit. Include
+   [restoration instructions](reference.md#restoring-branches) once.
+   `git config --get-regexp cleanupchecked` lists the marks. When asked,
+   also list what you left and why.
