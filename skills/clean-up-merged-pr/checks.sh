@@ -57,8 +57,18 @@ branchCheck() {
   report "Branch $branch: local commits" "$out"
 }
 
+cloneCommits() {
+  local path=$1
+  shift
+  {
+    git -C "$path" reflog show --all --format=%H || exit 2
+    echo HEAD
+    git -C "$path" for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash
+  } | git -C "$path" rev-list "$@" --stdin
+}
+
 folderCheck() {
-  local kind=$1 path=$2 admin f out name
+  local kind=$1 path=$2 admin out name
   local exclude=(--not --remotes)
   printf '== %s: %s ==\n' "$kind" "$path"
   [[ -d $path && ! -L $path ]] || fail "missing or linked folder"
@@ -70,17 +80,15 @@ folderCheck() {
   fi
   [[ $(git -C "$path" rev-parse --show-toplevel) -ef $path ]] || fail "wrong checkout"
   admin=$(git -C "$path" rev-parse --absolute-git-dir)
-  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
-    if [[ -e $admin/$f ]]; then report "Operation in progress" "$f"; fi
-  done
-  out=$(git -C "$path" status --porcelain --untracked-files=all --ignored=matching |
-    awk '/^!! / {
-      if ($0 !~ /(^!! |\/)(node_modules|target|build|dist|bin|obj|\.build|\.gradle|\.venv|__pycache__)\/$|(^!! |\/)\.DS_Store$/ && ++i<=20) print
-      next
-    } ++n<=20 {print}')
-  report "Changes, untracked or ignored files" "$out"
-  out=$(git -C "$path" ls-files -v | awk '/^(S|[a-z]) / && ++n<=20')
-  report "Skip-worktree or assume-unchanged files" "$out"
+  if [[ $kind == clone ]]; then
+    out=$(git -C "$path" worktree list --porcelain | awk '/^worktree / && ++n>1')
+    report "Linked worktrees depending on this clone" "$out"
+  fi
+  if ! out=$(bash "$skill/check-files.sh" "$kind" "$path" "$admin"); then
+    report "Incomplete file checks" "$out"
+    fail "remaining checks incomplete for $path"
+  fi
+  report "Changes, ignored files or submodule findings" "$out"
   if [[ $head != - ]]; then exclude+=("$head"); fi
   if [[ $kind == worktree ]]; then
     out=$({ git -C "$path" reflog show --format=%H HEAD || exit 2; echo HEAD; } |
@@ -89,11 +97,20 @@ folderCheck() {
       branches+=("${name#refs/heads/}")
     elif [[ $? != 1 ]]; then fail "can't read worktree branch"; fi
   else
-    out=$({
-      git -C "$path" reflog show --all --format=%H || exit 2
-      echo HEAD
-      git -C "$path" for-each-ref --format='%(objectname)' refs/heads refs/tags refs/stash
-    } | git -C "$path" rev-list "${exclude[@]}" --stdin | awk 'NR<=3')
+    if [[ ${SHOW_ALL_COMMITS:-0} == 1 ]]; then
+      local codes
+      if cloneCommits "$path" "${exclude[@]}" |
+          awk 'NR==1 {print "Local commits:"} {print} END {if (NR) exit 10}'; then
+        return 0
+      else
+        codes=("${PIPESTATUS[@]}")
+        [[ ${codes[0]} == 0 && ${codes[1]} == 10 ]] || fail "can't list clone commits"
+        status=1
+        return 0
+      fi
+    fi
+    out=$(cloneCommits "$path" "${exclude[@]}" |
+      awk 'NR<=3; END {if (NR>3) print NR-3 " more: rerun with SHOW_ALL_COMMITS=1"}')
   fi
   report "Local commits" "$out"
 }
@@ -101,11 +118,13 @@ folderCheck() {
 [[ $# -ge 4 ]] || fail "expected mode, PR head or -, default ref and target"
 mode=$1 head=$2 default=$3
 shift 3
-[[ $default == refs/remotes/origin/?* ]] || fail "invalid default ref"
-git cat-file -e "$default^{commit}"
+if [[ $mode != clone ]]; then
+  [[ $default == refs/remotes/origin/?* ]] || fail "invalid default ref"
+  git cat-file -e "$default^{commit}"
+fi
 if [[ $head != - ]]; then
   [[ $head =~ ^[0-9a-f]{40}$ ]] || fail "invalid head"
-  git cat-file -e "$head^{commit}"
+  if [[ $mode != clone ]]; then git cat-file -e "$head^{commit}"; fi
 fi
 branches=()
 case $mode in
@@ -116,6 +135,11 @@ case $mode in
     registered=$(git for-each-ref --format='%(refname)%09%(worktreepath)' "refs/heads/$1" |
       awk -F'\t' -v ref="refs/heads/$1" '$1 == ref {sub(/^[^\t]*\t/, ""); print}')
     shift
+    if [[ ${1:-} == --pr ]]; then
+      [[ $# -ge 4 ]] || fail "missing PR metadata"
+      branches+=("$1" "$2" "$3" "$4")
+      shift 4
+    fi
     if [[ -n $registered && ! $registered -ef $main ]]; then
       for path in "$@"; do
         if [[ $path -ef $registered ]]; then registered=; break; fi

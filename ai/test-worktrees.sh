@@ -308,6 +308,113 @@ second=$(cd "$HOME/two/project" && pwd -P)
   head=0000000000000000000000000000000000000000
   if checkBranches 01 2> /dev/null; then exit 1; else test "$?" = 2; fi
 )
+(
+  git clone -q "$HOME/origin.git" "$HOME/fork-test"
+  cd "$HOME/fork-test"
+  head=$(git rev-parse HEAD)
+  extra=$(echo 'fork fix' | g commit-tree 'HEAD^{tree}' -p HEAD)
+  git remote add contributor https://github.com/user/project.git
+  git remote set-url --add contributor https://github.com/other/mirror.git
+  git config remote.contributor.fetch '+refs/heads/other:refs/remotes/contributor/other'
+  for b in alias by-url narrow user/main unrelated; do git branch "$b" "$extra"; done
+  git config branch.alias.remote origin
+  git config branch.alias.merge refs/pull/12/head
+  git config branch.by-url.remote git@github.com:user/project.git
+  git config branch.by-url.merge refs/heads/main
+  git config --add branch.by-url.merge refs/heads/other
+  git config branch.narrow.remote contributor
+  git config branch.narrow.merge refs/heads/main
+  git config url.https://github.com/other/.insteadOf gh:
+  git config url.https://github.com/user/.insteadOf gh:user/
+  git remote add short gh:user/project.git
+  git branch rewritten "$extra"
+  git config branch.rewritten.remote short
+  git config branch.rewritten.merge refs/heads/main
+  git branch alternate "$extra"
+  git config branch.alternate.remote ssh://git@ssh.github.com:443/user/project.git
+  git config branch.alternate.merge refs/heads/main
+  git branch custom "$extra"
+  git config branch.custom.remote git@personal-alias:user/project.git
+  git config branch.custom.merge refs/heads/main
+  git config branch.unrelated.remote origin
+  git config branch.unrelated.merge refs/heads/main
+  git branch other-pr "$extra"
+  git config branch.other-pr.remote contributor
+  git config branch.other-pr.merge refs/pull/12/head
+  forkCheck() {
+    bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main --pr 12 origin github.com/user/project "$@"
+  }
+  if forkCheck > "$HOME/fork.log" 2>&1; then exit 1; else test "$?" = 1; fi
+  test "$(grep -c '^Branch ' "$HOME/fork.log")" = 7
+  for b in alias by-url narrow user/main rewritten alternate custom; do grep -Fxq "Branch $b:" "$HOME/fork.log"; done
+  if grep -Eq 'github.com|personal-alias' "$HOME/fork.log"; then exit 1; fi
+  [[ $(grep -A1 '^Branch alternate:' "$HOME/fork.log") == *"head upstream"* ]]
+  git branch topic "$extra"
+  git config branch.topic.remote origin
+  git config branch.topic.merge refs/heads/main
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 origin github.com/user/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch topic:' "$HOME/topic.log"
+  git branch local-ref "$extra"
+  git config branch.local-ref.remote .
+  git config branch.local-ref.merge refs/remotes/origin/topic
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 origin - > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch local-ref:' "$HOME/topic.log"
+  git branch leading-slash "$extra"
+  git config branch.leading-slash.remote git@github.com:/user/project.git
+  git config branch.leading-slash.merge refs/heads/topic
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 origin github.com/user/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch local-ref:' "$HOME/topic.log"
+  [[ $(grep -A1 '^Branch leading-slash:' "$HOME/topic.log") == *"head upstream"* ]]
+  git branch numeric "$extra"
+  git config branch.numeric.remote git@github.com:123/project.git
+  git config branch.numeric.merge refs/heads/other
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main other \
+      --pr 14 origin github.com/123/project > "$HOME/topic.log"; then exit 1; else test "$?" = 1; fi
+  grep -Fxq 'Branch numeric:' "$HOME/topic.log"
+  git worktree add -q "$HOME/alias copy" alias
+  if GIT_TRACE_SETUP="$HOME/omit.trace" forkCheck > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  if grep -Fq "$HOME/alias copy" "$HOME/omit.trace"; then exit 1; fi
+  if forkCheck "$HOME/alias copy" > "$HOME/fork.log"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -c '^Branch alias:' "$HOME/fork.log")" = 1
+  git switch -q --detach
+  git worktree add -q "$HOME/fork main" main
+  git remote rename origin upstream
+  git remote add origin https://github.com/user/project.git
+  git update-ref refs/remotes/origin/main "$head"
+  git config branch.main.remote origin
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main \
+      --pr 12 upstream github.com/user/project "$HOME/alias copy" > /dev/null 2> "$HOME/fork.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq "$HOME/fork main" "$HOME/fork.err"
+  git worktree remove "$HOME/fork main"
+  git switch -q main
+  g commit --allow-empty -qm 'unpublished fork default'
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main main \
+      --pr 12 upstream github.com/user/project "$HOME/alias copy" > "$HOME/fork.log"; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  grep -Fxq 'Branch main:' "$HOME/fork.log"
+  git config branch.local-ref.merge refs/remotes/upstream/topic
+  git worktree add -q "$HOME/"$'with\ttab' local-ref
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 upstream - > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
+  grep -Fq 'local-ref (head upstream)' "$HOME/fork.err"
+  git branch named-ref "$extra"
+  git config branch.named-ref.remote .
+  git config branch.named-ref.merge refs/remotes/contributor/topic
+  git worktree add -q "$PWD"$'\n' named-ref
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" before "$head" refs/remotes/origin/main topic \
+      --pr 13 upstream github.com/user/project > /dev/null 2> "$HOME/fork.err"; then exit 1; else test "$?" = 2; fi
+  grep -Fq 'named-ref (head upstream)' "$HOME/fork.err"
+)
 export TEST_OS=Darwin
 # Individually matched paths share one ignore check, including unusual filenames.
 printf '%s\n' '*.local' >> "$first/.git/info/exclude"
@@ -384,6 +491,33 @@ checkLink "$legacy"
   grep -q 'Local branches' "$HOME/preflight"
   checks before ci > "$HOME/preflight"
   if checks before ci/legacy 2> /dev/null; then exit 1; else test "$?" = 2; fi
+  cp "$first/.env" "$legacy/.env"
+  checks before ci/legacy "$legacy" > "$HOME/preflight"
+  if (cd "$legacy" && checks worktree "$legacy") > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  git worktree add -q --detach "$HOME/sibling"
+  if (cd "$HOME/sibling" && checks worktree "$legacy") > /dev/null 2> "$HOME/sibling.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -Fq 'primary checkout' "$HOME/sibling.err"
+  git worktree remove "$HOME/sibling"
+  printf 'local\0value\n' > "$legacy/.env"
+  if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '!! .env' "$HOME/preflight"
+  rm "$legacy/.env"
+  mkdir "$legacy/private" "$HOME/shared"
+  ln -s "$HOME/shared" "$first/private"
+  echo copy > "$HOME/shared/input"
+  cp "$HOME/shared/input" "$legacy/private/input"
+  echo private/input >> "$first/.git/info/exclude"
+  if checks worktree "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -Fq '!! private/input' "$HOME/preflight"
+  rm "$first/private" "$legacy/private/input"
+  ln -s "$first/.env" "$legacy/.env"
+  if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '!! .env' "$HOME/preflight"
+  rm "$legacy/.env"
   echo edits >> "$legacy/file"
   echo note > "$legacy/.env"
   if checks before ci/legacy "$legacy" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
@@ -392,9 +526,18 @@ checkLink "$legacy"
   if checks worktree "$HOME/unknown" > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
   git clone -q "$HOME/origin.git" "$HOME/own"
   checks clone "$HOME/own" > "$HOME/preflight"
+  git -C "$HOME/own" worktree add -q --detach "$HOME/dependent"
+  if checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$HOME/dependent" "$HOME/preflight"
+  git -C "$HOME/own" worktree remove "$HOME/dependent"
   g -C "$HOME/own" commit -q --allow-empty -m unpublished
   if checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
   grep -Fq "$(git -C "$HOME/own" rev-parse HEAD)" "$HOME/preflight"
+  for n in 2 3 4; do g -C "$HOME/own" commit -q --allow-empty -m "extra $n"; done
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" clone - - "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  grep -q '1 more' "$HOME/preflight"
+  if SHOW_ALL_COMMITS=1 checks clone "$HOME/own" > "$HOME/preflight"; then exit 1; else test "$?" = 1; fi
+  test "$(grep -Ec '^[0-9a-f]{40}$' "$HOME/preflight")" = 4
   if [[ $(git merge-tree -h 2>&1) == *merge-base* ]]; then
     reworded=$(echo reworded | g commit-tree 'HEAD^{tree}' -p 'HEAD^')
     git branch equivalent "$reworded"
@@ -416,7 +559,11 @@ checkLink "$legacy"
   mkdir "$HOME/failing"
   cat > "$HOME/failing/git" <<'EOF'
 #!/usr/bin/env bash
-if [[ $1 == rev-list ]]; then
+if [[ $1 == -C && $3 == worktree && ${FAIL_INVENTORY:-} == 1 ]]; then
+  echo "worktree $2"
+  exit 11
+fi
+if [[ $1 == rev-list || ( $1 == -C && $3 == rev-list ) ]]; then
   cat > /dev/null
   echo "$TEST_COMMIT"
   exit 11
@@ -426,7 +573,18 @@ exec git "$@"
 EOF
   chmod +x "$HOME/failing/git"
   export TEST_COMMIT="$commit"
+  if PATH="$HOME/failing:$PATH" FAIL_INVENTORY=1 checks clone "$HOME/own" > /dev/null 2> "$HOME/list.err"; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
+  grep -q 'Check failed' "$HOME/list.err"
   if PATH="$HOME/failing:$PATH" checks first history > /dev/null 2>&1; then exit 1; else test "$?" = 2; fi
+  if PATH="$HOME/failing:$PATH" SHOW_ALL_COMMITS=1 checks clone "$HOME/own" > /dev/null 2>&1; then
+    exit 1
+  else
+    test "$?" = 2
+  fi
 )
 relative="$HOME/relative worktree"
 if [[ $(git -C "$first" worktree add -h 2>&1) == *relative-paths* ]]; then
@@ -488,6 +646,64 @@ if checkLink "$legacy" 2> /dev/null; then exit 1; fi
   ' < /dev/null > "$HOME/ga.out"
   test "$(cat "$HOME/ga.out")" = "$linuxPath"
   test ! -e "$HOME/mise.log"
+)
+
+# A clean parent and a recorded gitlink don't preserve local submodule work.
+(
+  git clone -q "$HOME/origin.git" "$HOME/parent"
+  cd "$HOME/parent"
+  git -c protocol.file.allow=always submodule add -q "$HOME/seed" 'child module'
+  g commit -qm 'add submodule'
+  git worktree add -q --detach "$HOME/with modules"
+  copy="$HOME/with modules"
+  git -C "$copy" -c protocol.file.allow=always submodule update -q --init
+  git -C "$copy" config 'submodule.child module.ignore' all
+  checkModules() {
+    bash "$repo/skills/clean-up-merged-pr/checks.sh" worktree "$(git rev-parse HEAD)" refs/remotes/origin/main "$copy" > "$HOME/modules.out"
+  }
+  checkModules
+  moduleAdmin=$(git -C "$copy/child module" rev-parse --absolute-git-dir)
+  mkdir "$moduleAdmin/rebase-merge"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq 'child module/rebase-merge' "$HOME/modules.out"
+  rmdir "$moduleAdmin/rebase-merge"
+  git -C "$copy/child module" worktree add -q --detach "$HOME/dependent module"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$HOME/dependent module" "$HOME/modules.out"
+  git -C "$copy/child module" worktree remove "$HOME/dependent module"
+  checkModules
+  echo local-value > "$copy/child module/.env"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq '.env' "$HOME/modules.out"
+  rm "$copy/child module/.env"
+  echo changed >> "$copy/child module/file"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq 'module/file' "$HOME/modules.out"
+  g -C "$copy/child module" commit -qam 'not on upstream'
+  git -C "$copy" add 'child module'
+  g -C "$copy" commit -qm 'record local gitlink'
+  git branch recorded "$(git -C "$copy" rev-parse HEAD)"
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -Fq "$(git -C "$copy/child module" rev-parse HEAD)" "$HOME/modules.out"
+  git -C "$copy" submodule deinit -q -- 'child module'
+  if checkModules; then exit 1; else test "$?" = 1; fi
+  grep -q 'Unchecked submodule storage' "$HOME/modules.out"
+  # Standalone clones have no main-copy exemption. Check the nested reflog
+  # after switching away from a detached commit with no branch or tag.
+  echo local-value > .env
+  git -C 'child module' -c protocol.file.allow=always submodule add -q "$HOME/seed" nested
+  nested='child module/nested'
+  git -C "$nested" switch -q --detach
+  g -C "$nested" commit --allow-empty -qm 'nested temporary work'
+  saved=$(git -C "$nested" rev-parse HEAD)
+  git -C "$nested" switch -q --detach 'HEAD^'
+  if bash "$repo/skills/clean-up-merged-pr/checks.sh" clone - refs/remotes/origin/main "$HOME/parent" > "$HOME/modules.out"; then
+    exit 1
+  else
+    test "$?" = 1
+  fi
+  grep -Fq '!! .env' "$HOME/modules.out"
+  grep -Fq "$saved" "$HOME/modules.out"
 )
 
 # Exercise the macOS plist tools and Time Machine only inside the throwaway home.
