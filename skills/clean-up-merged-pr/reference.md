@@ -27,6 +27,10 @@ An unexpected HEAD is a finding, not a reason to reset.
    `worktree` or `clone` check with the **previous** head before switching
    or removing it. Require a detached HEAD at that SHA. Stop on findings,
    failed checks or a changed folder; report its path privately and ask.
+   In a repository with submodules, require the recursive file and local
+   commit checks from step 2 even for a standalone clone. If those checks
+   aren't available, keep the copy and stop. Submodule status alone can't
+   tell you which ignored files or local commits would be lost.
    Never reset, clean or force a checkout to make a review pass.
 2. While open, ensure the verified SHA is in the main checkout and also
    in any standalone clone. Fetch missing commits as in the skill's step 1
@@ -35,8 +39,9 @@ An unexpected HEAD is a finding, not a reason to reset.
    `git diff --raw --no-renames --ignore-submodules=none OLD_SHA NEW_SHA`.
    Stop on failure. If either mode on any change is `160000`, don't reuse
    this copy: a changed or removed submodule can leave stale files behind.
-   Preserve the old copy for checked cleanup and use a new detached copy
-   with its own record. Apply the same check to a pending transition on
+   Retire the superseded copy using step 3 as soon as it's idle and safe;
+   preserve it on any finding. Use a fresh detached copy with its own
+   record. Apply the same check to a pending transition on
    resume, even if checkout already finished.
    Otherwise record the pending SHA before switching. For a changed head run
    `git -C 'COPY' checkout --detach --no-overwrite-ignore --no-recurse-submodules 'NEW_SHA'`.
@@ -44,11 +49,17 @@ An unexpected HEAD is a finding, not a reason to reset.
    `git -C 'COPY' submodule status --recursive`. Stop on failure, an unknown
    submodule or any line not starting with a space: a missing, changed or
    conflicted checkout isn't ready. Don't fetch or reset it automatically.
+   Ask the user to confirm the sources and initialize missing trusted
+   submodules, then repeat verification. Require a successful, empty
+   `git status --porcelain --untracked-files=all --ignore-submodules=none`
+   in the copy and each initialized submodule recursively before handoff,
+   including after a checkout. Never trust an `ignore=dirty` or `ignore=all`
+   setting to establish cleanliness.
    Verify `git -C 'COPY' rev-parse HEAD` and the live PR head before replacing
    the recorded SHA and clearing the pending one. On any mismatch, keep the
    copy and report the conflict instead of handing it to reviewers.
    Rebuild as needed; cached outputs don't prove the new head passed.
-3. Once merged or closed, remove only a verified, idle review copy you
+3. Once merged, closed or superseded, remove only a verified, idle review copy you
    created. Follow [worktree removal](#removing-a-worktree) for linked
    worktrees, including DerivedData. Leave and report previously identified
    caches whose workspace no longer exists after a switch. Never infer a
