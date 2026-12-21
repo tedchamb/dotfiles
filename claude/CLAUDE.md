@@ -255,6 +255,14 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
 - Worktrees are removed by whoever made them: the desktop app when it
   archives a session, `wt done`, or Claude Code when a `--worktree` session
   ends. Remove another session's worktree only when I say to.
+- When you create a new folder for a task's linked worktree, you have
+  permission to discard **the entire folder** once the task is complete.
+  This includes tracked edits, untracked and ignored files, generated Xcode
+  projects and anything the build adds to them. Don't ask about individual
+  files or record per-file hashes. Follow `clean-up-merged-pr` to verify
+  ownership and completion, including before a merge that triggers cleanup.
+  This doesn't authorize losing unfinished work, deleting other worktrees
+  or skipping checks for commits, submodules or files outside the folder.
 - Some PRs I merge myself. So after you open or merge a PR, also delete the
   local branches my other merged PRs left in that repository, and those the
   default branch already has, as `clean-up-merged-pr` says. It deletes only
@@ -305,11 +313,6 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   and start the agent there instead.
 - These folders aren't backed up. Push work you need to keep, and don't keep
   the only copy of important files there.
-- Don't ask me about an ignored `.xcodeproj` you generated with XcodeGen
-  for verification in a disposable worktree you made. Record its contents
-  right after generation and verify them again as `clean-up-merged-pr`
-  describes. Discard unchanged output with the worktree, not before.
-  Ask as usual about pre-existing projects, edits or anything unverified.
 - When cleaning up a merged pull request, also remove the Xcode DerivedData
   of a worktree you remove. Follow `clean-up-merged-pr`: match `WorkspacePath` in
   `info.plist` before removing the worktree, then remove only its unused build
