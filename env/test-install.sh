@@ -190,7 +190,8 @@ $loadEnv
 EOF
 (unset LC_ALL; export LANG=en_US.UTF-8 LC_CTYPE=UTF-8; runInstall)
 grep -qxF "export GOPROXY=$goProxy" "$envLocal"
-grep -q "^# caf$(printf '\351')\$" "$HOME/.profile"
+# In the C locale, where macOS's grep takes that byte in a pattern
+LC_ALL=C grep -q "^# caf$(printf '\351')\$" "$HOME/.profile"
 
 # A machine that got the settings from env/env.sh keeps them, once, from the shell that runs
 # the installer. A line you comment out stays that way, even if the shell still has the value.
