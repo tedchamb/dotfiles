@@ -37,12 +37,12 @@ Code when a `--worktree` session ends.
 heads and remove them after merge or closure. Include these copies when you
 check for cleanup on resume. Never reuse another author's copy.
 
-**Generated Xcode projects:** before running XcodeGen in a disposable
-worktree you made, follow the [generated project check](reference.md#generated-xcode-projects).
-Run the normal checks. If `checks.sh` exits 1, treat each verified ignored
-project as already answered, including before merge, review-copy reuse
-and removal. Don't prompt for it or remove it separately. This never clears
-another finding, incomplete output or a failed check.
+**Worktrees you created:** [the whole folder](reference.md#agent-created-worktrees)
+is approved for disposal when its task is complete. Run the normal checks.
+For an eligible folder, treat ordinary file findings from `checks.sh` exit 1
+as already answered, including at PR opening and before merge, review-copy
+reuse and removal. Don't prompt for file cleanup or inventory generated
+projects separately. Never waive a failed check or a non-file finding.
 
 **Before merging from a worktree.** Claude's desktop app archives a session when its
 pull request merges or closes, and removes the session's worktree, whatever branch it's

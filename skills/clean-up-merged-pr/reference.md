@@ -2,30 +2,29 @@
 
 Follow the safety and names rules in [the skill](SKILL.md).
 
-## Generated Xcode projects
+## Agent-created worktrees
 
-This permission is for XcodeGen output from your own verification, not
-every `.xcodeproj`. Never apply it to a main checkout, submodule, another
-author's code or a worktree you didn't create.
+When you create a linked worktree in a new folder for the task, record its
+physical path, device and inode (or platform file ID) in private session
+state. Verify these from outside the folder before relying on this permission.
+It must still be the same registered folder, not a link, yours alone and not
+in use at removal. A name, location or another agent's claim isn't proof.
+Never apply this to the main checkout, reused folders, standalone clones,
+another session's worktree, nested checkouts or anything outside the folder.
 
-1. Before generation, verify the project path is absent (including dangling
-   links), untracked and ignored, with no linked ancestors in the worktree.
-   Don't overwrite an existing project to prove it's reproducible.
-2. Immediately after successful generation, before opening or building it,
-   record the worktree's physical path and identity, the project path and
-   the complete tree of relative paths, types and file SHA-256 hashes in
-   private session storage outside the worktree. Include hidden entries.
-   Accept only directories and regular files, no links or special files.
-3. When `checks.sh` reports `!!` for that project, verify the same worktree
-   and project, still ignored and untracked, and compare the entire tree
-   with the record. Repeat before reuse, regeneration and removal. Only an
-   exact match is already answered. After a verified regeneration, replace
-   the record before building again. Leave the project in place for the
-   DerivedData check and discard it with the eligible worktree.
+The user authorizes deleting the entire folder when the task is done. At
+pre-merge checks, count this permission for cleanup after the verified
+merge, not for removing the worktree early. Finish and preserve all intended
+work first. Retain open-PR review copies and unmerged working branches as
+usual. Review-copy reuse must still pass the clean checkout checks below.
 
-Missing evidence, a changed or extra file, user settings, a link or an
-incomplete listing requires the normal stop and prompt. Never infer permission
-from the suffix, a project specification or an ignore rule alone.
+Run all normal checks. Ordinary tracked, untracked and ignored file changes
+in that folder need no further approval, including XcodeGen projects and
+files or directories Xcode adds later. No project manifest or per-file
+comparison is needed. Leave them in place until worktree removal. Don't
+clear other findings such as local-only commits, operations in progress,
+submodule findings, uncertain ownership, unfinished work or incomplete checks.
+Never follow links out of the folder.
 
 ## Review copies
 
@@ -152,6 +151,10 @@ end.
   worktree's physical path **followed by a slash**. Record each matching folder's
   exact path, device and inode, and `WorkspacePath`. A project name alone can
   match builds in several worktrees.
+- For an [agent-created worktree](#agent-created-worktrees) with only approved
+  changes that Git would otherwise refuse to discard, use a single `--force`
+  on the removal command below. Never override a lock, remove a nested
+  repository or use force to bypass a failed check.
 - Run `git worktree remove 'WORKTREE'` as a command of its own, with a long time
   limit: a large worktree can take minutes. If it fails, stop and leave DerivedData
   alone. On Windows a file held open, or a link inside, can leave part of it behind,
