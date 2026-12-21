@@ -37,6 +37,13 @@ Code when a `--worktree` session ends.
 heads and remove them after merge or closure. Include these copies when you
 check for cleanup on resume. Never reuse another author's copy.
 
+**Generated Xcode projects:** before running XcodeGen in a disposable
+worktree you made, follow the [generated project check](reference.md#generated-xcode-projects).
+Run the normal checks. If `checks.sh` exits 1, treat each verified ignored
+project as already answered, including before merge, review-copy reuse
+and removal. Don't prompt for it or remove it separately. This never clears
+another finding, incomplete output or a failed check.
+
 **Before merging from a worktree.** Claude's desktop app archives a session when its
 pull request merges or closes, and removes the session's worktree, whatever branch it's
 on: files git ignores or doesn't track, such as `.env`, go for good, and uncommitted
@@ -73,7 +80,7 @@ report one ready for the user to merge:
   with shortened subjects, changed paths and a count (up to `1000+`)
   for commits neither the PR nor `DEFAULT` has.
 
-- If a check finds anything or fails, as it does when the pull
+- If a check finds anything unanswered or fails, as it does when the pull
   request's head commit can't be fetched, or there's a worktree you may not run git in
   or a branch you couldn't check, tell the user what in chat, never on the pull
   request. Don't merge, close or enable auto-merge until the user has answered.
@@ -171,7 +178,7 @@ otherwise pick another remote, such as `upstream`.
    2 means a check failed. Any failure or missing helper leaves the remaining
    checks incomplete: stop and report it. Use `-` for `HEADREFOID` if there's
    no PR in a worktree or clone. Before removal or merge, ask about any
-   findings; for a worktree you'll leave, report them without removing it.
+   unanswered findings; for a worktree you'll leave, report them without removing it.
 
    - **The local branch**, if any, including its reflog:
 

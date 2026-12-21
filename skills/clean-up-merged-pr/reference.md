@@ -2,6 +2,31 @@
 
 Follow the safety and names rules in [the skill](SKILL.md).
 
+## Generated Xcode projects
+
+This permission is for XcodeGen output from your own verification, not
+every `.xcodeproj`. Never apply it to a main checkout, submodule, another
+author's code or a worktree you didn't create.
+
+1. Before generation, verify the project path is absent (including dangling
+   links), untracked and ignored, with no linked ancestors in the worktree.
+   Don't overwrite an existing project to prove it's reproducible.
+2. Immediately after successful generation, before opening or building it,
+   record the worktree's physical path and identity, the project path and
+   the complete tree of relative paths, types and file SHA-256 hashes in
+   private session storage outside the worktree. Include hidden entries.
+   Accept only directories and regular files, no links or special files.
+3. When `checks.sh` reports `!!` for that project, verify the same worktree
+   and project, still ignored and untracked, and compare the entire tree
+   with the record. Repeat before reuse, regeneration and removal. Only an
+   exact match is already answered. After a verified regeneration, replace
+   the record before building again. Leave the project in place for the
+   DerivedData check and discard it with the eligible worktree.
+
+Missing evidence, a changed or extra file, user settings, a link or an
+incomplete listing requires the normal stop and prompt. Never infer permission
+from the suffix, a project specification or an ignore rule alone.
+
 ## Review copies
 
 For your own open PR, prefer one detached worktree you create for review.
@@ -25,7 +50,7 @@ An unexpected HEAD is a finding, not a reason to reset.
 1. Wait for its agents, tests and builds to finish. Check that the folder
    isn't a link and still has the recorded identity and path. Use the skill's step 2
    `worktree` or `clone` check with the **previous** head before switching
-   or removing it. Require a detached HEAD at that SHA. Stop on findings,
+   or removing it. Require a detached HEAD at that SHA. Stop on unanswered findings,
    failed checks or a changed folder; report its path privately and ask.
    In a repository with submodules, require the recursive file and local
    commit checks from step 2 even for a standalone clone. If those checks
