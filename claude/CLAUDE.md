@@ -237,7 +237,7 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   the main checkout. The desktop app archives a session when its PR merges
   or closes and removes its worktree, whatever branch it's on: ignored and
   untracked files, such as `.env`, go for good, and uncommitted changes stay
-  only for a while. If the checks find anything, tell me what in chat, not
+  only for a while. If the checks find anything unanswered, tell me what in chat, not
   on the PR, and don't merge or close it until I've answered. Do the same
   when you open a PR from a worktree or tell me one is ready to merge; at
   the merge or close, check again and ask about anything I haven't answered.
@@ -305,6 +305,11 @@ gh pr list --repo 'OWNER/REPO' --state open --head 'BRANCH' --limit 101 \
   and start the agent there instead.
 - These folders aren't backed up. Push work you need to keep, and don't keep
   the only copy of important files there.
+- Don't ask me about an ignored `.xcodeproj` you generated with XcodeGen
+  for verification in a disposable worktree you made. Record its contents
+  right after generation and verify them again as `clean-up-merged-pr`
+  describes. Discard unchanged output with the worktree, not before.
+  Ask as usual about pre-existing projects, edits or anything unverified.
 - When cleaning up a merged pull request, also remove the Xcode DerivedData
   of a worktree you remove. Follow `clean-up-merged-pr`: match `WorkspacePath` in
   `info.plist` before removing the worktree, then remove only its unused build
