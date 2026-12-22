@@ -111,6 +111,11 @@ which ones to fix.
   verdicts and retry only failed or missing reviews. Don't duplicate a
   running review or retry a verdict you disagree with. A new head needs
   all applicable reviews again.
+- An incomplete review is missing, not a pass or a blocking verdict. A
+  specialist declining to review doesn't by itself mean a new request is
+  denied. If I explicitly ask for a fresh review at the same head, request
+  only the missing specialist's review where permitted. Never override an
+  explicit denial.
 - Stop immediately for billing, quota or authentication failures. Respect
   cancellations and denied requests. If blocked or out of retries, tell me
   which reviews are missing and why. Record the head and remaining work on
