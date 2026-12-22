@@ -6,7 +6,10 @@ Run `./install.sh` to install the dotfiles.
 
 If PowerShell (`pwsh`) is not installed, the installer skips the PowerShell
 profile; the other steps still run. Install PowerShell and rerun `./install.sh`
-to add it.
+to add it. The shared profile is the same on every machine, so put functions
+and settings for one machine in `~/.config/powershell/profile.ps1`, which
+PowerShell also loads. On Windows, they go below the line the installer adds to
+PowerShell 7's profile.
 
 ## Setting up a new machine
 
@@ -160,12 +163,16 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
     now, such as `AzureSubscriptionId` in older versions, stay below the line,
     as this machine's settings, so a profile that OneDrive syncs keeps them on
     every PC. To share them with zsh too, move them to
-    `~/.config/dotfiles/env.local`, creating it if needed, as `export` lines.
+    `~/.config/dotfiles/env.local`, as `export` lines.
   - **Functions defined again:** a profile with settings of its own is kept.
     The installer warns when it defines one of the shared profile's
     `function global:` functions again, such as `dotfiles`, as an old copy with
     settings added would. To replace one of them on purpose, define it as
     `function name { … }`, without `global:`.
+- **`~/.config/dotfiles/env.local`,** for this machine's environment variables,
+  which the profile reads after `env/env.sh`, as on the other machines. It keeps
+  the Go proxy settings `env/env.sh` used to set, as described in
+  [Environment variables](#environment-variables).
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run
@@ -565,18 +572,36 @@ and pick MesloLGS NF.
 
 ## Environment variables
 
-- `env/env.sh` holds the variables for every machine, such as the Go proxy
-  settings.
-- `~/.config/dotfiles/env.local` holds the ones for this machine only, such as
-  Azure subscription IDs. It's outside this public repo, and the installer
-  creates it with the variable names commented out.
+- `env/env.sh` holds the variables for every machine whose values can be public.
+  It has none now, and loads `env.local`.
+- `~/.config/dotfiles/env.local` holds the ones for this machine only, and any
+  that shouldn't be public, such as Azure subscription IDs or the settings for a
+  private Go module proxy (`GOPROXY` and `GONOSUMDB`). It's outside this public
+  repo. The installer creates it with those names commented out, readable only
+  by you on macOS and Linux.
+- Earlier versions set the Go proxy settings on every machine, in `env/env.sh`
+  or `~/.profile`. On a machine set up before, the installer adds them to
+  `env.local` once, so the machine keeps them. It takes the values from the
+  shell that runs `dotfiles update`, or else from the earlier `env/env.sh` in
+  this clone's history. Without either, as in a shallow clone, it adds the names
+  commented out, with a warning; copy the values from another machine's
+  `env.local`. A new machine gets the names commented out.
+- It does that once per machine, and records it in
+  `~/.config/dotfiles/go-settings-moved`. After that, `env.local` is yours: to
+  turn the settings off, comment them out or delete them. Delete that file to
+  have the installer look for them again. Until a machine has it, as after a
+  pull without the installer, new shells lack the settings, and
+  `dotfiles doctor` says to run `dotfiles update`.
+- Earlier installers' `AzureSubscriptionId` line in `~/.profile` moves to
+  `env.local` too.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can
   read them.
-- New codespaces start without `env.local`, so set those values as
+- A new codespace's `env.local` sets nothing, so set those values as
   [Codespaces secrets](https://docs.github.com/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces)
-  instead.
+  instead, with access to the repositories that need them. A codespace gets new
+  secrets when it restarts.
 
 ## Shell tools
 

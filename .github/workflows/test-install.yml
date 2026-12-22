@@ -241,6 +241,10 @@ jobs:
       - name: Check worktree setup and platform-specific locations in a throwaway home
         run: bash ai/test-worktrees.sh
 
+      - name: Check env.local and the move of older settings to it in a throwaway home
+        # /bin/bash, which is bash 3.2 on macOS, as update.sh runs it there
+        run: /bin/bash env/test-install.sh
+
       - name: Check that apt refreshes once when reinstalling removed or partially installed packages
         if: runner.os == 'Linux'
         run: |
@@ -972,6 +976,45 @@ jobs:
           if ($LASTEXITCODE) { throw "install.ps1 failed the second time: $LASTEXITCODE" }
           # the second run finds everything in place
           if ($second -match 'now (reads|uses|loads)') { throw 'The second run changed the setup' }
+
+      - name: Check env.local, and that it keeps the Go settings in the session once, in ${{ matrix.shell }}
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # install.ps1 created it, with the Go settings' names commented out
+          $created = Get-Content -LiteralPath "$HOME\.config\dotfiles\env.local"
+          Assert ($created -contains '# export GOPROXY=' -and $created -contains '# export GONOSUMDB=') 'the Go names in a new env.local'
+          # An env.local from before keeps the values that the session has from the earlier
+          # env/env.sh, in the shape those versions set. These are made up.
+          $testHome = Join-Path $env:RUNNER_TEMP 'env-home'
+          $envLocal = Join-Path $testHome '.config\dotfiles\env.local'
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $envLocal) | Out-Null
+          Set-Content -LiteralPath $envLocal -Value '# An env.local from before'
+          $env:GOPROXY = 'https://goproxy.example.test/mod,https://proxy.golang.org/,direct'
+          $env:GONOSUMDB = 'github.com/example/*'
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
+          if ($LASTEXITCODE) { throw "env\install.ps1 failed: $LASTEXITCODE" }
+          $saved = Get-Content -LiteralPath $envLocal
+          $saved
+          Assert ($saved -contains "export GOPROXY='$env:GOPROXY'") 'GOPROXY saved'
+          Assert ($saved -contains "export GONOSUMDB='$env:GONOSUMDB'") 'GONOSUMDB saved'
+          # A line commented out stays that way, though the session still has the value
+          $saved -replace '^export GOPROXY=', '# export GOPROXY=' | Set-Content -LiteralPath $envLocal
+          $before = Get-Content -Raw -LiteralPath $envLocal
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
+          if ($LASTEXITCODE) { throw "env\install.ps1 failed the second time: $LASTEXITCODE" }
+          Assert ((Get-Content -Raw -LiteralPath $envLocal) -ceq $before) 'env.local unchanged the second time'
+          # A UTF-16 env.local with CRLF line endings, as Windows PowerShell 5.1 writes by
+          # default, keeps both
+          Remove-Item -LiteralPath $envLocal, (Join-Path $testHome '.config\dotfiles\go-settings-moved')
+          [IO.File]::WriteAllText($envLocal, "export FOO=1`r`n", [Text.Encoding]::Unicode)
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .\env\install.ps1 -HomePath $testHome
+          if ($LASTEXITCODE) { throw "env\install.ps1 failed with a UTF-16 env.local: $LASTEXITCODE" }
+          $bytes = [IO.File]::ReadAllBytes($envLocal)
+          Assert ($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) 'the UTF-16 byte order mark'
+          $utf16 = [Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+          $utf16
+          Assert ($utf16.StartsWith("export FOO=1`r`n") -and $utf16.Contains("`r`nexport GOPROXY='$env:GOPROXY'`r`n")) 'the saved values, in UTF-16 with CRLF'
+          Assert (-not ($utf16 -replace "`r`n" -match "[`r`n]")) 'only CRLF line endings'
 
       - name: Check Claude Code's instructions, settings and skills
         run: |

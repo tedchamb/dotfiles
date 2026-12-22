@@ -40,42 +40,49 @@ problem() {
 }
 plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %ss' "$1" "$2"; fi; }
 
-# Variables this machine sets in env.local; the zsh or bash and PowerShell checks compare them.
+# Variables that env/env.sh or this machine's env.local sets; the zsh or bash and PowerShell
+# checks compare them.
+envShared="$repo/env/env.sh"
 envLocal="$HOME/.config/dotfiles/env.local"
+# env.local's own names, for the count in the Environment variables section.
 envLocalNames=''
 if [[ -r "$envLocal" ]]; then
-  # Keep the last export per name, without the enclosing quotes, as the PowerShell profile does.
-  envLocalValues=$(awk '
-    /^[[:space:]]*export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=/ {
-      sub(/^[[:space:]]*export[[:space:]]+/, "")
-      name = substr($0, 1, index($0, "=") - 1)
-      value = substr($0, length(name) + 2)
-      sub(/[[:space:]]+$/, "", value)
-      if (value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
-      if (value ~ /^".*"$/) value = substr(value, 2, length(value) - 2)
-      values[name] = value
-    }
-    END { for (name in values) print name "=" values[name] }
-  ' "$envLocal") || {
-    problem "Couldn't read exports from env.local" "check $envLocal"
-    exit 1
+  envLocalNames=$(sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
+fi
+envFiles=("$envShared")
+if [[ -r "$envLocal" ]]; then envFiles+=("$envLocal"); fi
+# Keep the last export per name, without the enclosing quotes, as the PowerShell profile does.
+# Both shells read env.local after env/env.sh, so its value wins.
+envValues=$(awk '
+  /^[[:space:]]*export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=/ {
+    sub(/^[[:space:]]*export[[:space:]]+/, "")
+    name = substr($0, 1, index($0, "=") - 1)
+    value = substr($0, length(name) + 2)
+    sub(/[[:space:]]+$/, "", value)
+    if (value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
+    if (value ~ /^".*"$/) value = substr(value, 2, length(value) - 2)
+    values[name] = value
   }
-  if ! envLocalValues=$(printf '%s\n' "$envLocalValues" | sort -t '=' -k1,1) ||
-    ! envLocalNames=$(printf '%s\n' "$envLocalValues" | cut -d '=' -f1); then
-    problem "Couldn't list exports from env.local" "check the sort and cut commands"
-    exit 1
-  fi
+  END { for (name in values) print name "=" values[name] }
+' "${envFiles[@]}") || {
+  problem "Couldn't read exports from env/env.sh and env.local" "check $envShared and $envLocal"
+  exit 1
+}
+if ! envValues=$(printf '%s\n' "$envValues" | sort -t '=' -k1,1) ||
+  ! envNames=$(printf '%s\n' "$envValues" | cut -d '=' -f1); then
+  problem "Couldn't list exports from env/env.sh and env.local" "check the sort and cut commands"
+  exit 1
 fi
 # Compare complete records as strings (including any extra equals signs), reporting names only.
 missingEnvNames() {
-  [[ -n "$envLocalNames" ]] || return 0
+  [[ -n "$envNames" ]] || return 0
   printf '%s\n' "$1" | awk -F= '
     FILENAME == "-" {
       if ($1 ~ /^env\./) actual[substr($1, 5)] = substr($0, 5)
       next
     }
     actual[$1] != $0 { printf " %s", $1 }
-  ' - <(printf '%s\n' "$envLocalValues")
+  ' - <(printf '%s\n' "$envValues")
 }
 
 # The shell new terminals start: zsh, or bash on Omarchy, which keeps its own bash setup.
@@ -93,10 +100,9 @@ print -r -- "z=${+functions[z]}"
 print -r -- "localBin=${path[(Ie)$HOME/.local/bin]}"
 print -r -- "mise=${MISE_SHELL-}"
 print -r -- "promptMode=$POWERLEVEL9K_MODE"
-print -r -- "gonosumdb=$GONOSUMDB"
 for tool in delta fzf zoxide mise logfmtpp claude copilot gh; do print -r -- "tool.$tool=$(whence -p $tool)"; done
 EOF
-  for name in $envLocalNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
+  for name in $envNames; do printf "print -r -- \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/zsh.out"
 } > "$tempDir/probe.zsh"
 # The same for bash, which reads ~/.bashrc as an interactive shell.
@@ -108,10 +114,9 @@ printf '%s\n' "dotfiles=$(declare -F dotfiles > /dev/null && echo 1 || echo 0)"
 printf '%s\n' "gaWt=$(declare -f ga 2> /dev/null | grep -qw wt && echo 1 || echo 0)"
 case ":$PATH:" in *":$HOME/.local/bin:"*) echo localBin=1 ;; *) echo localBin=0 ;; esac
 printf '%s\n' "mise=${MISE_SHELL-}"
-printf '%s\n' "gonosumdb=${GONOSUMDB-}"
 for tool in delta fzf zoxide mise logfmtpp claude copilot gh; do printf '%s\n' "tool.$tool=$(type -P "$tool")"; done
 EOF
-  for name in $envLocalNames; do printf "printf '%%s\\\\n' \"env.%s=\${%s-}\"\n" "$name" "$name"; done
+  for name in $envNames; do printf "printf '%%s\\\\n' \"env.%s=\${%s-}\"\n" "$name" "$name"; done
   printf '} > %q\n' "$tempDir/bash.out"
 } > "$tempDir/probe.bash"
 shellProbe=''
@@ -810,19 +815,18 @@ if [[ ! -f "$envLocal" ]]; then
   problem "No ~/.config/dotfiles/env.local for this machine's variables" "$reinstall"
 else
   ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
+  # The installer writes this once it has moved the Go settings env/env.sh used to set
+  if [[ ! -e "$HOME/.config/dotfiles/go-settings-moved" ]]; then
+    warn "env/env.sh no longer sets the Go module proxy settings, and the installer hasn't moved this machine's to env.local yet, so new shells don't get them" "run: dotfiles update"
+  fi
 fi
 if [[ -n "$shellProbe" ]]; then
-  if [[ -n "$(shellValue gonosumdb)" ]]; then
-    ok "$shellName gets the variables in env/env.sh"
-  else
-    problem "$shellName doesn't get the variables in env/env.sh" "$reinstall"
-  fi
   if ! missing=$(missingEnvNames "$shellProbe"); then
-    problem "Couldn't compare $shellName's variables with env.local" "check $envLocal"
+    problem "Couldn't compare $shellName's variables with env/env.sh and env.local" "check $envLocal"
   elif [[ -n "$missing" ]]; then
-    problem "$shellName doesn't get these variables from env.local:$missing" "use plain export NAME=value lines in env.local"
-  elif [[ -n "$envLocalNames" ]]; then
-    ok "$shellName gets the variables in env.local"
+    problem "$shellName doesn't get these variables from env/env.sh and env.local:$missing" "use plain export NAME=value lines in env.local"
+  elif [[ -n "$envNames" ]]; then
+    ok "$shellName gets the variables in env/env.sh and env.local"
   fi
 fi
 
@@ -838,13 +842,12 @@ else
   fi
   {
     cat <<'EOF'
-"gonosumdb=$env:GONOSUMDB"
 "z=$([int][bool](Get-Command z -ErrorAction Ignore))"
 "mise=$env:MISE_SHELL"
 "localBin=$([int](($env:PATH -split [IO.Path]::PathSeparator) -contains (Join-Path $HOME '.local/bin')))"
 "errors=$($Error.Count)"
 EOF
-    for name in $envLocalNames; do printf "\"env.%s=\$env:%s\"\n" "$name" "$name"; done
+    for name in $envNames; do printf "\"env.%s=\$env:%s\"\n" "$name" "$name"; done
   } > "$tempDir/probe.ps1"
   pwshProbe=$(cd "$HOME" && pwsh -NoLogo -NonInteractive -File "$tempDir/probe.ps1" < /dev/null 2> /dev/null)
   pwshValue() { printf '%s\n' "$pwshProbe" | sed -n "s/^$1=//p" | tail -n 1; }
@@ -854,17 +857,12 @@ EOF
   else
     problem "the profile reported $(plural "${pwshErrors:-unknown}" error) as it loaded" "to see them, run in pwsh: \$Error"
   fi
-  if [[ -n "$(pwshValue gonosumdb)" ]]; then
-    ok "it gets the variables in env/env.sh"
-  else
-    problem "it doesn't get the variables in env/env.sh" "$reinstall"
-  fi
   if ! missing=$(missingEnvNames "$pwshProbe"); then
-    problem "Couldn't compare PowerShell's variables with env.local" "check $envLocal"
+    problem "Couldn't compare PowerShell's variables with env/env.sh and env.local" "check $envLocal"
   elif [[ -n "$missing" ]]; then
-    problem "it doesn't get these variables from env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
-  elif [[ -n "$envLocalNames" ]]; then
-    ok "it gets the variables in env.local"
+    problem "it doesn't get these variables from env/env.sh and env.local:$missing" "use plain export NAME=value lines, without \$variables, in env.local"
+  elif [[ -n "$envNames" ]]; then
+    ok "it gets the variables in env/env.sh and env.local"
   fi
   if [[ "$(pwshValue localBin)" == 1 ]]; then
     ok "it has ~/.local/bin on PATH"
