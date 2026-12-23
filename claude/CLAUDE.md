@@ -87,16 +87,21 @@ again, repeat every applicable review and post the new SHA and verdicts.
 ### Acting on review findings
 
 Handle findings from every review, including security, without asking me
-which ones to fix.
+which ones to fix. Don't publish sensitive details in a public issue or
+comment.
 
 - Fix every blocker in the PR. When you're already fixing blockers, include
   advisory fixes in the same change if that's more efficient. Verify the
   fixes and repeat the required reviews at the new head.
 - When no blockers remain, don't push another commit just for advisories.
-  Merge as soon as the [merge conditions](#after-review) are met. For each
-  remaining advisory, file a follow-up issue, link it from the PR and fix it
-  next, before unrelated work. Don't publish sensitive details in a public
-  issue or comment.
+  Merge as soon as the [merge conditions](#after-review) are met.
+- For each deferred advisory that's actionable and worth fixing on its
+  own, check for duplicates across reviews and existing issues. Link the
+  existing issue from the PR or file and link a new one. Set severity by
+  user impact and prioritize it alongside the rest of the backlog, not
+  ahead of other work just because it came from a review.
+- If a suggestion doesn't justify future work, briefly explain why you're
+  declining it in the PR review summary. Don't file an issue for it.
 
 ### Recovering interrupted reviews
 
