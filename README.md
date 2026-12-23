@@ -868,8 +868,10 @@ GitHub branch protection rules.
 Agents [act on review findings](claude/CLAUDE.md#acting-on-review-findings)
 without asking which to fix. They fix blockers in the PR and include advisory
 fixes when that's more efficient. With no blockers, they merge when ready
-instead of changing the reviewed head for advisories alone. They file linked
-issues for remaining advisories and fix them next.
+instead of changing the reviewed head for advisories alone. For deferred
+work worth doing on its own, they link an existing issue or open one and
+prioritize it by user impact alongside the backlog. They explain declined
+suggestions in the PR review summary without filing issues.
 
 While an agent is running, it [retries interrupted reviews](claude/CLAUDE.md#recovering-interrupted-reviews)
 after waits of 1, 3, 5 and 10 minutes. It keeps completed reviews for the
