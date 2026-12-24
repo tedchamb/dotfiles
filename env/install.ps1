@@ -11,13 +11,11 @@ $ErrorActionPreference = 'Stop'
 
 $dotfilesPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $envLocalPath = Join-Path $HomePath '.config\dotfiles\env.local'
-$created = $false
 if (-not (Test-Path -LiteralPath $envLocalPath)) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $envLocalPath) | Out-Null
     $template = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'env.local.template'))
     [System.IO.File]::WriteAllText($envLocalPath, $template, (New-Object System.Text.UTF8Encoding $false))
     Write-Output "Created $envLocalPath for this machine's environment variables. Set any this machine needs there"
-    $created = $true
 }
 
 # Earlier versions set the Go module proxy settings on every machine, in env/env.sh. They're
@@ -184,7 +182,7 @@ try {
     return
 }
 if ($goSaved.Count -gt 0) {
-    Write-Output "Saved $($goSaved -join ' and '), which env/env.sh used to set, to $envLocalPath. Comment them out or delete them there if this machine doesn't need them"
+    Write-Output "Saved $($goSaved -join ' and '), which env/env.sh used to set, to $envLocalPath. Comment them out there if this machine doesn't need them"
 }
 if ($goMissing.Count -gt 0 -and $setUpBefore) {
     Write-Warning "env/env.sh no longer sets $($goMissing -join ' and '), which earlier versions set on every machine, and neither this session nor this clone's history has them. If this machine needs them, copy them from another machine's ~/.config/dotfiles/env.local to $envLocalPath"

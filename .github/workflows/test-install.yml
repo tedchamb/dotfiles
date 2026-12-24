@@ -90,8 +90,13 @@ jobs:
       - name: Run ./update.sh, which reruns ./install.sh and runs the doctor
         run: |
           set -o pipefail
+          # Have the installer look for the Go settings again. This checkout is shallow, so it
+          # finds none and warns, and update.sh repeats that after the doctor.
+          rm ~/.config/dotfiles/go-settings-moved
           ./update.sh < /dev/null | tee "$RUNNER_TEMP/update.out"
           set -x
+          sed -n '/^==> Running the doctor$/,$p' "$RUNNER_TEMP/update.out" | grep -A 1 -Fx '==> Warnings from ./install.sh' |
+            grep '^warning: env/env.sh no longer sets GOPROXY and GONOSUMDB,'
           # it pulls on main, and leaves a pull request's detached HEAD as it is
           grep -xE "==> (Not pulling $PWD, since it's on a detached HEAD|Pulling $PWD)" "$RUNNER_TEMP/update.out"
           grep -x '==> Done. Open a new terminal to use the new setup.' "$RUNNER_TEMP/update.out"
