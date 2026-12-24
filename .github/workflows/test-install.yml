@@ -1018,6 +1018,57 @@ jobs:
           Assert ($utf16.StartsWith("export FOO=1`r`n") -and $utf16.Contains("`r`nexport GOPROXY='$env:GOPROXY'`r`n")) 'the saved values, in UTF-16 with CRLF'
           Assert (-not ($utf16 -replace "`r`n" -match "[`r`n]")) 'only CRLF line endings'
 
+      - name: Check that a machine set up before gets the Go settings from the clone's history, in ${{ matrix.shell }}
+        run: |
+          function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+          # A clone whose history has an env/env.sh that set the Go settings, to made-up values,
+          # in a folder whose name isn't ASCII
+          $clone = Join-Path $env:RUNNER_TEMP "history clon$([char]0xE9)"
+          git clone -q . $clone
+          $envSh = Join-Path $clone 'env\env.sh'
+          $now = [IO.File]::ReadAllText($envSh)
+          $commit = '-c', 'user.name=CI', '-c', 'user.email=ci@example.com', 'commit', '-q', '-am'
+          [IO.File]::WriteAllText($envSh, "$now`nexport GOPROXY='https://goproxy.example.test/mod,https://proxy.golang.org/,direct'`nexport GONOSUMDB='github.com/example/*'`n")
+          git -C $clone @commit 'Set the Go settings'
+          [IO.File]::WriteAllText($envSh, $now)
+          git -C $clone @commit 'Drop the Go settings'
+          $shared = Join-Path $clone 'pwsh\Microsoft.PowerShell_profile.ps1'
+
+          # PowerShell 7's profile in a throwaway home, which Windows finds through USERPROFILE.
+          # The session has neither the settings nor DOTFILESPATH, as in Windows PowerShell 5.1.
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'history home'
+          New-Item -ItemType Directory -Force -Path (Join-Path $env:USERPROFILE 'Documents') | Out-Null
+          $profilePath = (pwsh -NoLogo -NoProfile -NonInteractive -Command '$PROFILE.CurrentUserCurrentHost').Trim()
+          Assert ($profilePath.StartsWith("$env:USERPROFILE\")) "the profile in the throwaway home, not $profilePath"
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $profilePath) | Out-Null
+          Remove-Item Env:GOPROXY, Env:GONOSUMDB, Env:DOTFILESPATH -ErrorAction Ignore
+
+          # Runs the clone's env\install.ps1 with a new env.local, and checks whether it took the
+          # values from history
+          function Assert-Saved([bool]$Expected, [string]$What) {
+            $testHome = Join-Path $env:RUNNER_TEMP "history $([guid]::NewGuid())"
+            $output = & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File "$clone\env\install.ps1" -HomePath $testHome 2>&1 | Out-String
+            $output | Out-Host
+            if ($LASTEXITCODE) { throw "env\install.ps1 failed with ${What}: $LASTEXITCODE" }
+            $lines = Get-Content -LiteralPath (Join-Path $testHome '.config\dotfiles\env.local')
+            $saved = $lines -contains "export GOPROXY='https://goproxy.example.test/mod,https://proxy.golang.org/,direct'" -and $lines -contains "export GONOSUMDB='github.com/example/*'"
+            $listed = $lines -contains '# export GOPROXY=' -and $lines -contains '# export GONOSUMDB='
+            Assert ($saved -eq $Expected -and $listed -ne $Expected) "the values from history, $Expected, with $What"
+            Assert ($output -notmatch 'WARNING') "no warning with $What"
+            Remove-Item -Force -LiteralPath $profilePath -ErrorAction Ignore
+          }
+
+          Assert-Saved $false 'no profile, as on a new machine'
+          [IO.File]::WriteAllText($profilePath, "function dotfiles { 'mine' }`nfunction global:mine { }`n# function global:dotfiles`n")
+          Assert-Saved $false 'a profile that has nothing of this repo'
+          [IO.File]::WriteAllText($profilePath, "# Mine`n. '$shared'`n")
+          Assert-Saved $true 'the line that loads the shared profile'
+          New-Item -ItemType SymbolicLink -Path $profilePath -Target $shared | Out-Null
+          Assert-Saved $true 'a link to the shared profile'
+          # An old copy, from before the shared profile had the dotfiles function
+          [IO.File]::WriteAllText($profilePath, [IO.File]::ReadAllText($shared).Replace('function global:dotfiles', 'function global:old'))
+          Assert-Saved $true 'an old copy of the shared profile'
+
       - name: Check Claude Code's instructions, settings and skills
         run: |
           function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }

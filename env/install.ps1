@@ -101,13 +101,26 @@ function Get-OldEnvShValues {
 }
 
 # A machine set up before has a session whose profile set DOTFILESPATH, or a PowerShell 7
-# profile with the line that loads the shared profile, which install.ps1 adds after this.
+# profile with the line that loads the shared profile, which install.ps1 adds after this, or
+# with the shared profile's own text: a link to it, or a copy, even an old one. As in
+# pwsh/install.ps1, that's a profile that defines any of the shared profile's functions as it
+# does, which every version of it but the first did.
 $setUpBefore = [bool]$env:DOTFILESPATH
-if (-not $setUpBefore -and [System.Environment]::OSVersion.Platform -eq 'Win32NT') {
+$documents = [Environment]::GetFolderPath('MyDocuments')
+if (-not $setUpBefore -and $documents -and [System.Environment]::OSVersion.Platform -eq 'Win32NT') {
     $sharedProfile = Join-Path $dotfilesPath 'pwsh\Microsoft.PowerShell_profile.ps1'
     $loadLine = ". '" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($sharedProfile) + "'"
-    $pwsh7Profile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Microsoft.PowerShell_profile.ps1'
-    $setUpBefore = @(Get-Content -LiteralPath $pwsh7Profile -ErrorAction Ignore) -contains $loadLine
+    $pwsh7Profile = Join-Path $documents 'PowerShell\Microsoft.PowerShell_profile.ps1'
+    try {
+        # Not Get-Content, which reads UTF-8 as the ANSI code page in Windows PowerShell 5.1
+        $profileText = [System.IO.File]::ReadAllText($pwsh7Profile)
+        $functionPattern = '(?im)^[ \t]*function[ \t]+global:([\w-]+)'
+        $sharedFunctions = @([regex]::Matches([System.IO.File]::ReadAllText($sharedProfile), $functionPattern) | ForEach-Object { $_.Groups[1].Value })
+        $setUpBefore = ($profileText -split '\r?\n') -contains $loadLine -or
+            @([regex]::Matches($profileText, $functionPattern) | Where-Object { $sharedFunctions -contains $_.Groups[1].Value }).Count -gt 0
+    } catch {
+        # There's no profile, or it can't be read
+    }
 }
 
 # Once per machine, for each Go setting that env.local doesn't name yet, keep the value earlier
