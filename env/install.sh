@@ -125,17 +125,20 @@ backUpProfile() {
     return 1
   fi
 }
-# Prints a warning now, and adds it to the ones that are printed again at the end of the run,
-# which install.sh's output would otherwise scroll away.
+# Prints a warning, then any commands it gives, each on its own line. It also adds them to the
+# ones that are printed again at the end of the run, which install.sh's output would otherwise
+# scroll away. If that fails, such as on a full disk, the install goes on.
 warnAgain() {
-  echo "warning: $1" >&2
+  local warning
+  warning=$(printf 'warning: %s' "$1"; shift; if [[ $# -gt 0 ]]; then printf '\n    %s' "$@"; fi)
+  printf '%s\n' "$warning" >&2
   if [[ -n "${DOTFILES_WARNINGS:-}" ]]; then
-    echo "warning: $1" >> "$DOTFILES_WARNINGS"
+    { printf '%s\n' "$warning" >> "$DOTFILES_WARNINGS"; } 2> /dev/null || true
   fi
 }
 # The command that lets you read and change a file: it's not yours, or only its mode is wrong.
 accessFix() {
-  if [[ ! -O "$1" ]]; then printf '%s && ' "sudo chown \"\$USER\" '$1'"; fi
+  if [[ ! -O "$1" ]]; then printf '%s && ' "sudo chown \"\$(id -un)\" '$1'"; fi
   printf '%s' "chmod u+rw '$1'"
 }
 # Joins its arguments as "a", "a and b", or "a, b and c".
@@ -162,16 +165,16 @@ oldLines=$(OLD_LINES="$oldProfileLines" LOAD_ENV="$loadEnvCommand" LC_ALL=C \
 # Whether settings from earlier versions stay in ~/.profile.
 oldLinesStay=false
 if [[ ! -e "$envLocalPath" ]]; then
-  warnAgain "couldn't create $envLocalPath, so this machine has no file for its own environment variables, or for the settings that earlier versions set, such as the Go module proxy settings. If it's a link, make the folder it points into; otherwise make $(dirname "$envLocalPath") a folder that you can write to. Then run: dotfiles update"
+  warnAgain "couldn't create $envLocalPath, so this machine has no file for its own environment variables, or for the settings that earlier versions set, such as the Go module proxy settings. If it's a link, make the folder it points into; otherwise make $(dirname "$envLocalPath") a folder that you can write to. Then run:" "dotfiles update"
 elif [[ ! -O "$envLocalPath" || ! -w "$envLocalPath" || ! -r "$envLocalPath" ]]; then
   # Such as one that a run with sudo left: it keeps what it has, and so does ~/.profile.
   if [[ -n "$oldLines" || ! -e "$goSettingsMarker" ]]; then
-    warnAgain "you can't change $envLocalPath, so it doesn't have the settings that earlier versions set, such as the Go module proxy settings, and new shells may not get them. To fix that, run: $(accessFix "$envLocalPath"), then: dotfiles update"
+    warnAgain "you can't change $envLocalPath, so it doesn't have the settings that earlier versions set, such as the Go module proxy settings, and new shells may not get them. To fix that, run:" "$(accessFix "$envLocalPath")" "dotfiles update"
   fi
 else
   if [[ -n "$oldLines" && ! -w ~/.profile ]]; then
     oldLinesStay=true
-    warnAgain "your ~/.profile has settings that earlier versions added, but you can't change it, so they stay there. To fix that, run: $(accessFix "$HOME/.profile"), then: dotfiles update"
+    warnAgain "your ~/.profile has settings that earlier versions added, but you can't change it, so they stay there. To fix that, run:" "$(accessFix "$HOME/.profile")" "dotfiles update"
   elif [[ -n "$oldLines" ]]; then
     newProfile=$(mktemp)
     OLD_LINES="$oldProfileLines" LOAD_ENV="$loadEnvCommand" LC_ALL=C \
@@ -186,7 +189,7 @@ else
       warnAgain "your ~/.profile has settings that earlier versions added, on $where $(joinWithAnd "${lineNumbers[@]}"), but removing them would leave a block there empty, so they stay. Move them to $envLocalPath yourself, or delete them if it has those settings already, and delete the block too if that leaves it empty"
     elif ! profileBackup=$(backUpProfile); then
       oldLinesStay=true
-      warnAgain "your ~/.profile has settings that earlier versions added, but it couldn't be backed up to $profileBackup, so they stay there. Make room for it, or make your home folder writable by you, then run: dotfiles update"
+      warnAgain "your ~/.profile has settings that earlier versions added, but it couldn't be backed up to $profileBackup, so they stay there. Make room for it, or make your home folder writable by you, then run:" "dotfiles update"
     else
       for name in AzureSubscriptionId GOPROXY GONOSUMDB; do
         oldLine=$({ LC_ALL=C grep "^export $name=" <<< "$oldLines" || true; } | tail -n 1)
@@ -272,7 +275,7 @@ else
         if [[ "$ownValue" != true ]]; then
           goMissing+=("$name")
           # In a codespace, the shell may have a value that isn't saved
-          if [[ -n "${!name:-}" ]]; then goShows+=("\"\$$name\""); fi
+          if [[ -n "${!name:-}" ]]; then goShows+=("$name"); fi
         fi
       fi
     done
@@ -286,17 +289,22 @@ else
     fi
     if [[ ${#goMissing[@]} -gt 0 && "$setUpBefore" == true ]]; then
       if [[ "${CODESPACES:-}" == true ]]; then
-        seeValues=''
+        lost="env/env.sh no longer sets $(joinWithAnd "${goMissing[@]}"), so new terminals in this codespace don't have them, unless Codespaces secrets set them. If it needs them, set them as Codespaces secrets, then restart it"
         if [[ ${#goShows[@]} -gt 0 ]]; then
-          seeValues=" To see the values that this terminal still has, run this in it first: printf '%s\\n' ${goShows[*]}"
+          # env, since PowerShell doesn't have them as $GOPROXY
+          warnAgain "$lost. Before you restart it, this shows the values that this terminal still has:" \
+            "env | grep -E '^($(IFS='|'; echo "${goShows[*]}"))='"
+        else
+          warnAgain "$lost"
         fi
-        warnAgain "env/env.sh no longer sets $(joinWithAnd "${goMissing[@]}"), so new terminals in this codespace don't have them, unless Codespaces secrets set them. If it needs them, set them as Codespaces secrets, then restart it.$seeValues"
       else
-        fromHistory=''
+        lost="env/env.sh no longer sets $(joinWithAnd "${goMissing[@]}"), which earlier versions set on every machine, and neither this shell nor this clone's history has them. If this machine needs them, copy them from another machine's ~/.config/dotfiles/env.local to $envLocalPath"
         if [[ -e "$DOTFILESPATH/.git/shallow" ]]; then
-          fromHistory=". Or get this clone's whole history, which may have them: git -C '$DOTFILESPATH' fetch --unshallow && rm '$goSettingsMarker', then: dotfiles update"
+          warnAgain "$lost. Or get this clone's whole history, which may have them, by running:" \
+            "git -C '$DOTFILESPATH' fetch --unshallow && rm '$goSettingsMarker'" "dotfiles update"
+        else
+          warnAgain "$lost"
         fi
-        warnAgain "env/env.sh no longer sets $(joinWithAnd "${goMissing[@]}"), which earlier versions set on every machine, and neither this shell nor this clone's history has them. If this machine needs them, copy them from another machine's ~/.config/dotfiles/env.local to $envLocalPath$fromHistory"
       fi
     fi
     # In a group, so that a failure to open the file doesn't print bash's own error.
@@ -307,7 +315,7 @@ else
       '# look again for the ones that env.local has no value for. It keeps any that you set or' \
       '# commented out there.' \
       > "$goSettingsMarker"; } 2> /dev/null; then
-      warnAgain "couldn't write $goSettingsMarker, which records that this machine's Go module proxy settings are in env.local, so every update looks for them again, and adds back ones you delete there. To turn one off, comment out its line instead. To fix this, make $(dirname "$goSettingsMarker") and that file writable by you, then run: dotfiles update"
+      warnAgain "couldn't write $goSettingsMarker, which records that this machine's Go module proxy settings are in env.local, so every update looks for them again, and adds back ones you delete there. To turn one off, comment out its line instead. To fix this, make $(dirname "$goSettingsMarker") and that file writable by you, then run:" "dotfiles update"
     fi
   fi
 fi

@@ -76,9 +76,11 @@ runInstall() {
   grep -v '^+' "$HOME/trace" > "$HOME/err" || true
   grep -qx '+ : after' "$HOME/trace"
   fails grep -qF -e goproxy.example.test -e github.com/example -e 00000000-0000 "$HOME/trace"
-  # Each warning is kept, to print again at the end
-  { grep '^warning: ' "$HOME/err" || true; } | cmp - "$DOTFILES_WARNINGS"
+  # Each warning is kept, with its commands, to print again at the end
+  { grep -E '^(warning: |    )' "$HOME/err" || true; } | cmp - "$DOTFILES_WARNINGS"
 }
+# Checks the commands that the last warning gives, one on each line.
+givesCommands() { printf '    %s\n' "$@" | cmp - <(grep '^    ' "$HOME/err"); }
 # What a new login shell gets for a variable.
 loginValue() { env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c ". ~/.profile; printf '%s' \"\${$1-}\""; }
 # Runs the installer again, with runInstall or the given command, and checks that it changes
@@ -375,7 +377,7 @@ EOF
   GOPROXY=$goProxy runInstall
   cmp "$envLocal" "$HOME/env.local.before"
   grep -q "^warning: your ~/.profile has settings that earlier versions added, but you can't change it" "$HOME/err"
-  grep -qF "run: chmod u+rw '$HOME/.profile', then: dotfiles update" "$HOME/err"
+  givesCommands "chmod u+rw '$HOME/.profile'" 'dotfiles update'
   chmod 644 "$HOME/.profile"
 fi
 
@@ -444,10 +446,11 @@ newHome codespace "$oldEnvLocal" <<< "$loadEnv"
 CODESPACES=true GOPROXY=$goProxy GONOSUMDB=$goNoSumDb runInstall
 grep -qx '# export GOPROXY=' "$envLocal"
 grep -qx '# export GONOSUMDB=' "$envLocal"
-grep -qF "don't have them, unless Codespaces secrets set them. If it needs them, set them as Codespaces secrets, then restart it. To see the values that this terminal still has, run this in it first: printf '%s\\n' \"\$GOPROXY\" \"\$GONOSUMDB\"" "$HOME/err"
+grep -q "don't have them, unless Codespaces secrets set them\..* Before you restart it, " "$HOME/err"
+givesCommands "env | grep -E '^(GOPROXY|GONOSUMDB)='"
 newHome codespace-none "$oldEnvLocal" <<< "$loadEnv"
 CODESPACES=true runInstall
-grep -q 'set them as Codespaces secrets, then restart it\.$' "$HOME/err"
+grep -q 'set them as Codespaces secrets, then restart it$' "$HOME/err"
 
 # Without either, the names go in commented out, with a warning, once.
 useRepo plain
@@ -464,7 +467,7 @@ git clone -q --depth 1 "file://$tempDir/old" "$tempDir/shallow"
 useRepo shallow
 newHome shallow "$oldEnvLocal" <<< "$loadEnv"
 runInstall
-grep -qF "git -C '$repo' fetch --unshallow && rm '$marker', then: dotfiles update" "$HOME/err"
+givesCommands "git -C '$repo' fetch --unshallow && rm '$marker'" 'dotfiles update'
 git -C "$repo" fetch -q --unshallow
 rm "$marker"
 runInstall
@@ -495,11 +498,11 @@ if [[ "$(id -u)" != 0 ]]; then
   cmp "$envLocal" "$HOME/env.local.before"
   grep -q "^warning: you can't change $envLocal" "$HOME/err"
   # The command it gives fits what's wrong: this one is yours, but a link to a system file isn't.
-  grep -qF "run: chmod u+rw '$envLocal', then: dotfiles update" "$HOME/err"
+  givesCommands "chmod u+rw '$envLocal'" 'dotfiles update'
   newHome not-yours <<< "$loadEnv"
   ln -s /etc/hosts "$envLocal"
   runInstall
-  grep -qF "run: sudo chown \"\$USER\" '$envLocal' && chmod u+rw '$envLocal', then: dotfiles update" "$HOME/err"
+  givesCommands "sudo chown \"\$(id -un)\" '$envLocal' && chmod u+rw '$envLocal'" 'dotfiles update'
 
   # A marker that can't be written gives one clear warning. The names in env.local aren't added
   # again, but ones you delete are.
@@ -508,8 +511,9 @@ if [[ "$(id -u)" != 0 ]]; then
   for _ in 1 2; do
     GOPROXY=$goProxy GONOSUMDB=$goNoSumDb runInstall
     test "$(grep -c '^export GO' "$envLocal")" = 2
-    test "$(wc -l < "$HOME/err")" -eq 1
+    test "$(wc -l < "$HOME/err")" -eq 2
     grep -qF "warning: couldn't write $marker," "$HOME/err"
+    givesCommands 'dotfiles update'
   done
   chmod 755 "$HOME/.config/dotfiles"
 fi
@@ -529,15 +533,40 @@ runInstall
 test ! -e "$envLocal"
 test ! -e "$marker"
 test ! -s "$HOME/out"
-test "$(wc -l < "$HOME/err")" -eq 1
+test "$(wc -l < "$HOME/err")" -eq 2
 grep -q "^warning: couldn't create $envLocal," "$HOME/err"
-# Nor does a folder that can't be made.
+givesCommands 'dotfiles update'
+# Nor does a folder that can't be made, or a warning that can't be kept.
 newHome no-folder <<< '#!/usr/bin/env sh'
 rmdir "$HOME/.config/dotfiles"
 touch "$HOME/.config/dotfiles"
 runInstall
-test "$(wc -l < "$HOME/err")" -eq 1
+test "$(wc -l < "$HOME/err")" -eq 2
 grep -q "^warning: couldn't create $envLocal," "$HOME/err"
+DOTFILES_WARNINGS="$HOME/none/warnings" sourceInstall
+grep -q "^warning: couldn't create $envLocal," "$HOME/trace"
+fails grep -q none/warnings: "$HOME/trace"
+
+# If a later step fails, each script still ends with the warning, and with the step's status.
+# bootstrap.sh would install Homebrew on a Mac without it.
+cp -R "$tempDir/plain" "$tempDir/failing"
+useRepo failing
+git -C "$repo" checkout -q -b test
+cp "$checkout"/{install,update,bootstrap}.sh "$repo/"
+echo 'installSystemPackage() { :; }' >> "$repo/lib/system-packages.sh"
+mkdir "$repo/brew"
+printf '%s\n' '#!/bin/sh' 'echo "a step failed"' 'exit 3' > "$repo/brew/install.sh"
+chmod +x "$repo/brew/install.sh"
+unset DOTFILES_WARNINGS
+for script in install update bootstrap; do
+  if [[ "$script" == bootstrap && "$(uname -s)" == Darwin ]] && ! command -v brew > /dev/null; then continue; fi
+  newHome "failing-$script" "$oldEnvLocal" <<< "$loadEnv"
+  status=0
+  DOTFILES_DIR="$repo" "$repo/$script.sh" < /dev/null > "$HOME/out" 2>&1 || status=$?
+  test "$status" = 3
+  sed '1,/^a step failed$/d' "$HOME/out" > "$HOME/after"
+  test "$(grep -c '^warning: env/env.sh no longer sets GOPROXY and GONOSUMDB,' "$HOME/after")" = 1
+done
 
 if [[ -n "$psChecks" ]]; then
   wait "$psChecks" || {

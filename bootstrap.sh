@@ -91,9 +91,16 @@ else
   git clone "$dotfilesRepo" "$dotfilesDir"
 fi
 
-# install.sh's warnings, to print again at the end
+# install.sh's warnings, to print again, once, at the end, even if a step fails
 warnings=$(mktemp)
-trap 'rm -f "$warnings"' EXIT
+repeatWarnings() {
+  if [[ -s "$warnings" ]]; then
+    step "Warnings from ./install.sh"
+    cat "$warnings"
+  fi
+  rm -f "$warnings"
+}
+trap repeatWarnings EXIT
 step "Running ./install.sh"
 DOTFILES_WARNINGS=$warnings DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$dotfilesDir/install.sh"
 
@@ -130,9 +137,5 @@ fi
 step "Checking the setup"
 "$dotfilesDir/doctor.sh" || true
 
-if [[ -s "$warnings" ]]; then
-  step "Warnings from ./install.sh"
-  cat "$warnings"
-fi
-
+repeatWarnings
 step "Done. Open a new terminal to use the new setup."
