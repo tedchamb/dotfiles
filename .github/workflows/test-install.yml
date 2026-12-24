@@ -127,6 +127,8 @@ jobs:
           export DOTFILES_CI_QUOTED="two words"
           export DOTFILES_CI_EMPTY=
           EOF
+          # A byte that isn't valid UTF-8, which stops macOS's awk in a UTF-8 locale
+          printf '# caf\351\n' >> ~/.config/dotfiles/env.local
           ./doctor.sh
 
       - name: Check the dotfiles command
