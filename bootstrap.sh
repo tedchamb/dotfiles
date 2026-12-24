@@ -91,8 +91,11 @@ else
   git clone "$dotfilesRepo" "$dotfilesDir"
 fi
 
+# install.sh's warnings, to print again at the end
+warnings=$(mktemp)
+trap 'rm -f "$warnings"' EXIT
 step "Running ./install.sh"
-DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$dotfilesDir/install.sh"
+DOTFILES_WARNINGS=$warnings DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$dotfilesDir/install.sh"
 
 # ai/install.sh installs Claude Code there.
 export PATH="$HOME/.local/bin:$PATH"
@@ -126,5 +129,10 @@ fi
 
 step "Checking the setup"
 "$dotfilesDir/doctor.sh" || true
+
+if [[ -s "$warnings" ]]; then
+  step "Warnings from ./install.sh"
+  cat "$warnings"
+fi
 
 step "Done. Open a new terminal to use the new setup."

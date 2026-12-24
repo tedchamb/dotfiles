@@ -58,8 +58,11 @@ main() {
     fi
   fi
 
+  # install.sh's warnings, to print again at the end
+  warnings=$(mktemp)
+  trap 'rm -f "$warnings"' EXIT
   step "Running ./install.sh"
-  DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$repo/install.sh"
+  DOTFILES_WARNINGS=$warnings DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$repo/install.sh"
 
   # The machine is updated even if the doctor finds a problem; its exit status says so.
   local doctorStatus=0
@@ -69,6 +72,11 @@ main() {
   if (( runAdmin )); then
     step "Running the admin steps"
     "$repo/admin.sh"
+  fi
+
+  if [[ -s "$warnings" ]]; then
+    step "Warnings from ./install.sh"
+    cat "$warnings"
   fi
 
   step "Done. Open a new terminal to use the new setup."

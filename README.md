@@ -9,10 +9,10 @@ profile; the other steps still run. Install PowerShell and rerun `./install.sh`
 to add it. The shared profile is the same on every machine, so put functions
 and settings for one machine in `~/.config/powershell/profile.ps1`, which
 PowerShell also loads. It loads before the shared profile, so a function there
-with the same name as a shared one is replaced. On Windows, they go below the
-line the installer adds to PowerShell 7's profile, so there yours win.
-Environment variables go in `env.local` instead, which zsh and bash read too and
-which overrides what `profile.ps1` sets: see
+with the same name as a shared one is replaced: give yours another name. On
+Windows, they go below the line the installer adds to PowerShell 7's profile, so
+there yours win. Environment variables go in `env.local` instead, which zsh and
+bash read too and which overrides what `profile.ps1` sets: see
 [Environment variables](#environment-variables).
 
 ## Setting up a new machine
@@ -35,12 +35,12 @@ On macOS, Linux or WSL, run the command below. On Windows itself, without WSL, s
    gh's sign-in, so it needs no step of its own.
 5. runs `dotfiles doctor`
 
-Then open a new terminal. If the machine uses a private Go module proxy, copy the
-`GOPROXY` and `GONOSUMDB` lines from another machine's
-`~/.config/dotfiles/env.local` to this one's: a new machine doesn't get them by
-itself. See [Environment variables](#environment-variables).
+If the machine uses a private Go module proxy, copy the `GOPROXY` and
+`GONOSUMDB` lines from another machine's `~/.config/dotfiles/env.local` to this
+one's: a new machine doesn't get them by itself. See
+[Environment variables](#environment-variables).
 
-To update the machine later, run `dotfiles update`.
+Then open a new terminal. To update the machine later, run `dotfiles update`.
 You can also run the command again. To clone somewhere else, set
 `DOTFILES_DIR`. A codespace doesn't need it: it clones the repo and runs
 `./install.sh` itself.
@@ -124,7 +124,10 @@ On a new machine, which has neither git nor PowerShell 7:
    powershell -ExecutionPolicy Bypass -File $HOME\.dotfiles\install.ps1
    ```
 
-4. Close and reopen the terminal, and use PowerShell 7 from now on: run `pwsh`,
+4. If the machine uses a private Go module proxy, copy the `GOPROXY` and
+   `GONOSUMDB` lines from another machine's `~/.config/dotfiles/env.local` to
+   this one's.
+5. Close and reopen the terminal, and use PowerShell 7 from now on: run `pwsh`,
    or open the PowerShell profile in Windows Terminal, which you can make its
    default in its settings.
 
@@ -181,8 +184,7 @@ It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 - **`~/.config/dotfiles/env.local`,** for this machine's environment variables,
   which the profile reads after `env/env.sh`, as on the other machines. It keeps
   the Go proxy settings `env/env.sh` used to set, as described in
-  [Environment variables](#environment-variables). A new machine that needs them
-  gets them from another machine's `env.local`, as above.
+  [Environment variables](#environment-variables).
 
 `.gitattributes` checks text files out with LF line endings on every machine.
 Git for Windows would otherwise check them out with CRLF, and bash can't run
@@ -608,10 +610,13 @@ and pick MesloLGS NF.
   does now, so a value that something else sets, such as `/etc/profile` or
   `~/.zshenv`, takes effect, and Go gets the modules it matches directly instead
   of through the proxy. To clear them again on a machine, add
-  `export GOPRIVATE=` and `export GONOPROXY=` to its `env.local`.
-- Lines that earlier installers wrote to `~/.profile`, for those settings or
-  `AzureSubscriptionId`, move to `env.local`, and the file from before is kept
-  as `~/.profile.bak`. If `env.local` sets or unsets the name already, the line
+  `export GOPRIVATE=` and `export GONOPROXY=` to its `env.local`. Do that only
+  where `GOPROXY` and `GONOSUMDB` cover your private modules, or Go asks its
+  public proxy and checksum database about them.
+- Lines that earlier installers wrote to `~/.profile`, for the Go proxy settings
+  or `AzureSubscriptionId`, move to `env.local`. Their `GOPRIVATE=` and
+  `GONOPROXY=` lines are only removed. The file from before is kept as
+  `~/.profile.bak`. If `env.local` sets or unsets the name already, the line
   goes in commented out. Otherwise it overrides a line of your own for the same
   name above the one in `~/.profile` that sources `env/env.sh`, as `env/env.sh`
   did in the versions in between; to use yours, move it to the end of
