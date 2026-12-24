@@ -98,13 +98,16 @@ appendGoLines() {
     appendToEnvLocal '' "${goHeading[@]}" "$@"
   fi
 }
+# Runs git in this clone. The variables unset would have it use another repo.
+gitHere() {
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY GIT_TERMINAL_PROMPT=0 \
+    git -C "$DOTFILESPATH" "$@"
+}
 # Prints NAME=value for each Go setting that the earlier env/env.sh set, from this clone's
 # history: the newest commits come first, so a name's first removed line has its last value.
-# Without git, in a shallow clone, or in one whose history was rewritten, there are none. The
-# variables unset would read another repo's history.
+# Without git, in a shallow clone, or in one whose history was rewritten, there are none.
 oldEnvShValues() {
-  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY GIT_TERMINAL_PROMPT=0 \
-    git -C "$DOTFILESPATH" log --format= --patch --no-color --no-ext-diff --no-textconv \
+  gitHere log --format= --patch --no-color --no-ext-diff --no-textconv \
     -G '^export (GOPROXY|GONOSUMDB)=' -- env/env.sh 2> /dev/null |
     LC_ALL=C awk '/^-export (GOPROXY|GONOSUMDB)=/ { line = substr($0, 9); name = substr(line, 1, index(line, "=") - 1); if (!(name in seen)) { seen[name] = 1; print line } }' ||
     true
@@ -299,7 +302,7 @@ else
         fi
       else
         lost="env/env.sh no longer sets $(joinWithAnd "${goMissing[@]}"), which earlier versions set on every machine, and neither this shell nor this clone's history has them. If this machine needs them, copy them from another machine's ~/.config/dotfiles/env.local to $envLocalPath"
-        if [[ -e "$DOTFILESPATH/.git/shallow" ]]; then
+        if [[ "$(gitHere rev-parse --is-shallow-repository 2> /dev/null)" == true ]]; then
           warnAgain "$lost. Or get this clone's whole history, which may have them, by running:" \
             "git -C '$DOTFILESPATH' fetch --unshallow && rm '$goSettingsMarker'" "dotfiles update"
         else

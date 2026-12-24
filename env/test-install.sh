@@ -12,10 +12,8 @@ tempDir=$(mktemp -d)
 tempDir=$(cd "$tempDir" && pwd -P)
 psChecks=''
 cleanUp() {
-  if [[ -n "$psChecks" ]]; then
-    kill "$psChecks" 2> /dev/null || true
-    wait "$psChecks" 2> /dev/null || true
-  fi
+  # They use the folder until they finish.
+  if [[ -n "$psChecks" ]]; then wait "$psChecks" || true; fi
   # Some checks make a folder read-only, which rm couldn't empty if one of them failed.
   chmod -R u+rwX "$tempDir"
   rm -rf "$tempDir"
@@ -102,6 +100,9 @@ fails() { if "$@"; then return 1; fi; }
 # env/install.ps1's checks, which run at the same time as env/install.sh's, since starting
 # PowerShell for each takes most of their time.
 checkPowerShell() {
+  # The checks say nothing when they fail, so say which one did, and what PowerShell wrote.
+  set -E
+  trap 'echo "failed: $BASH_COMMAND"; tail -n 20 "$HOME/out"' ERR
   useRepo plain
   # env/install.ps1, as install.ps1 runs it, in a session with the given variables.
   runPs() {
@@ -205,13 +206,6 @@ test ! -s "$HOME/err"
 test -z "$(loginValue GOPROXY)"
 test -s "$marker"
 checkRerun
-# A shell without the trace doesn't get it turned on.
-newHome no-trace <<< '#!/usr/bin/env sh'
-sourceInstall -e
-test ! -s "$HOME/trace"
-useRepo old
-newHome new-again <<< '#!/usr/bin/env sh'
-runInstall
 # After that, env.local is yours: deleting the Go lines doesn't bring them back. Deleting the
 # marker has the installer look again, now on a machine set up before.
 sed -i.bak -E '/GOPROXY|GONOSUMDB|Go module proxy|private Go module/d' "$envLocal"
@@ -221,8 +215,13 @@ rm "$marker"
 runInstall
 grep -qxF "export GOPROXY='$goProxy'" "$envLocal"
 
-# Deleting only the marker does too, for a name that env.local only lists, but not for one that
-# you set or commented out. A name that still has no value isn't listed twice.
+# A shell without the trace doesn't get it turned on.
+newHome no-trace <<< '#!/usr/bin/env sh'
+sourceInstall -e
+fails grep -qx '+ : after' "$HOME/trace"
+
+# Deleting only the marker has it look again too, for a name that env.local only lists, but not
+# for one that you set or commented out. A name that still has no value isn't listed twice.
 useRepo plain
 newHome look-again "$oldEnvLocal" <<< "$loadEnv"
 runInstall
@@ -459,12 +458,14 @@ runInstall
 grep -qx '# export GOPROXY=' "$envLocal"
 grep -qx '# export GONOSUMDB=' "$envLocal"
 grep -qx "warning: env/env.sh no longer sets GOPROXY and GONOSUMDB, which earlier versions set on every machine, and neither this shell nor this clone's history has them. .*" "$HOME/err"
+fails grep -q unshallow "$HOME/err"
 checkRerun
 
 # A shallow clone, whose history may have them, gets the command that fetches the rest, and it
-# works.
-git clone -q --depth 1 "file://$tempDir/old" "$tempDir/shallow"
-useRepo shallow
+# works, in a linked worktree too.
+git clone -q --depth 1 "file://$tempDir/old" "$tempDir/shallow-clone"
+git -C "$tempDir/shallow-clone" worktree add -q "$tempDir/linked"
+useRepo linked
 newHome shallow "$oldEnvLocal" <<< "$loadEnv"
 runInstall
 givesCommands "git -C '$repo' fetch --unshallow && rm '$marker'" 'dotfiles update'
@@ -571,6 +572,7 @@ done
 if [[ -n "$psChecks" ]]; then
   wait "$psChecks" || {
     status=$?
+    echo "error: env/install.ps1's checks failed:" >&2
     cat "$tempDir/ps.log" >&2
     exit "$status"
   }
