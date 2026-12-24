@@ -598,8 +598,9 @@ and pick MesloLGS NF.
   `AzureSubscriptionId`, move to `env.local`, and the file from before is kept
   as `~/.profile.bak`. If `env.local` sets or unsets the name already, the line
   goes in commented out. Otherwise it overrides a line of your own for the same
-  name in `~/.profile`, as `env/env.sh` did in the versions in between; to use
-  yours, move it to the end of `env.local`.
+  name above the one in `~/.profile` that sources `env/env.sh`, as `env/env.sh`
+  did in the versions in between; to use yours, move it to the end of
+  `env.local`.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can

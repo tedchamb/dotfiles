@@ -38,11 +38,11 @@ $loadEnvCommand"
 fi
 
 if [[ ! -e "$envLocalPath" ]]; then
-  mkdir -p "$(dirname "$envLocalPath")"
   # Readable only by you, since it holds values that aren't public. Written with cat, since
   # GNU cp won't write through a link whose target doesn't exist yet. If it can't be created,
   # the rest says so.
-  if (umask 077 && cat "$DOTFILESPATH/env/env.local.template" > "$envLocalPath") 2> /dev/null; then
+  if mkdir -p "$(dirname "$envLocalPath")" 2> /dev/null &&
+    (umask 077 && cat "$DOTFILESPATH/env/env.local.template" > "$envLocalPath") 2> /dev/null; then
     echo "Created $envLocalPath for this machine's environment variables. Set any this machine needs there"
   fi
 fi
@@ -69,8 +69,8 @@ goHeading=(
 goSettingsMarker="$HOME/.config/dotfiles/go-settings-moved"
 # These read env.local in the C locale: in a UTF-8 one, macOS's grep doesn't match text that
 # comes after a byte that isn't valid UTF-8.
-# Whether a line that isn't a comment names a variable, such as an export or an unset.
-envLocalUses() { LC_ALL=C grep -qE "^([^#]*[^#A-Za-z0-9_])?$1([^A-Za-z0-9_]|\$)" "$envLocalPath" 2> /dev/null; }
+# Whether a line that isn't a comment sets or unsets a variable, not only uses its value.
+envLocalUses() { LC_ALL=C grep -qE "^([^#]*[^#A-Za-z0-9_\${])?$1([^A-Za-z0-9_]|\$)" "$envLocalPath" 2> /dev/null; }
 # Whether env.local has the line this installer adds to list a name that has no value.
 envLocalLists() { LC_ALL=C grep -qE "^# export $1=[[:space:]]*\$" "$envLocalPath" 2> /dev/null; }
 # Whether env.local names a variable anywhere else, even in a comment, such as an export that
@@ -118,10 +118,12 @@ backUpProfile() {
     n=$((n + 1))
   done
   printf '%s' "$backup"
-  (umask 077 && set -C && cat ~/.profile > "$backup") 2> /dev/null || {
+  # Only a file that this created, never one that appeared since
+  (umask 077 && set -C && : > "$backup") 2> /dev/null || return 1
+  if ! cat ~/.profile 2> /dev/null > "$backup"; then
     rm -f "$backup"
     return 1
-  }
+  fi
 }
 # Joins its arguments as "a", "a and b", or "a, b and c".
 joinWithAnd() {
@@ -147,7 +149,7 @@ oldLines=$(OLD_LINES="$oldProfileLines" LOAD_ENV="$loadEnvCommand" LC_ALL=C \
 # Whether settings from earlier versions stay in ~/.profile.
 oldLinesStay=false
 if [[ ! -e "$envLocalPath" ]]; then
-  echo "warning: couldn't create $envLocalPath, so this machine has no file for its own environment variables, or for the settings that earlier versions set, such as the Go module proxy settings. If it's a link, make the folder it points into; otherwise make its folder writable by you. Then run: dotfiles update" >&2
+  echo "warning: couldn't create $envLocalPath, so this machine has no file for its own environment variables, or for the settings that earlier versions set, such as the Go module proxy settings. If it's a link, make the folder it points into; otherwise make $(dirname "$envLocalPath") a folder that you can write to. Then run: dotfiles update" >&2
 elif [[ ! -O "$envLocalPath" || ! -w "$envLocalPath" || ! -r "$envLocalPath" ]]; then
   # Such as one that a run with sudo left: it keeps what it has, and so does ~/.profile.
   if [[ -n "$oldLines" || ! -e "$goSettingsMarker" ]]; then
@@ -168,7 +170,7 @@ else
       lineNumbers=($(OLD_LINES="$oldProfileLines" LOAD_ENV="$loadEnvCommand" LC_ALL=C \
         awk '$0 == ENVIRON["LOAD_ENV"] { exit } $0 ~ ENVIRON["OLD_LINES"] { print NR }' ~/.profile))
       if [[ ${#lineNumbers[@]} -eq 1 ]]; then where="line"; else where="lines"; fi
-      echo "warning: ~/.profile has settings that earlier versions added, on $where $(joinWithAnd "${lineNumbers[@]}"), but removing them would leave a block there empty, so they stay. Move them to $envLocalPath yourself, or delete them if it has those settings already" >&2
+      echo "warning: ~/.profile has settings that earlier versions added, on $where $(joinWithAnd "${lineNumbers[@]}"), but removing them would leave a block there empty, so they stay. Move them to $envLocalPath yourself, or delete them if it has those settings already, and delete the block too if that leaves it empty" >&2
     elif ! profileBackup=$(backUpProfile); then
       oldLinesStay=true
       echo "warning: ~/.profile has settings that earlier versions added, but it couldn't be backed up to $profileBackup, so they stay there. Make room for it, or make your home folder writable by you, then run: dotfiles update" >&2
@@ -195,20 +197,22 @@ else
       done
       # Into the file, not in its place, since it may be a link.
       if ! cat "$newProfile" > ~/.profile; then
+        rm -f "$newProfile"
         echo "error: couldn't finish writing ~/.profile, so it may be cut short. Your copy from before is $profileBackup: once there's room, run: cat '$profileBackup' > ~/.profile" >&2
         exit 1
       fi
-      echo "Removed the settings earlier versions added to ~/.profile. The file from before is kept in $profileBackup"
+      echo "Removed the settings earlier versions added to ~/.profile. The file from before is kept in $profileBackup, which you can delete once new shells work"
     fi
     rm "$newProfile"
   fi
 
-  # Once per machine, for each Go setting that env.local doesn't name yet, but in the commented
-  # line without a value that this adds, keep the value earlier versions set: from the shell running the installer, if it loaded the earlier env/env.sh, or
+  # Once per machine, for each Go setting that env.local doesn't name yet, keep the value earlier
+  # versions set: from the shell running the installer, if it loaded the earlier env/env.sh, or
   # else, on a machine set up before, from this clone's history. A machine whose shell has a
-  # value of another shape, or neither, gets the name commented out. After that, env.local is
-  # this machine's to change. A codespace gets these from Codespaces secrets instead. A setting
-  # whose line stays in ~/.profile, which may be in an if, still comes from there.
+  # value of another shape, or neither, gets the name commented out, which doesn't count as
+  # naming it the next time. After that, env.local is this machine's to change. A codespace gets
+  # these from Codespaces secrets instead. A setting whose line stays in ~/.profile, which may be
+  # in an if, still comes from there.
   if [[ ! -e "$goSettingsMarker" ]]; then
     goLines=()
     goSaved=()
@@ -274,9 +278,10 @@ else
     # In a group, so that a failure to open the file doesn't print bash's own error.
     if ! { printf '%s\n' \
       "# The dotfiles installer kept this machine's Go module proxy settings, which env/env.sh used" \
-      '# to set on every machine, in env.local, or listed their names there. It does that once, so' \
-      '# it leaves them alone while this file is here. Delete this file to have it look again for' \
-      '# the ones that env.local has no value for. It keeps any that you set or commented out there.' \
+      '# to set on every machine, in env.local or ~/.profile, or listed their names in env.local. It' \
+      '# does that once, so it leaves them alone while this file is here. Delete this file to have it' \
+      '# look again for the ones that env.local has no value for. It keeps any that you set or' \
+      '# commented out there.' \
       > "$goSettingsMarker"; } 2> /dev/null; then
       echo "warning: couldn't write $goSettingsMarker, which records that this machine's Go module proxy settings are in env.local, so every update looks for them again, and adds back ones you delete there. To turn one off, comment out its line instead. To fix this, make $(dirname "$goSettingsMarker") and that file writable by you, then run: dotfiles update" >&2
     fi

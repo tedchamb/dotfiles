@@ -10,7 +10,8 @@ set -euo pipefail
 checkout=$(cd "$(dirname "$0")/.." && pwd -P)
 tempDir=$(mktemp -d)
 tempDir=$(cd "$tempDir" && pwd -P)
-trap 'rm -rf "$tempDir"' EXIT
+# Some checks make a folder read-only, which rm couldn't empty if one of them failed.
+trap 'chmod -R u+rwX "$tempDir"; rm -rf "$tempDir"' EXIT
 unset GOPROXY GONOSUMDB CODESPACES XDG_CONFIG_HOME DOTFILESPATH GIT_DIR GIT_WORK_TREE
 export OMARCHY_PATH="$tempDir/no-omarchy"
 goProxy='https://goproxy.example.test/mod,https://proxy.golang.org/,direct'
@@ -49,12 +50,15 @@ newHome() {
   marker="$HOME/.config/dotfiles/go-settings-moved"
   if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" > "$envLocal"; fi
 }
-# Runs env/install.sh as install.sh does: traced, with set -e but not -u or pipefail. Its
-# warnings go to err, and its trace, which mustn't show the values, to trace. A command after
-# it shows that the trace is back on.
-runInstall() {
+# Runs env/install.sh as install.sh does: traced, with set -e but not -u or pipefail.
+sourceInstall() {
   (export DOTFILESPATH="$repo"; set +u +o pipefail; set -ex
     source "$repo/lib/system-packages.sh"; source "$repo/env/install.sh"; : after) > "$HOME/out" 2> "$HOME/trace"
+}
+# Runs it, and checks that it finishes. Its warnings go to err, and its trace, which mustn't
+# show the values, to trace. A command after it shows that the trace is back on.
+runInstall() {
+  sourceInstall
   grep -v '^+' "$HOME/trace" > "$HOME/err" || true
   grep -qx '+ : after' "$HOME/trace"
   fails grep -qF -e goproxy.example.test -e github.com/example -e 00000000-0000 "$HOME/trace"
@@ -155,7 +159,7 @@ cmp "$HOME/.profile" "$HOME/expected"
 # The file from before is kept, readable only by you.
 cmp "$HOME/.profile.bak" "$HOME/profile.first"
 test -n "$(find "$HOME/.profile.bak" -perm 600)"
-grep -qF "is kept in $HOME/.profile.bak" "$HOME/out"
+grep -qF "is kept in $HOME/.profile.bak," "$HOME/out"
 test "$(loginValue GOPROXY)" = "$goProxy"
 test "$(loginValue AzureSubscriptionId)" = 00000000-0000-0000-0000-000000000000
 checkRerun
@@ -179,8 +183,9 @@ fails grep -q '^export GO' "$HOME/.profile"
 test -z "$(loginValue GOPROXY)"
 test "$(loginValue GONOSUMDB)" = "$goNoSumDb"
 
-# So does an unset, or a value that's exported on another line, but not a comment.
-newHome unset-old "$(printf '%s\n' 'GOPROXY=direct' 'export GOPROXY' 'unset GONOSUMDB' '# AzureSubscriptionId goes here')" <<EOF
+# So does an unset, or a value that's exported on another line, but not a comment, or a line that
+# only uses the value.
+newHome unset-old "$(printf '%s\n' 'GOPROXY=direct' 'export GOPROXY' 'unset GONOSUMDB' '# AzureSubscriptionId goes here' "export COPY=\"\$AzureSubscriptionId\${AzureSubscriptionId}\"")" <<EOF
 export AzureSubscriptionId='00000000-0000-0000-0000-000000000000'
 export GOPROXY=$goProxy
 export GONOSUMDB=$goNoSumDb
@@ -206,23 +211,24 @@ EOF
 cp "$HOME/.profile" "$HOME/profile.before"
 # Fails to write ~/.profile, or its backup, as a full disk would.
 cat() {
-  if [[ $# -eq 1 && ("$1" == "$failOn" || "$failOn" == new && "$1" == "${newProfile:-none}") ]]; then
+  if [[ $# -eq 1 && "$failOn" == backup && "$1" == "$HOME/.profile" ]] ||
+    [[ $# -eq 1 && "$failOn" == profile && "$1" != "$HOME"/* && "$1" != "$repo"/* ]]; then
     printf 'cut sh'
     return 1
   fi
   command cat "$@"
 }
-failOn="$HOME/.profile"
+failOn=backup
 GONOSUMDB=$goNoSumDb runInstall
 cmp "$HOME/.profile" "$HOME/profile.before"
 test ! -e "$HOME/.profile.bak"
 grep -qF "couldn't be backed up to $HOME/.profile.bak" "$HOME/err"
 fails grep -q GOPROXY "$envLocal"
 grep -qxF "export GONOSUMDB='$goNoSumDb'" "$envLocal"
-failOn=new
-if (export DOTFILESPATH="$repo"; set +u; source "$repo/lib/system-packages.sh"; source "$repo/env/install.sh") > "$HOME/out" 2> "$HOME/err"; then exit 1; fi
+failOn=profile
+fails sourceInstall
 unset -f cat
-grep -q "^error: couldn't finish writing ~/.profile" "$HOME/err"
+grep -q "^error: couldn't finish writing ~/.profile" "$HOME/trace"
 cmp "$HOME/.profile.bak" "$HOME/profile.before"
 
 # Removing an earlier version's line mustn't leave an if with nothing in it: ~/.profile stays,
@@ -263,7 +269,7 @@ newHome latin1 <<EOF
 export GOPROXY=$goProxy
 $loadEnv
 EOF
-(unset LC_ALL; export LANG=en_US.UTF-8 LC_CTYPE=UTF-8; runInstall)
+LC_ALL='' LANG=en_US.UTF-8 LC_CTYPE=UTF-8 runInstall
 grep -qxF "export GOPROXY=$goProxy" "$envLocal"
 # In the C locale, where macOS's grep takes that byte in a pattern
 LC_ALL=C grep -q "^# caf$(printf '\351')\$" "$HOME/.profile"
@@ -273,7 +279,7 @@ newHome latin1-local "$(printf '# caf\351 GOPROXY=x\nexport CAFE=caf\351 GONOSUM
 export GONOSUMDB=$goNoSumDb
 $loadEnv
 EOF
-(unset LC_ALL; export LANG=en_US.UTF-8 LC_CTYPE=UTF-8 GOPROXY=$goProxy; runInstall)
+LC_ALL='' LANG=en_US.UTF-8 LC_CTYPE=UTF-8 GOPROXY=$goProxy runInstall
 LC_ALL=C grep -qxF "# export GONOSUMDB=$goNoSumDb" "$envLocal"
 fails env LC_ALL=C grep -q '^export GO' "$envLocal"
 test ! -s "$HOME/err"
@@ -383,6 +389,13 @@ test ! -e "$marker"
 test ! -s "$HOME/out"
 test "$(wc -l < "$HOME/err")" -eq 1
 grep -q "^warning: couldn't create $envLocal," "$HOME/err"
+# Nor does a folder that can't be made.
+newHome no-folder <<< '#!/usr/bin/env sh'
+rmdir "$HOME/.config/dotfiles"
+touch "$HOME/.config/dotfiles"
+runInstall
+test "$(wc -l < "$HOME/err")" -eq 1
+grep -q "^warning: couldn't create $envLocal," "$HOME/err"
 
 if command -v pwsh > /dev/null; then
   # env/install.ps1, as install.ps1 runs it, in a session with the given variables.
@@ -397,7 +410,10 @@ if command -v pwsh > /dev/null; then
   test "$(headings)" = 1
   fails grep -q WARNING "$HOME/out"
   checkRerun runPs
-  # Deleting the marker has it look again for a name that env.local only lists.
+  # Deleting the marker has it look again for a name that env.local only lists, which it doesn't
+  # list twice if there's still no value.
+  rm "$marker"
+  checkRerun runPs
   rm "$marker"
   sed -i.bak 's|^# export GONOSUMDB=$|# export GONOSUMDB=mine|' "$envLocal"
   runPs GOPROXY="$goProxy" GONOSUMDB="$goNoSumDb"

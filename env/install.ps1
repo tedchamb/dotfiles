@@ -41,7 +41,7 @@ try {
         $reader.Dispose()
     }
 } catch {
-    Write-Warning "Couldn't read $envLocalPath, so it doesn't have the Go module proxy settings that env/env.sh used to set, and new sessions may not get them: $($_.Exception.GetBaseException().Message) Make it readable and writable by you, then run: dotfiles update"
+    Write-Warning "Couldn't read $envLocalPath, so it doesn't have the Go module proxy settings that env/env.sh used to set, and new sessions may not get them: $($_.Exception.GetBaseException().Message.TrimEnd('.')). Make it readable and writable by you, then run: dotfiles update"
     return
 }
 $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
@@ -110,11 +110,12 @@ if (-not $setUpBefore -and [System.Environment]::OSVersion.Platform -eq 'Win32NT
     $setUpBefore = @(Get-Content -LiteralPath $pwsh7Profile -ErrorAction Ignore) -contains $loadLine
 }
 
-# Once per machine, for each Go setting that env.local doesn't name yet, but in the commented
-# line without a value that this adds, keep the value earlier versions set, as env/install.sh does: from this session, if its profile read the earlier
+# Once per machine, for each Go setting that env.local doesn't name yet, keep the value earlier
+# versions set, as env/install.sh does: from this session, if its profile read the earlier
 # env/env.sh, as update.ps1's does, or else, on a machine set up before, from this clone's
 # history. A machine whose session has a value of another shape, or neither, gets the name
-# commented out. After that, env.local is this machine's to change.
+# commented out, which doesn't count as naming it the next time. After that, env.local is this
+# machine's to change.
 $oldValues = $null
 $goLines = @()
 $goSaved = @()
@@ -166,7 +167,7 @@ try {
         [System.IO.File]::AppendAllText($envLocalPath, $start + ($block -join $newline) + $newline, $encoding)
     }
 } catch {
-    Write-Warning "Couldn't change $envLocalPath, so it doesn't have the Go module proxy settings that env/env.sh used to set, and new sessions may not get them: $($_.Exception.GetBaseException().Message) Make it writable by you, then run: dotfiles update"
+    Write-Warning "Couldn't change $envLocalPath, so it doesn't have the Go module proxy settings that env/env.sh used to set, and new sessions may not get them: $($_.Exception.GetBaseException().Message.TrimEnd('.')). Make it writable by you, then run: dotfiles update"
     return
 }
 if ($goSaved.Count -gt 0) {
@@ -184,5 +185,5 @@ $marker = @(
 try {
     [System.IO.File]::WriteAllText($goSettingsMarker, ($marker -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
 } catch {
-    Write-Warning "Couldn't write $goSettingsMarker, which records that this machine's Go module proxy settings are in env.local, so every update looks for them again, and adds back ones you delete there: $($_.Exception.GetBaseException().Message) To turn one off, comment out its line instead. To fix this, make that file and its folder writable by you, then run: dotfiles update"
+    Write-Warning "Couldn't write $goSettingsMarker, which records that this machine's Go module proxy settings are in env.local, so every update looks for them again, and adds back ones you delete there: $($_.Exception.GetBaseException().Message.TrimEnd('.')). To turn one off, comment out its line instead. To fix this, make that file and its folder writable by you, then run: dotfiles update"
 }
