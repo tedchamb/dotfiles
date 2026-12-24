@@ -11,9 +11,21 @@ checkout=$(cd "$(dirname "$0")/.." && pwd -P)
 tempDir=$(mktemp -d)
 tempDir=$(cd "$tempDir" && pwd -P)
 psChecks=''
+# Waits for the PowerShell checks, if they're running, and shows why they failed if they did.
+finishPowerShell() {
+  local status=0
+  if [[ -z "$psChecks" ]]; then return 0; fi
+  wait "$psChecks" || status=$?
+  psChecks=''
+  if [[ "$status" != 0 ]]; then
+    echo "error: env/install.ps1's checks failed:" >&2
+    cat "$tempDir/ps.log" >&2
+  fi
+  return "$status"
+}
 cleanUp() {
   # They use the folder until they finish.
-  if [[ -n "$psChecks" ]]; then wait "$psChecks" || true; fi
+  finishPowerShell || true
   # Some checks make a folder read-only, which rm couldn't empty if one of them failed.
   chmod -R u+rwX "$tempDir"
   rm -rf "$tempDir"
@@ -569,14 +581,6 @@ for script in install update bootstrap; do
   test "$(grep -c '^warning: env/env.sh no longer sets GOPROXY and GONOSUMDB,' "$HOME/after")" = 1
 done
 
-if [[ -n "$psChecks" ]]; then
-  wait "$psChecks" || {
-    status=$?
-    echo "error: env/install.ps1's checks failed:" >&2
-    cat "$tempDir/ps.log" >&2
-    exit "$status"
-  }
-  psChecks=''
-fi
+finishPowerShell
 
 echo "env/install.sh: all checks passed"
