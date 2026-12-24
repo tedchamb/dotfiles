@@ -44,16 +44,17 @@ plural() { if [[ "$1" == 1 ]]; then printf '%s %s' "$1" "$2"; else printf '%s %s
 # checks compare them.
 envShared="$repo/env/env.sh"
 envLocal="$HOME/.config/dotfiles/env.local"
-# env.local's own names, for the count in the Environment variables section.
+# env.local's own names, for the count in the Environment variables section. These read it in
+# the C locale, since macOS's awk stops at a byte that isn't valid UTF-8 in a UTF-8 one.
 envLocalNames=''
 if [[ -r "$envLocal" ]]; then
-  envLocalNames=$(sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
+  envLocalNames=$(LC_ALL=C sed -nE 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$envLocal" | sort -u)
 fi
 envFiles=("$envShared")
 if [[ -r "$envLocal" ]]; then envFiles+=("$envLocal"); fi
 # Keep the last export per name, without the enclosing quotes, as the PowerShell profile does.
 # Both shells read env.local after env/env.sh, so its value wins.
-envValues=$(awk '
+envValues=$(LC_ALL=C awk '
   /^[[:space:]]*export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=/ {
     sub(/^[[:space:]]*export[[:space:]]+/, "")
     name = substr($0, 1, index($0, "=") - 1)
@@ -68,15 +69,15 @@ envValues=$(awk '
   problem "Couldn't read exports from env/env.sh and env.local" "check $envShared and $envLocal"
   exit 1
 }
-if ! envValues=$(printf '%s\n' "$envValues" | sort -t '=' -k1,1) ||
-  ! envNames=$(printf '%s\n' "$envValues" | cut -d '=' -f1); then
+if ! envValues=$(printf '%s\n' "$envValues" | LC_ALL=C sort -t '=' -k1,1) ||
+  ! envNames=$(printf '%s\n' "$envValues" | LC_ALL=C cut -d '=' -f1); then
   problem "Couldn't list exports from env/env.sh and env.local" "check the sort and cut commands"
   exit 1
 fi
 # Compare complete records as strings (including any extra equals signs), reporting names only.
 missingEnvNames() {
   [[ -n "$envNames" ]] || return 0
-  printf '%s\n' "$1" | awk -F= '
+  printf '%s\n' "$1" | LC_ALL=C awk -F= '
     FILENAME == "-" {
       if ($1 ~ /^env\./) actual[substr($1, 5)] = substr($0, 5)
       next
@@ -815,8 +816,10 @@ if [[ ! -f "$envLocal" ]]; then
   problem "No ~/.config/dotfiles/env.local for this machine's variables" "$reinstall"
 else
   ok "Found ~/.config/dotfiles/env.local, which sets $(plural "$(printf '%s' "$envLocalNames" | grep -c .)" variable)"
-  # The installer writes this once it has moved the Go settings env/env.sh used to set
-  if [[ ! -e "$HOME/.config/dotfiles/go-settings-moved" ]]; then
+  # The installer writes go-settings-moved once it has moved the Go settings env/env.sh used to
+  # set, or listed their names. If it can't write that, env.local still has the names.
+  if [[ ! -e "$HOME/.config/dotfiles/go-settings-moved" ]] &&
+    ! { LC_ALL=C grep -q GOPROXY "$envLocal" && LC_ALL=C grep -q GONOSUMDB "$envLocal"; } 2> /dev/null; then
     warn "env/env.sh no longer sets the Go module proxy settings, and the installer hasn't moved this machine's to env.local yet, so new shells don't get them" "run: dotfiles update"
   fi
 fi

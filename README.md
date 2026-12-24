@@ -599,16 +599,23 @@ and pick MesloLGS NF.
 - It does that once per machine, and records it in
   `~/.config/dotfiles/go-settings-moved`. After that, `env.local` is yours: to
   turn the settings off, comment them out or delete them. Delete that file to
-  have the installer look for them again. Until a machine has it, as after a
-  pull without the installer, new shells lack the settings, and
-  `dotfiles doctor` says to run `dotfiles update`.
+  have the installer look again for the ones that `env.local` has no value for,
+  such as after `git fetch --unshallow`; it keeps any that you set or commented
+  out. Until a machine has the settings or their names in `env.local`, as after
+  a pull without the installer, new shells lack them, and `dotfiles doctor` says
+  to run `dotfiles update`.
 - Earlier versions also cleared `GOPRIVATE` and `GONOPROXY` at login. Nothing
   does now, so a value that something else sets, such as `/etc/profile` or
   `~/.zshenv`, takes effect, and Go gets the modules it matches directly instead
   of through the proxy. To clear them again on a machine, add
   `export GOPRIVATE=` and `export GONOPROXY=` to its `env.local`.
-- Earlier installers' `AzureSubscriptionId` line in `~/.profile` moves to
-  `env.local` too.
+- Lines that earlier installers wrote to `~/.profile`, for those settings or
+  `AzureSubscriptionId`, move to `env.local`, and the file from before is kept
+  as `~/.profile.bak`. If `env.local` sets or unsets the name already, the line
+  goes in commented out. Otherwise it overrides a line of your own for the same
+  name above the one in `~/.profile` that sources `env/env.sh`, as `env/env.sh`
+  did in the versions in between; to use yours, move it to the end of
+  `env.local`.
 - `~/.profile` sources `env/env.sh`, which sources `env.local`, so zsh gets both.
   The PowerShell profile reads both files too.
 - Write plain `export NAME=value` lines, without `$variables`, so PowerShell can
