@@ -23,11 +23,19 @@ if (( runAdmin && EUID == 0 )) && [[ "$(uname -s)" == Darwin ]]; then
 fi
 
 # A step adds a warning that needs you to do something to this file, which is printed again at
-# the end, since the rest of the output scrolls it away. bootstrap.sh and update.sh give their
-# own file, and print it after the doctor.
+# the end, even if a later step fails, since the rest of the output scrolls it away.
+# bootstrap.sh and update.sh give their own file, and print it after the doctor.
 installTemp=$(mktemp -d)
-trap 'rm -rf "$installTemp"' EXIT
 ownWarnings=''
+finish() {
+  { set +x; } 2> /dev/null
+  if [[ -n "$ownWarnings" && -s "$ownWarnings" ]]; then
+    printf '\nFrom earlier in this run:\n' >&2
+    cat "$ownWarnings" >&2
+  fi
+  rm -rf "$installTemp"
+}
+trap finish EXIT
 if [[ -z "${DOTFILES_WARNINGS:-}" ]]; then
   ownWarnings="$installTemp/warnings"
   export DOTFILES_WARNINGS="$ownWarnings"
@@ -160,8 +168,4 @@ if (( runAdmin )); then
   "$DOTFILESPATH/admin.sh"
 elif [[ "${DOTFILES_DEFER_ADMIN_CHECK:-}" != 1 && "$(uname -s)" == Darwin ]]; then
   "$DOTFILESPATH/admin.sh" --check || echo "Setup finished with a warning. Run ./admin.sh to finish the macOS steps." >&2
-fi
-if [[ -n "$ownWarnings" && -s "$ownWarnings" ]]; then
-  printf '\nFrom earlier in this run:\n' >&2
-  cat "$ownWarnings" >&2
 fi

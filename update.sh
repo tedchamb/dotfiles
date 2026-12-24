@@ -58,9 +58,9 @@ main() {
     fi
   fi
 
-  # install.sh's warnings, to print again at the end
+  # install.sh's warnings, to print again at the end, even if a step fails
   warnings=$(mktemp)
-  trap 'rm -f "$warnings"' EXIT
+  trap repeatWarnings EXIT
   step "Running ./install.sh"
   DOTFILES_WARNINGS=$warnings DOTFILES_DEFER_ADMIN_CHECK=1 DOTFILES_DEFER_SIGN_IN=1 "$repo/install.sh"
 
@@ -74,16 +74,21 @@ main() {
     "$repo/admin.sh"
   fi
 
-  if [[ -s "$warnings" ]]; then
-    step "Warnings from ./install.sh"
-    cat "$warnings"
-  fi
-
+  repeatWarnings
   step "Done. Open a new terminal to use the new setup."
   return "$doctorStatus"
 }
 
 step() { printf '\n==> %s\n' "$1"; }
+
+# Prints install.sh's warnings, once.
+repeatWarnings() {
+  if [[ -s "$warnings" ]]; then
+    step "Warnings from ./install.sh"
+    cat "$warnings"
+  fi
+  rm -f "$warnings"
+}
 
 # The help: the comment at the top of this file
 usage() { sed -n '3,8p' "$0" | sed -E 's/^# ?//'; }

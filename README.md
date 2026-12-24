@@ -138,6 +138,8 @@ git clone https://github.com/tedchamb/dotfiles.git $HOME\.dotfiles
 & $HOME\.dotfiles\install.ps1
 ```
 
+Then follow steps 4 and 5 above.
+
 It sets up what `./install.sh` does for Claude Code, in Windows' own way:
 
 - **Instructions:** `~/.claude/CLAUDE.md` imports `claude/CLAUDE.md`, as on the
