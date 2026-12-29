@@ -458,7 +458,9 @@ fi
 # npm/install.sh makes npm skip new releases, as the shared settings do for mise. Report only the
 # setting's name: the file can hold tokens.
 npmrc=${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}
-if grep -qE '^[[:space:]]*(min-release-age|before)[[:space:]]*=' "$npmrc" 2> /dev/null; then
+if grep -qE '^[[:space:]]*min-release-age[[:space:]]*=[[:space:]]*0[[:space:]]*$' "$npmrc" 2> /dev/null; then
+  ok "npm's release cooldown is turned off on this machine, in $npmrc"
+elif grep -qE '^[[:space:]]*(min-release-age|before)[[:space:]]*=' "$npmrc" 2> /dev/null; then
   ok "npm's release cooldown, min-release-age or before, is set in $npmrc"
 else
   warn "npm installs releases as soon as they're out: $npmrc has no min-release-age" "$reinstall"

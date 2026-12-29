@@ -182,7 +182,7 @@ cp "$repo/zsh/install.sh" "$checkout/zsh/"
 # install.sh and zsh/install.sh install Linux packages through this.
 mkdir -p "$checkout/lib"
 cp "$repo/lib/system-packages.sh" "$checkout/lib/"
-for component in env brew fonts pwsh logfmtpp delta fzf zoxide mise ghostty gh ai vscode claude mcp skills; do
+for component in env brew fonts pwsh logfmtpp delta fzf zoxide mise npm ghostty gh ai vscode claude mcp skills; do
   mkdir -p "$checkout/$component"
   printf '#!/bin/sh\n:\n' > "$checkout/$component/install.sh"
   chmod +x "$checkout/$component/install.sh"

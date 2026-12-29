@@ -736,14 +736,22 @@ mise upgrade --minimum-release-age 0s node
 npm install --min-release-age=0 some-package
 ```
 
+If npm says "No matching version found", "with a date before" and a date, the
+cooldown is the reason. Skipping it also skips it for the package's
+dependencies.
+
 - mise still installs an exact version, or one in `mise.lock`, however new. npm
   still installs what's in `package-lock.json`, but refuses a new exact version
   that isn't there.
 - npm needs version 11.10 or later. Earlier ones, such as the npm that comes
   with Node.js 22, don't apply it, and some warn about an unknown user config.
-- To change it on one machine, set `minimum_release_age` in
-  `~/.config/mise/config.toml`, or edit `min-release-age` in `~/.npmrc`. Set it
-  to 0 to turn it off; the installer adds the npm line back if you delete it.
+  Some early npm 11 versions, such as 11.12, fail if a project also sets
+  `before`.
+- A project's own `.npmrc` can change it or turn it off.
+- To change it on one machine, run `mise settings minimum_release_age=7d`, and
+  edit `min-release-age` in `~/.npmrc`, which is in days. To turn it off, use
+  `0s` for mise and `0` for npm. If you delete the npm line, the installer adds
+  it back.
 - It doesn't cover Homebrew, the tools the installer downloads from GitHub, such
   as mise itself, or Windows outside WSL.
 
