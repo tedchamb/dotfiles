@@ -192,6 +192,7 @@ jobs:
           # it uses the shared settings
           test "$(readlink ~/.config/mise/conf.d/dotfiles.toml)" = "$(pwd -P)/mise/dotfiles.toml"
           mise settings get idiomatic_version_file_enable_tools | grep python
+          mise settings get minimum_release_age | grep -x 3d
           # A project that pins Python 3.11, which neither the runner nor Homebrew has
           project="$RUNNER_TEMP/pinned-python"
           mkdir "$project"
@@ -215,6 +216,8 @@ jobs:
           test "$(cd "$RUNNER_TEMP" && env PATH="$(agentPath "$RUNNER_TEMP")" bash -c 'node --version')" = "$defaultNode"
           (cd "$RUNNER_TEMP" && zsh -i -c 'python3 -c "import sys; print(sys.prefix)"' 2> /dev/null | tail -n 1) | grep /mise/installs/python/
           (cd "$RUNNER_TEMP" && zsh -i -c 'npx --version && uvx --version')
+          # and npm, which comes with that Node.js, reads the cooldown from npm/install.sh
+          test "$(cd "$RUNNER_TEMP" && zsh -i -c 'npm config get min-release-age' 2> /dev/null | tail -n 1)" = 3
           # The search tools from mise/search-tools.toml: installed, and found by a new shell
           # and an agent's
           test "$(readlink ~/.config/mise/conf.d/dotfiles-search-tools.toml)" = "$(pwd -P)/mise/search-tools.toml"
@@ -251,6 +254,9 @@ jobs:
       - name: Check env.local and the move of older settings to it in a throwaway home
         # /bin/bash, which is bash 3.2 on macOS, as update.sh runs it there
         run: /bin/bash env/test-install.sh
+
+      - name: Check npm's release cooldown in a throwaway home
+        run: /bin/bash npm/test-install.sh
 
       - name: Check that apt refreshes once when reinstalling removed or partially installed packages
         if: runner.os == 'Linux'
