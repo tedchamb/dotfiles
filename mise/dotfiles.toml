@@ -9,6 +9,10 @@
 idiomatic_version_file_enable_tools = ["node", "python", "ruby"]
 # Leave package.json to the package managers.
 idiomatic_version_file_disable_files = ["node:package.json"]
+# Skip releases less than 3 days old, instead of mise's default 24 hours, so that a hijacked one
+# is likely to be found before it's installed. npm/install.sh does the same for npm. To get a
+# security fix sooner, run `mise upgrade --minimum-release-age 0s <tool>`.
+minimum_release_age = "3d"
 
 [settings.status]
 # Say when a project's version isn't installed, so you know to run `mise install`.

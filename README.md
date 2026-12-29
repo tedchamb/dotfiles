@@ -275,7 +275,8 @@ most need only a rerun of `./install.sh`. It checks:
 - the tools: delta, fzf, zoxide, mise, gh and logfmtpp are on `PATH`, and run;
   zsh activates mise, mise uses the shared settings, and it has installed the
   search tools and the default Node.js, Python and uv (on Omarchy, Node.js and
-  uv, and no default Python)
+  uv, and no default Python); npm's
+  [release cooldown](#release-cooldown) is set
 - AI tools: Claude Code and GitHub Copilot CLI are installed and signed in,
   both read the shared instructions and have the shared skills, and the AI
   shortcuts are linked
@@ -691,7 +692,7 @@ node --version     # the pinned version
   without Python). So `node`, `npx`, `python`, `pip`,
   `uv` and `uvx` work on a new machine, for MCP servers and scripts too.
   Rerunning `./install.sh`, or `dotfiles update`, moves them to the newest
-  releases.
+  releases that are past the [release cooldown](#release-cooldown).
 - Codespaces and other dev containers don't get the defaults: their own config
   chooses their tools, and a default would override it.
 - To pin a version, run `mise use node@22` in a project, which writes its
@@ -720,6 +721,39 @@ Homebrew installed Node.js and Python on Macs set up before this. They stay
 installed, but mise's come first on `PATH`; to remove them, run
 `brew uninstall node python`, which Homebrew refuses if another package needs
 them.
+
+### Release cooldown
+
+mise and npm skip releases less than 3 days old, since hijacked ones are often
+found within days. mise's setting is `minimum_release_age` in
+`mise/dotfiles.toml`. For npm, `npm/install.sh` adds `min-release-age=3` to
+`~/.npmrc`, unless that file already sets `min-release-age` or `before`.
+
+To get a security fix sooner, skip the cooldown for one command:
+
+```bash
+mise upgrade --minimum-release-age 0s node
+npm install --min-release-age=0 some-package
+```
+
+If npm says "No matching version found", "with a date before" and a date, the
+cooldown is the reason. Skipping it also skips it for the package's
+dependencies.
+
+- mise still installs an exact version, or one in `mise.lock`, however new. npm
+  still installs what's in `package-lock.json`, but refuses a new exact version
+  that isn't there.
+- npm needs version 11.10 or later. Earlier ones, such as the npm that comes
+  with Node.js 22, don't apply it, and some warn about an unknown user config.
+  Some early npm 11 versions, such as 11.12, fail if a project also sets
+  `before`.
+- A project's own `.npmrc` can change it or turn it off.
+- To change it on one machine, run `mise settings minimum_release_age=7d`, and
+  edit `min-release-age` in `~/.npmrc`, which is in days. To turn it off, use
+  `0s` for mise and `0` for npm. If you delete the npm line, the installer adds
+  it back.
+- It doesn't cover Homebrew, the tools the installer downloads from GitHub, such
+  as mise itself, or Windows outside WSL.
 
 ## Ghostty
 
